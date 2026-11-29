@@ -149,4 +149,62 @@ await test("a configured provider named latest wins", async () => {
 	assert.deepEqual(pi.unregistered, [], "never unregisters the user's provider");
 });
 
+// ------------------------------------------------------------ provenance
+
+const chat = (id: string) => ({ id, name: id });
+
+await test("a same-id model from an unrelated provider is never the target", async () => {
+	// anthropic does not whitelist opus 5-6; a custom Chat Completions provider
+	// happens to register the same id.
+	const dup = {
+		...cfg,
+		builtinProviders: {
+			anthropic: { enabled: true, models: ["claude-sonnet-5-5"] },
+		},
+		customProviders: {
+			"proxy-misc": { api: "openai-completions", models: [chat("claude-opus-5-5")] },
+		},
+	} as unknown as ProxyConfig;
+	const pi = fakePi();
+	await applyAll(pi as any, dup, discovery(ALIASES));
+	assert.equal(aliasTarget("opus"), undefined, "not pinned to proxy-misc");
+	const latest = pi.registered.find((r) => r.name === "latest");
+	assert.ok(!latest?.config.models.some((m: any) => m.id === "opus"));
+});
+
+await test("an OpenAI-compatible alias resolves to the provider serving that upstream", async () => {
+	const pool = (id: string, ownedBy: string) => ({
+		...model(id, 200_000),
+		api: "openai-completions" as const,
+		suggestedProvider: "proxy-x",
+		ownedBy,
+	});
+	const d = {
+		...discovery([{ alias: "glm", model: "glm-5", provider: "zai" }]),
+		customPool: [pool("glm-5", "ZAI")],
+	};
+	const both = {
+		...cfg,
+		customProviders: {
+			// Registered first, but the pool says nothing ties it to zai.
+			"proxy-other": { api: "openai-completions", models: [chat("glm-5")] },
+		},
+	} as unknown as ProxyConfig;
+	// Same id in two providers: only the one whose upstream matches qualifies.
+	const pi = fakePi();
+	await applyAll(pi as any, both, d);
+	assert.deepEqual(aliasTarget("glm"), { provider: "proxy-other", id: "glm-5" }, "pool ownedBy ZAI → zai");
+	const wrong = { ...d, customPool: [pool("glm-5", "moonshot")] };
+	await applyAll(fakePi() as any, both, wrong);
+	assert.equal(aliasTarget("glm"), undefined, "ownedBy moonshot is not zai");
+});
+
+await test("a claude alias never resolves through codex's provider", async () => {
+	const pi = fakePi();
+	await applyAll(pi as any, cfg, discovery([
+		{ alias: "sol", model: "gpt-6.1-sol", provider: "claude" },
+	]));
+	assert.equal(aliasTarget("sol"), undefined);
+});
+
 done("aliases.test.ts");

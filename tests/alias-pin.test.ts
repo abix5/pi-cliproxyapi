@@ -34,6 +34,7 @@ function resolveOpusTo(id: string): void {
 						maxTokens: 64_000,
 					},
 				],
+				upstream: new Map([[id, ["claude"]]]),
 			},
 		],
 	]);

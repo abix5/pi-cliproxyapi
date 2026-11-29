@@ -24,17 +24,39 @@ import { log } from "./log.ts";
 /** Pi provider the aliases are registered under: `latest/opus`. */
 export const ALIAS_PROVIDER = "latest";
 
-/** CLIProxyAPI provider key → the Pi provider this extension registers it as. */
+/** CLIProxyAPI provider key → the Pi built-in provider this extension registers it as. */
 const PI_PROVIDER_FOR: Record<string, string> = {
 	claude: "anthropic",
 	codex: "openai",
 };
+
+/** CLIProxyAPI provider keys whose models a Pi built-in provider serves. */
+export function upstreamForBuiltin(piProvider: string): string[] {
+	return Object.entries(PI_PROVIDER_FOR)
+		.filter(([, pi]) => pi === piProvider)
+		.map(([key]) => key);
+}
+
+/**
+ * CLIProxyAPI provider key of a custom-pool model: CLIProxyAPI reports an
+ * OpenAI-compatible upstream's name as `owned_by` and keys its credentials by
+ * that name in lower case, which is what the catalogue's alias names.
+ */
+export function upstreamForCustom(ownedBy: string | undefined): string[] {
+	const key = (ownedBy ?? "").trim().toLowerCase();
+	return key ? [key] : [];
+}
 
 /** What a Pi provider was registered with, as needed to mirror its models. */
 export interface RegisteredProvider {
 	baseUrl: string;
 	api: string;
 	models: ProviderModelConfig[];
+	/**
+	 * Model id → the CLIProxyAPI provider keys known to serve it. A model with
+	 * no known provenance is never an alias target.
+	 */
+	upstream: Map<string, string[]>;
 }
 
 export interface ModelRef {
@@ -59,14 +81,18 @@ export function aliasDisplayName(alias: string, model: string): string {
 }
 
 /**
- * Find where this extension registered the alias's model: first the Pi
- * provider matching the bridge provider, then any provider carrying the id.
+ * Find where this extension registered the alias's model: the (provider,
+ * model) pair the bridge resolved, i.e. a Pi provider registering that id AND
+ * known to serve it from that CLIProxyAPI provider. A same-id model from an
+ * unrelated provider is never used. The built-in provider for the key is
+ * preferred when several match.
  */
 function findTarget(
 	a: DiscoveryAlias,
 	registered: Map<string, RegisteredProvider>,
 ): { provider: string; reg: RegisteredProvider; def: ProviderModelConfig } | null {
-	const preferred = PI_PROVIDER_FOR[a.provider.toLowerCase()];
+	const key = a.provider.trim().toLowerCase();
+	const preferred = PI_PROVIDER_FOR[key];
 	const order = [
 		...(preferred ? [preferred] : []),
 		...Array.from(registered.keys()).filter((p) => p !== preferred),
@@ -75,7 +101,9 @@ function findTarget(
 		if (provider === ALIAS_PROVIDER) continue;
 		const reg = registered.get(provider);
 		const def = reg?.models.find((m) => m.id === a.model);
-		if (reg && def) return { provider, reg, def };
+		if (reg && def && reg.upstream.get(def.id)?.includes(key)) {
+			return { provider, reg, def };
+		}
 	}
 	return null;
 }

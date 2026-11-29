@@ -15,6 +15,8 @@ import {
 	forgetAliases,
 	buildAliasProvider,
 	type RegisteredProvider,
+	upstreamForBuiltin,
+	upstreamForCustom,
 } from "./aliases.ts";
 import { ALLOWED_APIS, baseUrlFor, modelDefaults } from "./compat.ts";
 import type { CustomProviderModelConfig, ProxyConfig } from "./config.ts";
@@ -199,10 +201,12 @@ export async function applyAll(
 			models: modelDefs,
 		};
 		pi.registerProvider(name, providerConfig);
+		const builtinUpstream = upstreamForBuiltin(name);
 		registeredModels.set(name, {
 			baseUrl: providerConfig.baseUrl as string,
 			api,
 			models: modelDefs,
+			upstream: new Map(modelDefs.map((m) => [m.id, builtinUpstream])),
 		});
 		report.registered.push({
 			provider: name,
@@ -281,6 +285,14 @@ export async function applyAll(
 			baseUrl: providerConfig.baseUrl as string,
 			api: c.api,
 			models: modelDefs,
+			// Only models the catalogue lists in the custom pool have a known
+			// upstream; anything else is never an alias target.
+			upstream: new Map(
+				modelDefs.map((m) => [
+					m.id,
+					upstreamForCustom(proxyCustomById.get(m.id)?.ownedBy),
+				]),
+			),
 		});
 		report.registered.push({
 			provider: name,
