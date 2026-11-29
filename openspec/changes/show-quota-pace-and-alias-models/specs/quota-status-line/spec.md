@@ -27,7 +27,7 @@ The footer SHALL append the pace multiplier (one decimal, suffix `x`) to a windo
 - **THEN** the footer shows remaining and reset countdown only
 
 ### Requirement: Footer reflects the account that routes the session
-The extension SHALL send its Pi session id and current model to the `usage` endpoint and SHALL pick the footer's account in this order: the bridge's `session.lastServed` account if it is younger than 5 minutes; else the `session` affinity account when `status = "bound"` and the binding is fresh; else the provider's active routing tier (`routing.active`), combined as the share-weighted average of remaining and the share-weighted pace; else the maximum remaining across live accounts (old bridge). When the chosen account is not in the active tier's highest priority (the session fell back to a lower-priority account), the footer SHALL prefix the windows with `→` followed by the account's short label (local part of the e-mail, at most 8 characters).
+The extension SHALL send its Pi session id and current model to the `usage` endpoint and SHALL pick the footer's account in this order: the `session` affinity account when `status = "bound"` and the binding is fresh; else the provider's active routing tier (`routing.active`), combined as the share-weighted average of remaining and the share-weighted pace; else the maximum remaining across live accounts (old bridge). Individual requests served by another account (`session.lastServed`) SHALL NOT change the footer. The footer SHALL NOT mark which account is shown or that routing moved; when the host rebinds the session, the footer simply follows the new account.
 
 #### Scenario: Bound session
 - **WHEN** the session is bound to the account with 31% left while another account has 90% left
@@ -37,9 +37,13 @@ The extension SHALL send its Pi session id and current model to the `usage` endp
 - **WHEN** codex account A (priority 100, 30% left) is active and B (priority 50, 90% left) is not
 - **THEN** a new session's footer shows 30
 
-#### Scenario: Fallback is visible
-- **WHEN** the session's last request was served by B (priority 50) because A (priority 100) is in cooldown
-- **THEN** the footer reads like `→koza 5h ⣷90 ↻3:10  7d ⣷88 ↻4д2ч`
+#### Scenario: Host moves the session
+- **WHEN** A goes into cooldown and the host rebinds the session to B (90% left)
+- **THEN** the footer shows 90 with no account label or arrow
+
+#### Scenario: One request elsewhere
+- **WHEN** the session is bound to A but its last request was served by B
+- **THEN** the footer keeps showing A
 
 #### Scenario: Old bridge
 - **WHEN** the bridge publishes neither `routing` nor `session`

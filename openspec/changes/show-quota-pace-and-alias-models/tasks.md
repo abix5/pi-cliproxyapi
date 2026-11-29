@@ -29,3 +29,7 @@
 - [x] 6.2 Usage tab: `prio`/`w`, `▶` + share, ordering by priority; tests for both scenarios at widths 80/120.
 - [x] 6.3 Register alias targets of whitelisted families automatically using the published `pattern`; tests for new version and family not allowed.
 - [x] 6.4 design.md: record the timings introduced by the review fixes (alias catalogue freshness 30 min, 8 s fetch wait, 5 min binding expiry, 30 s footer tick) and the new precedence.
+
+## 7. Owner correction: no fallback marker
+
+- [ ] 7.1 Remove the `→label` footer prefix and the `lastServed` step from the footer precedence (bound → active tier → max); the Usage tab `◆ this session` follows the bound account only; update tests to the five scenarios of "Footer reflects the account that routes the session".
