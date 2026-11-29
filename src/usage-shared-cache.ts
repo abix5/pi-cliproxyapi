@@ -27,6 +27,10 @@ import type {
 	UsageSession,
 	UsageSessionQuery,
 } from "./fetch-usage.ts";
+import {
+	sanitizeUsageDocument,
+	sanitizeUsageSession,
+} from "./fetch-usage.ts";
 import { log } from "./log.ts";
 
 export const USAGE_CACHE_PATH = join(CONFIG_DIR, "usage-cache.json");
@@ -81,20 +85,45 @@ export function sessionCacheKey(session: UsageSessionQuery): string {
 	return `${session.id}\u0000${session.model ?? ""}`;
 }
 
+/** The last envelope read successfully, served when the file turns invalid. */
+let lastGoodEnvelope: CacheEnvelope | null = null;
+
+/**
+ * Read and sanitize the file. Another process writes it, so nothing in it is
+ * trusted: an invalid envelope yields the last good one, invalid entries are
+ * dropped (see sanitizeUsageDocument).
+ */
 function readEnvelope(): CacheEnvelope | null {
 	if (!existsSync(USAGE_CACHE_PATH)) return null;
-	const env = JSON.parse(
-		readFileSync(USAGE_CACHE_PATH, "utf8"),
-	) as CacheEnvelope;
-	if (
-		!env ||
-		typeof env.fetchedAt !== "number" ||
-		!env.doc ||
-		!Array.isArray(env.doc.accounts)
-	) {
-		return null;
+	let raw: unknown;
+	try {
+		raw = JSON.parse(readFileSync(USAGE_CACHE_PATH, "utf8"));
+	} catch (err) {
+		log.debug("usage cache unreadable:", (err as Error).message);
+		return lastGoodEnvelope;
 	}
-	return env;
+	const env = raw as { fetchedAt?: unknown; doc?: unknown; sessions?: unknown };
+	const doc = sanitizeUsageDocument(env?.doc);
+	if (
+		!doc ||
+		typeof env.fetchedAt !== "number" ||
+		!Number.isFinite(env.fetchedAt)
+	) {
+		return lastGoodEnvelope;
+	}
+	const sessions: Record<string, SessionEntry> = {};
+	if (env.sessions && typeof env.sessions === "object") {
+		for (const [key, e] of Object.entries(env.sessions as Record<string, unknown>)) {
+			const entry = e as { at?: unknown; session?: unknown } | null;
+			if (typeof entry?.at !== "number" || !Number.isFinite(entry.at)) continue;
+			sessions[key] = {
+				at: entry.at,
+				session: sanitizeUsageSession(entry.session) ?? null,
+			};
+		}
+	}
+	lastGoodEnvelope = { fetchedAt: env.fetchedAt, doc, sessions };
+	return lastGoodEnvelope;
 }
 
 /**

@@ -193,7 +193,9 @@ function formatGroup(g: UsageGroup, layout: Layout, now: number): string {
  */
 function formatPace(g: UsageGroup, now: number): string {
 	const p = g.pace;
-	if (!p) return ` ${C.dim2}pace: collecting${C.reset}`;
+	if (!p || !Number.isFinite(p.multiplier) || !Number.isFinite(p.burnPerHour)) {
+		return ` ${C.dim2}pace: collecting${C.reset}`;
+	}
 	const level = paceLevel(p.multiplier);
 	const color = { ok: C.green, warning: C.yellow, error: C.red }[level];
 	const mult = `${color}${formatMultiplier(p.multiplier).padStart(5)}${C.reset}`;

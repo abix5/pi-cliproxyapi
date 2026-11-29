@@ -156,10 +156,142 @@ async function getJSON(
 }
 
 function parseUsage(body: unknown, origin: string): UsageDocument {
-	const doc = body as UsageDocument;
-	if (!doc || doc.schemaVersion !== 1 || !Array.isArray(doc.accounts)) {
-		throw new Error(`${origin} returned unexpected payload shape`);
+	const doc = sanitizeUsageDocument(body);
+	if (!doc) throw new Error(`${origin} returned unexpected payload shape`);
+	return doc;
+}
+
+// --------------------------------------------------------------------------- sanitizing
+//
+// The document reaches the footer and the Usage tab from the network and from
+// a file other processes write. Both renderers run inside Pi event handlers,
+// so the shape is enforced once at ingress: an invalid envelope is rejected
+// (callers keep the last good document), invalid entries are skipped, and
+// malformed optional fields are omitted. Non-finite numbers count as absent.
+
+type Obj = Record<string, unknown>;
+
+function isObj(v: unknown): v is Obj {
+	return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function finite(v: unknown): number | undefined {
+	return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+function str(v: unknown): string | undefined {
+	return typeof v === "string" ? v : undefined;
+}
+
+function sanitizePace(v: unknown): UsagePace | undefined {
+	if (!isObj(v)) return undefined;
+	const multiplier = finite(v.multiplier);
+	const burnPerHour = finite(v.burnPerHour);
+	if (multiplier === undefined || burnPerHour === undefined) return undefined;
+	const pace: UsagePace = {
+		multiplier,
+		burnPerHour,
+		sampleMinutes: finite(v.sampleMinutes) ?? 0,
+	};
+	const exhaustAt = str(v.exhaustAt);
+	if (exhaustAt && Number.isFinite(Date.parse(exhaustAt))) {
+		pace.exhaustAt = exhaustAt;
 	}
+	return pace;
+}
+
+function sanitizeGroup(v: unknown): UsageGroup | null {
+	if (!isObj(v)) return null;
+	const id = str(v.id);
+	const remainingFraction = finite(v.remainingFraction);
+	if (!id || remainingFraction === undefined) return null;
+	const g: UsageGroup = {
+		id,
+		label: str(v.label) ?? id,
+		remainingFraction,
+		resetTime: str(v.resetTime) ?? null,
+	};
+	if (Array.isArray(v.models)) {
+		g.models = v.models.filter((m): m is string => typeof m === "string");
+	}
+	const pace = sanitizePace(v.pace);
+	if (pace) g.pace = pace;
+	return g;
+}
+
+function sanitizeAccount(v: unknown): UsageAccount | null {
+	if (!isObj(v)) return null;
+	const provider = str(v.provider);
+	if (!provider) return null;
+	const account = str(v.account) ?? "";
+	const authIndex =
+		str(v.authIndex) ?? (finite(v.authIndex) !== undefined ? String(v.authIndex) : "");
+	const a: UsageAccount = {
+		provider,
+		account,
+		authIndex,
+		label: str(v.label) ?? (account || authIndex || provider),
+		status: str(v.status) ?? "",
+		disabled: v.disabled === true,
+		unavailable: v.unavailable === true,
+		success: finite(v.success) ?? 0,
+		failed: finite(v.failed) ?? 0,
+		lastRequestAt: str(v.lastRequestAt) ?? null,
+		supported: v.supported === true,
+	};
+	const error = str(v.error);
+	if (error) a.error = error;
+	if (Array.isArray(v.groups)) {
+		a.groups = v.groups
+			.map(sanitizeGroup)
+			.filter((g): g is UsageGroup => g !== null);
+	}
+	return a;
+}
+
+const SESSION_STATUSES = new Set(["bound", "unbound", "ambiguous", "unsupported"]);
+
+/** A session binding, or undefined when it is not one. */
+export function sanitizeUsageSession(v: unknown): UsageSession | undefined {
+	if (!isObj(v) || !SESSION_STATUSES.has(v.status as string)) return undefined;
+	const s: UsageSession = { status: v.status as UsageSession["status"] };
+	const authIndex = str(v.authIndex);
+	if (authIndex) s.authIndex = authIndex;
+	return s;
+}
+
+/**
+ * A well-formed usage document built from untrusted JSON, or null when the
+ * envelope itself is unusable (wrong schema, no account list).
+ */
+export function sanitizeUsageDocument(body: unknown): UsageDocument | null {
+	if (!isObj(body) || body.schemaVersion !== 1 || !Array.isArray(body.accounts)) {
+		return null;
+	}
+	const doc: UsageDocument = {
+		schemaVersion: 1,
+		generatedAt: str(body.generatedAt) ?? "",
+		accounts: body.accounts
+			.map(sanitizeAccount)
+			.filter((a): a is UsageAccount => a !== null),
+		unsupportedProviders: Array.isArray(body.unsupportedProviders)
+			? body.unsupportedProviders.filter((p): p is string => typeof p === "string")
+			: [],
+	};
+	const c = body.cache;
+	if (
+		isObj(c) &&
+		typeof c.updatedAt === "string" &&
+		typeof c.stale === "boolean" &&
+		finite(c.ttlMs) !== undefined
+	) {
+		doc.cache = { updatedAt: c.updatedAt, stale: c.stale, ttlMs: c.ttlMs as number };
+	}
+	if (isObj(body.client) && typeof body.client.keyHint === "string") {
+		doc.client = { keyHint: body.client.keyHint };
+	}
+	const session = sanitizeUsageSession(body.session);
+	if (session) doc.session = session;
 	return doc;
 }
 
