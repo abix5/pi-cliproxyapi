@@ -34,12 +34,34 @@ const SIDECAR_USAGE_PATH = "/api/usage";
 /** Where a usage document came from. */
 export type UsageSource = "plugin" | "sidecar";
 
+/**
+ * Contract v2 only: burn pace of a quota window, computed by the bridge from its
+ * own history. Absent until the bridge has enough samples, and on old bridges.
+ */
+export interface UsagePace {
+	/** Burn rate divided by the sustainable rate (remaining / time to reset). */
+	multiplier: number;
+	/** Fraction of the window spent per hour. */
+	burnPerHour: number;
+	/** RFC 3339 projection of exhaustion; absent when nothing is being spent. */
+	exhaustAt?: string;
+	/** Minutes of history the estimate is based on. */
+	sampleMinutes: number;
+}
+
 export interface UsageGroup {
 	id: string;
 	label: string;
 	remainingFraction: number;
 	resetTime: string | null;
 	models?: string[];
+	pace?: UsagePace;
+}
+
+/** Contract v2 only: which account the bridge has bound the Pi session to. */
+export interface UsageSession {
+	status: "bound" | "unbound" | "ambiguous" | "unsupported";
+	authIndex?: string;
 }
 
 export interface UsageAccount {
@@ -67,6 +89,8 @@ export interface UsageDocument {
 	cache?: { updatedAt: string; stale: boolean; ttlMs: number };
 	/** Contract v2 only: which key the server authenticated. */
 	client?: { keyHint: string };
+	/** Contract v2 only, when the request named a session: its bound account. */
+	session?: UsageSession;
 }
 
 interface CacheEntry {

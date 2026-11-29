@@ -70,6 +70,17 @@ export interface DiscoveryCustomEntry extends DiscoveryModelEntry {
 	ownedBy: string;
 }
 
+/**
+ * Contract v2 only: a model family alias the bridge resolved to its newest
+ * concrete model, e.g. `opus` -> `claude-opus-5-5` on provider `claude`.
+ */
+export interface DiscoveryAlias {
+	alias: string;
+	model: string;
+	/** CLIProxyAPI provider key (`claude`, `codex`, ...), not a Pi provider. */
+	provider: string;
+}
+
 export interface Discovery {
 	source: "well-known" | "v1-models";
 	upstreamVersion: string | null;
@@ -78,6 +89,33 @@ export interface Discovery {
 	serverDiscoveryExcludes: string[];
 	/** Total ids seen before any filtering. */
 	upstreamTotal: number;
+	/** Resolved family aliases; absent on old bridges and the /v1/models path. */
+	aliases?: DiscoveryAlias[];
+}
+
+/** First argument that is a string, or null. */
+function firstString(...vals: unknown[]): string | null {
+	for (const v of vals) if (typeof v === "string") return v;
+	return null;
+}
+
+/** Keep only well-formed alias entries from a catalogue body. */
+export function parseAliases(raw: unknown): DiscoveryAlias[] | undefined {
+	if (!Array.isArray(raw)) return undefined;
+	const out: DiscoveryAlias[] = [];
+	for (const a of raw) {
+		if (
+			a &&
+			typeof a.alias === "string" &&
+			a.alias &&
+			typeof a.model === "string" &&
+			a.model &&
+			typeof a.provider === "string"
+		) {
+			out.push({ alias: a.alias, model: a.model, provider: a.provider });
+		}
+	}
+	return out;
 }
 
 interface RawUpstreamModel {
@@ -259,12 +297,10 @@ async function tryDiscoverySource(
 		source: "well-known",
 		// The sidecar only ever filled lproxy.upstreamVersion, and with null at
 		// that; the bridge reports the real proxy version under upstream.
-		upstreamVersion:
-			typeof body?.upstream?.upstreamVersion === "string"
-				? body.upstream.upstreamVersion
-				: typeof body?.lproxy?.upstreamVersion === "string"
-					? body.lproxy.upstreamVersion
-					: null,
+		upstreamVersion: firstString(
+			body?.upstream?.upstreamVersion,
+			body?.lproxy?.upstreamVersion,
+		),
 		builtinProviders: builtin,
 		customPool,
 		serverDiscoveryExcludes: Array.isArray(body.discoveryExcludes)
@@ -276,6 +312,7 @@ async function tryDiscoverySource(
 			typeof body?.counts?.upstreamTotal === "number"
 				? body.counts.upstreamTotal
 				: 0,
+		aliases: parseAliases(body.aliases),
 	};
 }
 
