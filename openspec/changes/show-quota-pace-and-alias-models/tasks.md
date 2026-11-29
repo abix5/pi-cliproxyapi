@@ -16,7 +16,7 @@
 ## 4. Alias models
 
 - [x] 4.1 Register `latest/<alias>` models from catalogue aliases with metadata copied from the resolved model; test registration and the no-aliases case.
-- [ ] 4.2 Pin on `session_start` (startup/new/fork) and `model_select`: switch to the resolved concrete model, warn when unresolved; tests for pin, resume keeps the pinned model, unresolved warning, no recursion.
+- [x] 4.2 Pin on `session_start` (startup/new/fork) and `model_select`: switch to the resolved concrete model, warn when unresolved; tests for pin, resume keeps the pinned model, unresolved warning, no recursion.
 
 ## 5. Release
 

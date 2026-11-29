@@ -18,6 +18,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import fs from "node:fs";
 import path from "node:path";
 
+import { registerAliasPin } from "./src/aliases.ts";
 import { applyAll } from "./src/apply.ts";
 import { readDiscoveryCache } from "./src/cache.ts";
 import { registerCommands } from "./src/commands.ts";
@@ -263,6 +264,12 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	pi.on("session_start", (_event, ctx) => {
 		setLogSink(ctx.hasUI ? ctx.ui : null);
 	});
+
+	// `latest/*` never serves a session: switch to the concrete model it
+	// resolves to, so the session records (and on resume keeps) that version.
+	// Registered after the log sink so an unresolved alias warns in the UI, and
+	// in headless runs too, where agent definitions select models.
+	registerAliasPin(pi);
 
 	const cfg = loadConfig();
 	const resolvedKey = resolveConfigValue(cfg.proxy.apiKey);
