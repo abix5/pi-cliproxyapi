@@ -10,7 +10,7 @@
 
 import type { ProxyConfig } from "./config.ts";
 import type { UsageDocument, UsageSessionQuery } from "./fetch-usage.ts";
-import { fetchUsage, usageNamespace } from "./fetch-usage.ts";
+import { fetchUsage, resolveProxyApiKey, usageNamespace } from "./fetch-usage.ts";
 import { log } from "./log.ts";
 import { providerToUsageKey, renderQuotaSegment } from "./status-quota.ts";
 import {
@@ -61,11 +61,17 @@ export async function loadUsageCached(
 	opts: {
 		session?: UsageSessionQuery;
 		staleAfterMs?: number;
-		/** Precomputed {@link usageNamespace}; avoids re-resolving a `!command` key. */
-		namespace?: string;
+		/**
+		 * The resolved proxy key, when the caller already holds it (avoids
+		 * re-running a `!command` key). The same key is sent with the fetch
+		 * and names the cache namespace, so a key that changes between calls
+		 * can never publish one key's answer under another key's namespace.
+		 */
+		apiKey?: string;
 	} = {},
 ): Promise<UsageDocument | null> {
-	const ns = opts.namespace ?? usageNamespace(cfg, resolvedUsageKey);
+	const apiKey = opts.apiKey ?? resolveProxyApiKey(cfg);
+	const ns = usageNamespace(cfg, resolvedUsageKey, apiKey);
 	const cached = readUsageCache(ns, opts.session);
 	// The document is shared, but the session binding is this session's own: a
 	// fresh document fetched by another instance still needs one fetch of ours.
@@ -86,7 +92,7 @@ export async function loadUsageCached(
 		// The cache directory refuses files: continue without the shared
 		// cache, throttled by the in-process cache instead.
 		try {
-			return await fetchUsage(cfg, resolvedUsageKey, { session: opts.session });
+			return await fetchUsage(cfg, resolvedUsageKey, { session: opts.session, apiKey });
 		} catch (e) {
 			log.debug("usage fetch failed without shared cache:", (e as Error).message);
 			return cached?.doc ?? null;
@@ -98,6 +104,7 @@ export async function loadUsageCached(
 		const doc = await fetchUsage(cfg, resolvedUsageKey, {
 			force: true,
 			session: opts.session,
+			apiKey,
 		});
 		await writeUsageCache(ns, doc, opts.session, startedAt);
 		// Read back: the file may hold a newer document, and the binding rules
@@ -116,12 +123,15 @@ export function sharedCacheSource(
 	cfg: ProxyConfig,
 	resolvedUsageKey: string,
 ): QuotaSource {
-	// Resolved once: the configuration is fixed for the process.
-	const namespace = usageNamespace(cfg, resolvedUsageKey);
+	// Resolved once and used for every fetch, cache read and publication: the
+	// configuration is fixed for the process, and a `!command` key whose
+	// output changes takes effect on reload, as for model calls.
+	const apiKey = resolveProxyApiKey(cfg);
+	const namespace = usageNamespace(cfg, resolvedUsageKey, apiKey);
 	return {
 		cached: (session) => readUsageCache(namespace, session)?.doc ?? null,
 		load: (session, opts) =>
-			loadUsageCached(cfg, resolvedUsageKey, { session, namespace, ...opts }),
+			loadUsageCached(cfg, resolvedUsageKey, { session, ...opts, apiKey }),
 	};
 }
 

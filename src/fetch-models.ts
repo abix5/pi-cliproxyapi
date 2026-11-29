@@ -25,7 +25,6 @@ import {
 	writeDiscoveryCache,
 } from "./cache.ts";
 import type { ProxyConfig } from "./config.ts";
-import { resolveConfigValue } from "./config.ts";
 import { CONTRACT_HEADER, PREFERRED_CONTRACT } from "./fetch-usage.ts";
 import { log } from "./log.ts";
 
@@ -209,14 +208,16 @@ const PLUGIN_DISCOVERY_PATH_LEGACY =
  * still running the standalone sidecar has no such route, so the legacy
  * unauthenticated path remains as a fallback.
  */
-async function tryWellKnown(cfg: ProxyConfig): Promise<Discovery | null> {
+async function tryWellKnown(
+	cfg: ProxyConfig,
+	apiKey: string,
+): Promise<Discovery | null> {
 	const origin = endpointOrigin(cfg.proxy.endpoint);
 	if (!origin) {
 		log.warn(`proxy.endpoint is not a valid URL: ${cfg.proxy.endpoint}`);
 		return null;
 	}
 
-	const apiKey = cfg.proxy.apiKey ? resolveConfigValue(cfg.proxy.apiKey) : "";
 	if (apiKey) {
 		const headers = {
 			Authorization: `Bearer ${apiKey}`,
@@ -461,7 +462,10 @@ export async function fetchDiscovery(
 	cfg: ProxyConfig,
 	resolvedKey: string,
 ): Promise<Discovery> {
-	const wk = await tryWellKnown(cfg);
+	// The key the caller resolved is the one sent and the one the cache
+	// namespace names: re-running a `!command` key here could fetch with
+	// another credential and publish its catalogue under this one.
+	const wk = await tryWellKnown(cfg, resolvedKey);
 	if (wk) {
 		log.info(
 			`discovery via /.well-known/pi: ${wk.builtinProviders.length} builtin, ${wk.customPool.length} custom`,

@@ -153,15 +153,21 @@ export function sessionQueryString(session?: UsageSessionQuery): string {
 	return `?${q.toString()}`;
 }
 
+/** The proxy API key; it may be a `!command` reference, so it is run. */
+export function resolveProxyApiKey(cfg: ProxyConfig): string {
+	return cfg.proxy.apiKey ? resolveConfigValue(cfg.proxy.apiKey) : "";
+}
+
 /**
  * The cache namespace of usage data for this configuration: the proxy origin
  * and the digest of both client keys. `apiKey` is resolved from the config
- * unless the caller already holds it.
+ * unless the caller already holds it; a caller that fetches must pass the
+ * key it sends, so the result is cached under the key that produced it.
  */
 export function usageNamespace(
 	cfg: ProxyConfig,
 	resolvedUsageKey: string,
-	apiKey: string = cfg.proxy.apiKey ? resolveConfigValue(cfg.proxy.apiKey) : "",
+	apiKey: string = resolveProxyApiKey(cfg),
 ): string {
 	return cacheNamespace(cfg.proxy.endpoint, apiKey, resolvedUsageKey);
 }
@@ -377,11 +383,20 @@ export function sanitizeUsageDocument(body: unknown): UsageDocument | null {
 export async function fetchUsage(
 	cfg: ProxyConfig,
 	resolvedUsageKey: string,
-	opts: { force?: boolean; session?: UsageSessionQuery } = {},
+	opts: {
+		force?: boolean;
+		session?: UsageSessionQuery;
+		/**
+		 * The resolved proxy key to send. A caller that caches the result
+		 * passes the key its namespace was computed from; otherwise the key is
+		 * resolved here.
+		 */
+		apiKey?: string;
+	} = {},
 ): Promise<UsageDocument> {
 	const query = sessionQueryString(opts.session);
 	// The key may be a `!command` reference, so it must be resolved before use.
-	const apiKey = cfg.proxy.apiKey ? resolveConfigValue(cfg.proxy.apiKey) : "";
+	const apiKey = opts.apiKey ?? resolveProxyApiKey(cfg);
 	const namespace = usageNamespace(cfg, resolvedUsageKey, apiKey);
 	if (
 		!opts.force &&
