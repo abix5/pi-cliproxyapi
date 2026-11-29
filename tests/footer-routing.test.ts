@@ -269,4 +269,24 @@ await test("lastServed and routing survive the shared file cache per session", (
 	assert.equal(readUsageCache({ id: "s2", model: "gpt-6.1-sol" })!.doc.session, undefined);
 });
 
+await test("status-less session with only lastServed is kept, through ingress and the cache", () => {
+	const served = { authIndex: "koza", provider: "codex", at: new Date().toISOString() };
+	const d = sanitizeUsageDocument({
+		schemaVersion: 1,
+		generatedAt: at(0),
+		unsupportedProviders: [],
+		accounts: routed(),
+		session: { lastServed: served },
+	})!;
+	assert.deepEqual(d.session, { lastServed: served });
+	// Not a binding: the footer still follows the routing tier.
+	assert.equal(render(d), `${ICON}5h ⣀30 ↻3:10  7d ⣤60 ↻4д2ч`);
+	const session = { id: "s3", model: "gpt-6.1-sol" };
+	writeUsageCache(d, session);
+	assert.deepEqual(readUsageCache(session)!.doc.session, { lastServed: served });
+	// Neither a status nor lastServed: no session at all.
+	const empty = sanitizeUsageDocument({ schemaVersion: 1, accounts: [], session: { authIndex: "a" } })!;
+	assert.equal(empty.session, undefined);
+});
+
 done("footer-routing.test.ts");

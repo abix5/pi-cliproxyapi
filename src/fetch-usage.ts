@@ -69,7 +69,8 @@ export interface UsageLastServed {
 
 /** Contract v2 only: which account the bridge has bound the Pi session to. */
 export interface UsageSession {
-	status: "bound" | "unbound" | "ambiguous" | "unsupported";
+	/** Absent in a session-only answer that carries just `lastServed`. */
+	status?: "bound" | "unbound" | "ambiguous" | "unsupported";
 	authIndex?: string;
 	lastServed?: UsageLastServed;
 }
@@ -306,13 +307,17 @@ const SESSION_STATUSES = new Set(["bound", "unbound", "ambiguous", "unsupported"
 
 /** A session binding, or undefined when it is not one. */
 export function sanitizeUsageSession(v: unknown): UsageSession | undefined {
-	if (!isObj(v) || !SESSION_STATUSES.has(v.status as string)) return undefined;
-	const s: UsageSession = { status: v.status as UsageSession["status"] };
+	if (!isObj(v)) return undefined;
+	// Status and lastServed are independent: either alone is valid data.
+	const s: UsageSession = {};
+	if (SESSION_STATUSES.has(v.status as string)) {
+		s.status = v.status as UsageSession["status"];
+	}
 	const authIndex = str(v.authIndex);
-	if (authIndex) s.authIndex = authIndex;
+	if (authIndex && s.status) s.authIndex = authIndex;
 	const lastServed = sanitizeLastServed(v.lastServed);
 	if (lastServed) s.lastServed = lastServed;
-	return s;
+	return s.status || s.lastServed ? s : undefined;
 }
 
 /**
