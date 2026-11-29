@@ -16,8 +16,8 @@ import { providerToUsageKey, renderQuotaSegment } from "./status-quota.ts";
 import {
 	isUsageFresh,
 	readUsageCache,
+	acquireUsageLock,
 	releaseUsageLock,
-	tryAcquireUsageLock,
 	writeUsageCache,
 } from "./usage-shared-cache.ts";
 
@@ -77,18 +77,29 @@ export async function loadUsageCached(
 			: cached.ageMs < opts.staleAfterMs);
 	if (cached && fresh && sessionKnown) return cached.doc;
 	// Stale or missing — try to become the fetcher.
-	const token = tryAcquireUsageLock();
-	if (!token) {
+	const lock = acquireUsageLock();
+	if (lock.state === "busy") {
 		// Another instance is fetching; serve what is cached.
 		return cached?.doc ?? null;
 	}
+	if (lock.state === "unavailable") {
+		// The cache directory refuses files: continue without the shared
+		// cache, throttled by the in-process cache instead.
+		try {
+			return await fetchUsage(cfg, resolvedUsageKey, { session: opts.session });
+		} catch (e) {
+			log.debug("usage fetch failed without shared cache:", (e as Error).message);
+			return cached?.doc ?? null;
+		}
+	}
+	const token = lock.token;
 	const startedAt = Date.now();
 	try {
 		const doc = await fetchUsage(cfg, resolvedUsageKey, {
 			force: true,
 			session: opts.session,
 		});
-		writeUsageCache(ns, doc, opts.session, startedAt);
+		await writeUsageCache(ns, doc, opts.session, startedAt);
 		// Read back: the file may hold a newer document, and the binding rules
 		// (expiry) are applied in one place.
 		return readUsageCache(ns, opts.session)?.doc ?? doc;

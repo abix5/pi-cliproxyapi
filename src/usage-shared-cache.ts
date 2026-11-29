@@ -7,6 +7,10 @@
 //   3. if stale or missing → tryAcquireLock()
 //      a. lock acquired → fetchUsage(force) → writeUsageCache → releaseLock
 //      b. lock NOT acquired (another instance fetching) → use stale doc or null
+//      c. lock refused by the filesystem → fetch without the shared cache
+//
+// Nothing here may stall Pi: lock waits are asynchronous and bounded, and a
+// filesystem error gives up on the cache instead of retrying.
 //
 // Lock: O_EXCL create (atomic on POSIX). Contains pid + timestamp. Stale locks
 // (older than LOCK_STALE_MS) are removed to recover from crashed processes.
@@ -205,58 +209,88 @@ export function isUsageFresh(ageMs: number): boolean {
  *
  * The file is replaced by renaming a sibling temp file, so a reader in
  * another process sees the old or the new content, never a partial write.
+ *
+ * Never blocks the event loop and never rejects: when the publish lock is
+ * free the write completes before this returns; a held lock is waited for
+ * asynchronously for at most PUBLISH_LOCK_WAIT_MS; any filesystem error
+ * skips the write (the caller continues without the cache).
  */
 export function writeUsageCache(
 	namespace: string,
 	doc: UsageDocument,
 	session?: UsageSessionQuery,
 	fetchStartedAt?: number,
-): void {
+): Promise<void> {
 	try {
 		mkdirSync(CONFIG_DIR, { recursive: true });
-	} catch {
-		// Reported by the write below.
+	} catch (err) {
+		log.debug("usage cache write skipped:", (err as Error).message);
+		return Promise.resolve();
 	}
-	const token = acquirePublishLock();
-	if (!token) {
+	const publish = (token: string) => {
+		try {
+			publishUsageCache(namespace, doc, session, fetchStartedAt);
+		} finally {
+			releasePublishLock(token);
+		}
+	};
+	const token = `${process.pid}@${randomUUID()}`;
+	const first = attemptPublishLock(token);
+	if (first === "taken") {
+		publish(token);
+		return Promise.resolve();
+	}
+	if (first === "failed") return Promise.resolve();
+	return (async () => {
+		const deadline = Date.now() + PUBLISH_LOCK_WAIT_MS;
+		while (Date.now() < deadline) {
+			await sleep(5);
+			const r = attemptPublishLock(token);
+			if (r === "taken") return publish(token);
+			if (r === "failed") return;
+		}
 		log.debug("usage cache write skipped: another instance is publishing");
-		return;
+	})().catch((err) => {
+		log.debug("usage cache write failed:", (err as Error).message);
+	});
+}
+
+/** Resolve after `ms` without keeping the process alive. */
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		const t = setTimeout(resolve, ms);
+		(t as { unref?: () => void }).unref?.();
+	});
+}
+
+const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
+
+/**
+ * One attempt at the publish lock: "taken", "busy" (another live writer
+ * holds it, or a stale one was just removed — try again later), or "failed"
+ * (the filesystem refuses: give up on the cache for this write).
+ */
+function attemptPublishLock(token: string): "taken" | "busy" | "failed" {
+	try {
+		writeFileSync(USAGE_PUBLISH_LOCK_PATH, token, { flag: "wx" });
+		return "taken";
+	} catch (err) {
+		// Only an existing lock is contention; anything else will not heal by waiting.
+		if (errCode(err) !== "EEXIST") {
+			log.debug("usage cache publish lock unavailable:", (err as Error).message);
+			return "failed";
+		}
 	}
 	try {
-		publishUsageCache(namespace, doc, session, fetchStartedAt);
-	} finally {
-		releasePublishLock(token);
-	}
-}
-
-/** Block the thread for `ms` (the publish section is synchronous and short). */
-function sleepSync(ms: number): void {
-	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-/** Take the publish lock within PUBLISH_LOCK_WAIT_MS; its token, or null. */
-function acquirePublishLock(): string | null {
-	const token = `${process.pid}@${randomUUID()}`;
-	const deadline = Date.now() + PUBLISH_LOCK_WAIT_MS;
-	for (;;) {
-		try {
-			writeFileSync(USAGE_PUBLISH_LOCK_PATH, token, { flag: "wx" });
-			return token;
-		} catch {
-			// Held: take it over only when its writer is long gone.
+		// Held: take it over only when its writer is long gone.
+		if (Date.now() - statSync(USAGE_PUBLISH_LOCK_PATH).mtimeMs > PUBLISH_LOCK_STALE_MS) {
+			unlinkSync(USAGE_PUBLISH_LOCK_PATH);
 		}
-		try {
-			if (Date.now() - statSync(USAGE_PUBLISH_LOCK_PATH).mtimeMs > PUBLISH_LOCK_STALE_MS) {
-				unlinkSync(USAGE_PUBLISH_LOCK_PATH);
-				continue;
-			}
-		} catch {
-			// Released meanwhile: retry at once.
-			continue;
-		}
-		if (Date.now() >= deadline) return null;
-		sleepSync(5);
+	} catch (err) {
+		// ENOENT: released meanwhile, retried on the next attempt.
+		if (errCode(err) !== "ENOENT") return "failed";
 	}
+	return "busy";
 }
 
 /** Remove the publish lock only while it is still ours. */
@@ -323,6 +357,21 @@ function publishUsageCache(
  * lock we still own.
  */
 export function tryAcquireUsageLock(): string | null {
+	const lock = acquireUsageLock();
+	return lock.state === "taken" ? lock.token : null;
+}
+
+export type UsageLock =
+	| { state: "taken"; token: string }
+	| { state: "busy" }
+	| { state: "unavailable" };
+
+/**
+ * Like {@link tryAcquireUsageLock}, but tells contention ("busy": another
+ * instance is fetching) from a filesystem that refuses the lock
+ * ("unavailable": the caller fetches without the shared cache).
+ */
+export function acquireUsageLock(): UsageLock {
 	const token = `${process.pid}@${Date.now()}`;
 	// Clean up stale lock from a crashed process
 	if (existsSync(USAGE_LOCK_PATH)) {
@@ -332,20 +381,23 @@ export function tryAcquireUsageLock(): string | null {
 				log.debug("removing stale usage lock");
 				unlinkSync(USAGE_LOCK_PATH);
 			} else {
-				return null; // someone else holds a live lock
+				return { state: "busy" }; // someone else holds a live lock
 			}
 		} catch {
 			// stat/unlink race — treat as locked to be safe
-			return null;
+			return { state: "busy" };
 		}
 	}
 	// O_EXCL ("wx") — atomically creates only if the file does not exist
 	try {
 		writeFileSync(USAGE_LOCK_PATH, token, { flag: "wx" });
-		return token;
-	} catch {
-		// race: another instance created the lock between our check and create
-		return null;
+		return { state: "taken", token };
+	} catch (err) {
+		// EEXIST: another instance created the lock between our check and
+		// create. Anything else: the directory refuses files altogether.
+		if (errCode(err) === "EEXIST") return { state: "busy" };
+		log.debug("usage lock unavailable:", (err as Error).message);
+		return { state: "unavailable" };
 	}
 }
 

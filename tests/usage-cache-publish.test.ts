@@ -144,7 +144,7 @@ await test("two writers: one paused before its rename never replaces the newer d
 		});
 		void exited.then(() => resolve());
 	});
-	writeUsageCache(NS, { ...doc("newer"), session: { status: "bound", authIndex: "new" } }, A, Date.now());
+	await writeUsageCache(NS, { ...doc("newer"), session: { status: "bound", authIndex: "new" } }, A, Date.now());
 	await exited;
 	assert.equal(readUsageCache(NS)!.doc.generatedAt, "newer");
 	assert.equal(readUsageCache(NS, A)!.doc.session?.authIndex, "new");
