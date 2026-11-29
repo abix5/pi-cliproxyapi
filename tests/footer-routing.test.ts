@@ -142,6 +142,51 @@ await test("shared tier: share-weighted remaining and pace", () => {
 	);
 });
 
+// Contract v2 fill-first: the whole top priority is active, share 1 for the
+// account that gets the traffic and 0 for the rest.
+const fillFirst = (leadGroups: UsageGroup[], spareGroups: UsageGroup[]) => [
+	codex("lead", leadGroups, { priority: 100, routing: { active: true, share: 1 } }),
+	codex("spare", spareGroups, { priority: 100, routing: { active: true, share: 0 } }),
+];
+const solWindow = (r: number): UsageGroup => ({
+	id: "seven-day-sol",
+	label: "7d Sol",
+	remainingFraction: r,
+	resetTime: at(2 * DAY),
+	pace: pace(2.1),
+});
+
+await test("fill-first, disjoint windows: a zero-share account's window is not shown", () => {
+	const accounts = fillFirst(
+		[windows(0.3, 0.6)[0]!],
+		[...windows(0.9, 0.88, pace(3)), solWindow(0.1)],
+	);
+	assert.equal(render(doc(accounts, { status: "unbound" })), `${ICON}5h ⣀30 ↻3:10`);
+});
+
+await test("fill-first, lead account without quota: nothing from the zero-share account", () => {
+	const accounts = fillFirst([], [...windows(0.9, 0.88), solWindow(0.1)]);
+	assert.equal(renderQuotaSegment(doc(accounts, { status: "unbound" }), "openai", theme, "gpt-6.1-sol", NOW), null);
+});
+
+await test("active tier without any share: spread evenly", () => {
+	const accounts = [
+		codex("a", windows(0.2, 0.4), { routing: { active: true } }),
+		codex("b", windows(0.6, 0.8), { routing: { active: true } }),
+	];
+	assert.equal(render(doc(accounts, { status: "unbound" })), `${ICON}5h ⣄40 ↻3:10  7d ⣤60 ↻4д2ч`);
+});
+
+await test("missing share is kept absent, not turned into 0", () => {
+	const d = sanitizeUsageDocument({
+		schemaVersion: 1,
+		generatedAt: at(0),
+		unsupportedProviders: [],
+		accounts: [{ ...codex("a", windows(0.5, 0.5)), routing: { active: true } }],
+	});
+	assert.deepEqual(d!.accounts[0]!.routing, { active: true });
+});
+
 await test("unbound: a tier below the top priority is shown without a label", () => {
 	const accounts = routed();
 	accounts[0]!.unavailable = true;

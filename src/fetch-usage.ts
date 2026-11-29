@@ -81,8 +81,12 @@ export type RoutingStrategy = "round-robin" | "weighted-round-robin" | "fill-fir
 export interface UsageAccountRouting {
 	/** The account belongs to the tier the router currently dispatches to. */
 	active: boolean;
-	/** Fraction (0..1) of the tier's requests the account receives. */
-	share: number;
+	/**
+	 * Fraction (0..1) of the tier's requests the account receives. Absent when
+	 * the bridge sent none or an invalid one, which is not the same as an
+	 * explicit 0 (fill-first: in the tier, but receiving nothing).
+	 */
+	share?: number;
 }
 
 export interface UsageAccount {
@@ -281,10 +285,8 @@ function sanitizeAccount(v: unknown): UsageAccount | null {
 	if (weight !== undefined) a.weight = weight;
 	if (isObj(v.routing) && typeof v.routing.active === "boolean") {
 		const share = finite(v.routing.share);
-		a.routing = {
-			active: v.routing.active,
-			share: share === undefined ? 0 : Math.max(0, Math.min(1, share)),
-		};
+		a.routing = { active: v.routing.active };
+		if (share !== undefined) a.routing.share = Math.max(0, Math.min(1, share));
 	}
 	return a;
 }

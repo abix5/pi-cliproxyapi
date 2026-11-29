@@ -17,7 +17,8 @@
 // Account, first that applies:
 //   1. the account the bridge bound the session to (`session.status = bound`);
 //   2. the router's active tier (`routing.active`): share-weighted average of
-//      remaining and of pace across its accounts;
+//      remaining and of pace across its accounts with a share above 0
+//      (fill-first's zero-share accounts receive nothing and never count);
 //   3. old bridge: MAX remaining fraction across live accounts (not disabled,
 //      not unavailable) for each 5h/7d window label.
 // Single requests served by another account (`session.lastServed`) never
@@ -165,22 +166,33 @@ export function boundAccount(
 	return a;
 }
 
-/** The live accounts of the router's active tier, with their weights. */
+/**
+ * The live accounts of the router's active tier that receive requests, with
+ * their weights. When the bridge reports shares, only accounts with a share
+ * above 0 count: under fill-first the whole top priority is active but only
+ * the first account gets traffic, and the others' quota says nothing about
+ * this session. The policy is chosen on the whole tier, before accounts
+ * without quota data are dropped, so a lead account that reports no windows
+ * never hands its place to a zero-share one. Without any positive share the
+ * tier is spread evenly.
+ */
 function activeTier(
 	accounts: UsageAccount[],
 ): { account: UsageAccount; weight: number }[] {
-	const tier = accounts.filter((a) => a.routing?.active === true && isLiveAccount(a));
-	const total = tier.reduce((s, a) => s + (a.routing?.share ?? 0), 0);
-	// Shares missing or zero: the tier is spread evenly.
-	return tier.map((account) => ({
-		account,
-		weight: total > 0 ? (account.routing?.share ?? 0) : 1,
-	}));
+	const tier = accounts.filter((a) => a.routing?.active === true);
+	const sharesKnown = tier.some((a) => (a.routing?.share ?? 0) > 0);
+	return tier
+		.filter((a) => isLiveAccount(a) && (!sharesKnown || (a.routing?.share ?? 0) > 0))
+		.map((account) => ({
+			account,
+			weight: sharesKnown ? account.routing!.share! : 1,
+		}));
 }
 
 /**
- * A period across the active tier: remaining and pace averaged by share. The
- * reset countdown comes from the account receiving the largest share.
+ * A period across the active tier: remaining and pace averaged by share over
+ * the accounts that report the window. The reset countdown comes from the
+ * account receiving the largest share. Every weight is positive.
  */
 function tierWindow(
 	tier: { account: UsageAccount; weight: number }[],
@@ -192,19 +204,17 @@ function tierWindow(
 		if (g) parts.push({ g, w: weight });
 	}
 	if (parts.length === 0) return null;
-	const total = parts.reduce((s, p) => s + p.w, 0);
-	const weightOf = (p: { w: number }) => (total > 0 ? p.w : 1);
-	const sum = parts.reduce((s, p) => s + weightOf(p), 0);
+	const sum = parts.reduce((s, p) => s + p.w, 0);
 	const fraction =
-		parts.reduce((s, p) => s + weightOf(p) * clamp(p.g.remainingFraction), 0) / sum;
+		parts.reduce((s, p) => s + p.w * clamp(p.g.remainingFraction), 0) / sum;
 	const lead = parts.reduce((best, p) => (p.w > best.w ? p : best));
 	const paced = parts.filter((p) => p.g.pace);
-	const paceSum = paced.reduce((s, p) => s + weightOf(p), 0);
+	const paceSum = paced.reduce((s, p) => s + p.w, 0);
 	const group: UsageGroup = { ...lead.g, remainingFraction: fraction };
 	delete group.pace;
 	if (paced.length > 0 && paceSum > 0) {
 		const avg = (pick: (pace: UsagePace) => number) =>
-			paced.reduce((s, p) => s + weightOf(p) * pick(p.g.pace!), 0) / paceSum;
+			paced.reduce((s, p) => s + p.w * pick(p.g.pace!), 0) / paceSum;
 		group.pace = {
 			multiplier: avg((p) => p.multiplier),
 			burnPerHour: avg((p) => p.burnPerHour),
@@ -289,10 +299,13 @@ export function renderQuotaSegment(
 	// accounts would show headroom this session cannot use. Without one, the
 	// tier the router dispatches a new request to.
 	const own = boundAccount(doc, accounts);
-	const tier = own ? [] : activeTier(accounts);
+	// A known tier is used even when none of its routed accounts reports a
+	// window: the max would show a zero-share account's quota instead.
+	const hasTier = accounts.some((a) => a.routing?.active === true);
+	const tier = own || !hasTier ? [] : activeTier(accounts);
 	const windowOf = (predicate: (g: UsageGroup) => boolean) => {
 		if (own) return accountWindow(own, predicate);
-		if (tier.length > 0) return tierWindow(tier, predicate);
+		if (hasTier) return tierWindow(tier, predicate);
 		return aggregateWindow(accounts, predicate);
 	};
 
