@@ -55,6 +55,13 @@ const LOCK_STALE_MS = 30_000;
  * refreshed by the owning instance on its own fetches.
  */
 export const SESSION_BINDING_TTL_MS = 120_000;
+/**
+ * A binding older than this is expired: it is no longer attached to the
+ * document, so a busy lock or a bridge outage shows the aggregate ("unknown")
+ * instead of an account the session may have left. Between the TTL and this
+ * point the binding is still shown while the owning instance refreshes it.
+ */
+export const SESSION_BINDING_EXPIRY_MS = 5 * 60_000;
 /** Bindings older than this are dropped from the file. */
 const SESSION_BINDING_PRUNE_MS = 30 * 60_000;
 
@@ -76,7 +83,10 @@ export interface CachedUsage {
 	/** The document, carrying `session` only for the asking session. */
 	doc: UsageDocument;
 	ageMs: number;
-	/** True when the asking session has a binding younger than the TTL. */
+	/**
+	 * True when the asking session has a binding younger than the TTL. The
+	 * document carries the binding only until it expires.
+	 */
 	sessionFresh: boolean;
 }
 
@@ -141,8 +151,9 @@ export function readUsageCache(
 			? env.sessions?.[sessionCacheKey(session)]
 			: undefined;
 		const now = Date.now();
+		const live = entry !== undefined && now - entry.at < SESSION_BINDING_EXPIRY_MS;
 		return {
-			doc: entry?.session ? { ...doc, session: entry.session } : doc,
+			doc: live && entry.session ? { ...doc, session: entry.session } : doc,
 			ageMs: now - env.fetchedAt,
 			sessionFresh:
 				entry !== undefined && now - entry.at < SESSION_BINDING_TTL_MS,
