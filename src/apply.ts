@@ -331,7 +331,11 @@ export async function applyAll(
 			registeredModels,
 			resolvedKey,
 		);
-		const count = applyAliases(pi, built, opts.fetchedAt);
+		const count = applyAliases(
+			pi,
+			built,
+			discovery.aliasesFetchedAt ?? opts.fetchedAt,
+		);
 		if (built.config) {
 			report.registered.push({
 				provider: ALIAS_PROVIDER,

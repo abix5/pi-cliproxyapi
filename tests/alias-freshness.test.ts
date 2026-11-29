@@ -4,7 +4,7 @@
 import { done, test } from "./_env.ts";
 
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 process.argv.splice(2, process.argv.length - 2, "--mode", "json", "-p");
@@ -157,6 +157,37 @@ await test("stale cache, bridge down: last known resolution, no hang", async () 
 	}) as typeof fetch;
 	const { selected } = await bootAndStart();
 	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.1-sol" });
+});
+
+await test("stale cache, bridge 503 but /v1/models up: cached aliases kept, pin still works", async () => {
+	cacheFile("gpt-6.1-sol", 1);
+	let listings = 0;
+	globalThis.fetch = (async (input: string | URL) => {
+		const url = String(input);
+		if (url.endsWith("/v1/models")) {
+			listings++;
+			return new Response(
+				JSON.stringify({
+					data: [
+						{ id: "gpt-6.1-sol", owned_by: "openai" },
+						{ id: "gpt-6.2-sol", owned_by: "openai" },
+					],
+				}),
+				{ status: 200 },
+			);
+		}
+		return new Response("unavailable", { status: 503 });
+	}) as typeof fetch;
+	const { selected } = await bootAndStart();
+	assert.ok(listings >= 1, "fell back to /v1/models");
+	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.1-sol" });
+	// The degraded catalogue keeps the aliases and their original age on disk.
+	const saved = JSON.parse(readFileSync(CACHE, "utf8"));
+	assert.equal(saved.discovery.source, "v1-models");
+	assert.deepEqual(saved.discovery.aliases, [
+		{ alias: "gpt-sol", model: "gpt-6.1-sol", provider: "codex" },
+	]);
+	assert.equal(saved.discovery.aliasesFetchedAt, 1);
 });
 
 done("alias-freshness.test.ts");

@@ -19,7 +19,7 @@ import {
 } from "./compat.ts";
 import { readFileSync } from "node:fs";
 
-import { writeDiscoveryCache } from "./cache.ts";
+import { readDiscoveryCache, writeDiscoveryCache } from "./cache.ts";
 import type { ProxyConfig } from "./config.ts";
 import { resolveConfigValue } from "./config.ts";
 import { CONTRACT_HEADER, PREFERRED_CONTRACT } from "./fetch-usage.ts";
@@ -96,6 +96,12 @@ export interface Discovery {
 	upstreamTotal: number;
 	/** Resolved family aliases; absent on old bridges and the /v1/models path. */
 	aliases?: DiscoveryAlias[];
+	/**
+	 * Set when `aliases` were carried over from an earlier catalogue because
+	 * the bridge could not be reached and only /v1/models answered: when that
+	 * catalogue was fetched (epoch ms). Absent when the aliases are current.
+	 */
+	aliasesFetchedAt?: number;
 }
 
 /** First argument that is a string, or null. */
@@ -263,7 +269,10 @@ async function tryDiscoverySource(
 	}
 
 	const builtin: DiscoveryBuiltinProvider[] = [];
-	const builtinProviders = (body.builtinProviders ?? {}) as Record<string, any>;
+	const builtinProviders = (body.builtinProviders ?? {}) as Record<
+		string,
+		{ api?: unknown; models?: unknown } | null | undefined
+	>;
 	for (const [name, p] of Object.entries(builtinProviders)) {
 		if (!p || !Array.isArray(p.models)) continue;
 		const models: DiscoveryModelEntry[] = p.models.map(
@@ -462,12 +471,32 @@ export async function fetchDiscovery(
 		);
 	}
 	const raw = await fetchRawModels(cfg, resolvedKey);
-	const d = classifyLocally(raw, cfg);
+	const d = keepLastKnownAliases(classifyLocally(raw, cfg));
 	log.info(
 		`discovery via /v1/models: ${d.builtinProviders.length} builtin, ${d.customPool.length} custom`,
 	);
 	writeDiscoveryCache(d);
 	return d;
+}
+
+/**
+ * /v1/models lists models but cannot say what an alias resolves to, so it is
+ * not an authoritative answer about aliases (an empty `aliases` from the
+ * bridge is). Keep the last known resolutions, with their age, so a stale
+ * pin still works during a bridge outage instead of leaving the alias unpinned.
+ */
+function keepLastKnownAliases(d: Discovery): Discovery {
+	const cached = readDiscoveryCache();
+	const prev = cached?.discovery;
+	if (!prev?.aliases || prev.aliases.length === 0) return d;
+	const at =
+		typeof prev.aliasesFetchedAt === "number"
+			? prev.aliasesFetchedAt
+			: Date.now() - cached!.ageMs;
+	log.warn(
+		`alias catalogue unavailable; keeping the last known aliases (age ${Math.round((Date.now() - at) / 60_000)} min)`,
+	);
+	return { ...d, aliases: prev.aliases, aliasesFetchedAt: at };
 }
 
 /** Convenience: flat set of all upstream ids (after server-applied excludes). */

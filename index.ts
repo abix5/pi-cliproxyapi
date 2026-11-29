@@ -69,7 +69,8 @@ export function isHeadlessRun(argv = process.argv): boolean {
  * The extension handle captured at startup becomes invalid once pi replaces or
  * reloads the session, so a slow refresh that finishes afterwards must not try
  * to register providers with it. That case is expected, not an error.
- * Resolves true when a fresh catalogue was applied. Never rejects.
+ * Resolves true when a fresh catalogue was applied (false when its aliases
+ * had to be carried over from the cache). Never rejects.
  */
 async function revalidateDiscovery(
 	pi: ExtensionAPI,
@@ -80,7 +81,9 @@ async function revalidateDiscovery(
 		const fresh = await fetchDiscovery(cfg, resolvedKey);
 		await applyAll(pi, cfg, fresh);
 		log.debug("discovery revalidated from network");
-		return true;
+		// Aliases carried over from an older catalogue are not fresh: report
+		// failure so the pin does not wait for another refresh right away.
+		return fresh.aliasesFetchedAt === undefined;
 	} catch (e) {
 		const message = (e as Error).message ?? "";
 		if (message.includes("stale after session replacement")) {
