@@ -168,24 +168,69 @@ export function familyPattern(source: string | undefined): RegExp | null {
 	}
 }
 
+/** Model id as the bridge matches it: without a `<upstream key>/` prefix. */
+function matchKey(id: string, upstreamKey: string): string {
+	const slash = id.indexOf("/");
+	return slash > 0 && id.slice(0, slash).toLowerCase() === upstreamKey
+		? id.slice(slash + 1)
+		: id;
+}
+
+/** Version a family pattern captures from an id (missing group = 0), or null. */
+function familyVersion(
+	re: RegExp,
+	id: string,
+	upstreamKey = "",
+): number[] | null {
+	const key = matchKey(id, upstreamKey);
+	if (key.length > MAX_MATCH_ID_LENGTH) return null;
+	const m = re.exec(key);
+	if (!m) return null;
+	return m.slice(1).map((g) => (g ? Number.parseInt(g, 10) || 0 : 0));
+}
+
+/** Compare two versions component-wise, the bridge's way. */
+function compareVersions(a: number[], b: number[]): number {
+	for (let i = 0; i < a.length || i < b.length; i++) {
+		const x = a[i] ?? 0;
+		const y = b[i] ?? 0;
+		if (x !== y) return x > y ? 1 : -1;
+	}
+	return 0;
+}
+
 /**
- * Alias targets a built-in provider serves although they are not in its
- * whitelist: a new version of a family the user already allowed, i.e. a
- * whitelisted model matches the alias's published pattern. Without a pattern
- * (old bridge) nothing is added and only whitelisted targets are aliased.
+ * Models a built-in provider serves although they are not in its whitelist:
+ * versions of a family the user already allowed, i.e. a whitelisted model
+ * matches the alias's published pattern. Every version the proxy still serves
+ * that is not older than the oldest whitelisted one is allowed, not only the
+ * current alias target: a session pinned to the previous target must stay
+ * resolvable after the alias advances (resume never moves it). Without a
+ * usable pattern (old bridge, unsafe pattern) nothing is added and only
+ * whitelisted targets are aliased.
  */
 export function autoAllowedModels(
 	aliases: DiscoveryAlias[] | undefined,
 	piProvider: string,
 	whitelist: readonly string[],
+	served: readonly string[] = [],
 ): string[] {
 	const out: string[] = [];
 	for (const a of aliases ?? []) {
-		if (PI_PROVIDER_FOR[a.provider.trim().toLowerCase()] !== piProvider) continue;
-		if (whitelist.includes(a.model) || out.includes(a.model)) continue;
+		const key = a.provider.trim().toLowerCase();
+		if (PI_PROVIDER_FOR[key] !== piProvider) continue;
 		const re = familyPattern(a.pattern);
-		if (re && whitelist.some((id) => id.length <= MAX_MATCH_ID_LENGTH && re.test(id))) {
-			out.push(a.model);
+		if (!re) continue;
+		let floor: number[] | null = null;
+		for (const id of whitelist) {
+			const v = familyVersion(re, id, key);
+			if (v && (!floor || compareVersions(v, floor) < 0)) floor = v;
+		}
+		if (!floor) continue;
+		for (const id of [a.model, ...served]) {
+			if (whitelist.includes(id) || out.includes(id)) continue;
+			const v = familyVersion(re, id, key);
+			if (v && compareVersions(v, floor) >= 0) out.push(id);
 		}
 	}
 	return out;

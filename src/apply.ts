@@ -126,7 +126,12 @@ export async function applyAll(
 		}
 		const selected: MergedModel[] = [];
 		// New versions of a whitelisted family, so `latest/*` can pin them.
-		const autoAllowed = autoAllowedModels(discovery.aliases, name, p.models);
+		const autoAllowed = autoAllowedModels(
+			discovery.aliases,
+			name,
+			p.models,
+			Array.from(proxyById.keys()),
+		);
 		if (autoAllowed.length > 0) {
 			log.info(`${name}: allowing new family versions ${autoAllowed.join(", ")}`);
 		}
