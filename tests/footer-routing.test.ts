@@ -1,4 +1,4 @@
-// Footer account choice: lastServed → bound → active routing tier → max.
+// Footer account choice: bound → active routing tier → max (no fallback marker).
 import { DAY, done, HOUR, MIN, test } from "./_env.ts";
 
 import assert from "node:assert/strict";
@@ -99,59 +99,25 @@ await test("unbound session uses the routing tier, not the fullest account", () 
 	assert.equal(render(doc(routed())), out);
 });
 
-await test("fallback is visible: last request served by the lower priority", () => {
-	const accounts = routed();
-	accounts[0]!.unavailable = true; // A in cooldown
-	const d = doc(accounts, {
-		status: "unbound",
-		lastServed: { authIndex: "koza", provider: "codex", at: at(-2 * MIN) },
-	});
+await test("host moves the session: the footer follows the new account, no label", () => {
+	const d = doc(routed(), { status: "bound", authIndex: "koza" });
 	const raw = renderQuotaSegment(d, "openai", theme, "gpt-6.1-sol", NOW)!;
-	assert.equal(plain(raw), `${ICON}→koza 5h ⣾90 ↻3:10  7d ⣾88 ↻4д2ч`);
-	assert.ok(raw.includes("«warning|→koza»"), raw);
+	assert.equal(plain(raw), `${ICON}5h ⣾90 ↻3:10  7d ⣾88 ↻4д2ч`);
 });
 
-await test("fallback label is the e-mail local part cut to 8 characters", () => {
-	const accounts = [
-		codex("artem", windows(0.3, 0.6), { priority: 100 }),
-		codex("x", windows(0.9, 0.88), {
-			priority: 50,
-			account: "koza.nostra.long@example.com",
-		}),
-	];
-	const out = render(doc(accounts, { status: "bound", authIndex: "x" }));
-	assert.ok(out.startsWith(`${ICON}→koza.nos 5h`), out);
-});
-
-await test("bound to a lower-priority account is marked as fallback", () => {
-	const out = render(doc(routed(), { status: "bound", authIndex: "koza" }));
-	assert.equal(out, `${ICON}→koza 5h ⣾90 ↻3:10  7d ⣾88 ↻4д2ч`);
-});
-
-await test("lastServed wins over the binding while recent", () => {
+await test("one request served elsewhere does not change the footer", () => {
 	const d = doc(routed(), {
 		status: "bound",
 		authIndex: "artem",
-		lastServed: { authIndex: "koza", provider: "codex", at: at(-4 * MIN) },
-	});
-	assert.ok(render(d).startsWith(`${ICON}→koza 5h ⣾90`), render(d));
-});
-
-await test("stale lastServed (5 min or older) yields to the binding", () => {
-	const d = doc(routed(), {
-		status: "bound",
-		authIndex: "artem",
-		lastServed: { authIndex: "koza", provider: "codex", at: at(-5 * MIN) },
+		lastServed: { authIndex: "koza", provider: "codex", at: at(-1 * MIN) },
 	});
 	assert.equal(render(d), `${ICON}5h ⣀30 ↻3:10  7d ⣤60 ↻4д2ч`);
-});
-
-await test("lastServed of another provider is ignored", () => {
-	const d = doc(routed(), {
+	// Unbound: still the routing tier, not the account that served the request.
+	const u = doc(routed(), {
 		status: "unbound",
-		lastServed: { authIndex: "koza", provider: "claude", at: at(-1 * MIN) },
+		lastServed: { authIndex: "koza", provider: "codex", at: at(-1 * MIN) },
 	});
-	assert.equal(render(d), `${ICON}5h ⣀30 ↻3:10  7d ⣤60 ↻4д2ч`);
+	assert.equal(render(u), `${ICON}5h ⣀30 ↻3:10  7d ⣤60 ↻4д2ч`);
 });
 
 await test("shared tier: share-weighted remaining and pace", () => {
@@ -176,14 +142,14 @@ await test("shared tier: share-weighted remaining and pace", () => {
 	);
 });
 
-await test("tier below the top priority is a fallback too", () => {
+await test("unbound: a tier below the top priority is shown without a label", () => {
 	const accounts = routed();
 	accounts[0]!.unavailable = true;
 	accounts[0]!.routing = { active: false, share: 0 };
 	accounts[1]!.routing = { active: true, share: 1 };
 	assert.equal(
 		render(doc(accounts, { status: "unbound" })),
-		`${ICON}→koza 5h ⣾90 ↻3:10  7d ⣾88 ↻4д2ч`,
+		`${ICON}5h ⣾90 ↻3:10  7d ⣾88 ↻4д2ч`,
 	);
 });
 

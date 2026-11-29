@@ -25,7 +25,7 @@ import type {
 	UsageDocument,
 	UsageGroup,
 } from "./fetch-usage.ts";
-import { sessionAccount } from "./status-quota.ts";
+import { boundAccount } from "./status-quota.ts";
 import {
 	formatClock,
 	formatCountdown,
@@ -116,7 +116,7 @@ export function renderUsage(
 			(x, y) => (y.priority ?? 0) - (x.priority ?? 0),
 		);
 		const serving =
-			sessionAccount(doc, accounts, provider, now)?.authIndex ?? sessionAuth;
+			boundAccount(doc, accounts)?.authIndex ?? sessionAuth;
 		const tierSize = accounts.filter((a) => a.routing?.active).length;
 		const anyActive = tierSize > 0;
 		for (const a of accounts) {

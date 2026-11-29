@@ -15,15 +15,13 @@
 //   custom    → (hidden, no quota windows)
 //
 // Account, first that applies:
-//   1. the account that served the session's last request (`session.lastServed`),
-//      if that was less than 5 minutes ago;
-//   2. the account the bridge bound the session to (`session.status = bound`);
-//   3. the router's active tier (`routing.active`): share-weighted average of
+//   1. the account the bridge bound the session to (`session.status = bound`);
+//   2. the router's active tier (`routing.active`): share-weighted average of
 //      remaining and of pace across its accounts;
-//   4. old bridge: MAX remaining fraction across live accounts (not disabled,
+//   3. old bridge: MAX remaining fraction across live accounts (not disabled,
 //      not unavailable) for each 5h/7d window label.
-// When the account shown has a lower priority than the provider's top-priority
-// account, the session fell back and the windows are prefixed `→<label>`.
+// Single requests served by another account (`session.lastServed`) never
+// change the footer; it follows the binding, and so the session's moves.
 //
 // Colors: green ≥70% · yellow 30–69% · red <30%
 
@@ -167,35 +165,6 @@ export function boundAccount(
 	return a;
 }
 
-/** How long `session.lastServed` names the account that routes the session. */
-export const LAST_SERVED_FRESH_MS = 5 * 60_000;
-
-function hasQuota(a: UsageAccount): boolean {
-	return a.supported && Array.isArray(a.groups) && a.groups.length > 0;
-}
-
-/**
- * The account that routes this session as far as the bridge knows: the one
- * that served its last request (when recent), else the one it is bound to.
- * Null means the session is not known to any account.
- */
-export function sessionAccount(
-	doc: UsageDocument,
-	accounts: UsageAccount[],
-	usageKey: string,
-	now: number = Date.now(),
-): UsageAccount | null {
-	const ls = doc.session?.lastServed;
-	if (ls && (!ls.provider || ls.provider === usageKey)) {
-		const age = now - Date.parse(ls.at);
-		const a = accounts.find((x) => x.authIndex === ls.authIndex);
-		if (Number.isFinite(age) && age < LAST_SERVED_FRESH_MS && a && hasQuota(a)) {
-			return a;
-		}
-	}
-	return boundAccount(doc, accounts);
-}
-
 /** The live accounts of the router's active tier, with their weights. */
 function activeTier(
 	accounts: UsageAccount[],
@@ -243,29 +212,6 @@ function tierWindow(
 		};
 	}
 	return { fraction: clamp(fraction), group };
-}
-
-/** Short account label for the fallback marker: e-mail local part, 8 chars. */
-export function shortAccountLabel(a: UsageAccount): string {
-	const name = a.account || a.label || a.authIndex;
-	const at = name.indexOf("@");
-	return (at > 0 ? name.slice(0, at) : name).slice(0, 8);
-}
-
-/**
- * The account to name in the fallback marker, or null when the session is on
- * the provider's top priority (or no priorities are configured).
- */
-function fallbackAccount(
-	shown: UsageAccount[],
-	accounts: UsageAccount[],
-): UsageAccount | null {
-	const prio = (a: UsageAccount) => a.priority ?? 0;
-	const enabled = accounts.filter((a) => !a.disabled);
-	if (shown.length === 0 || enabled.length === 0) return null;
-	const top = Math.max(...enabled.map(prio));
-	if (Math.max(...shown.map(prio)) >= top) return null;
-	return shown[0]!;
 }
 
 /** One account's figure for a period, shaped like an aggregate. */
@@ -342,17 +288,13 @@ export function renderQuotaSegment(
 	// The session's own account when the bridge knows it: the max across
 	// accounts would show headroom this session cannot use. Without one, the
 	// tier the router dispatches a new request to.
-	const own = sessionAccount(doc, accounts, usageKey, now);
+	const own = boundAccount(doc, accounts);
 	const tier = own ? [] : activeTier(accounts);
 	const windowOf = (predicate: (g: UsageGroup) => boolean) => {
 		if (own) return accountWindow(own, predicate);
 		if (tier.length > 0) return tierWindow(tier, predicate);
 		return aggregateWindow(accounts, predicate);
 	};
-	const shown = own
-		? [own]
-		: [...tier].sort((x, y) => y.weight - x.weight).map((t) => t.account);
-	const fellBack = fallbackAccount(shown, accounts);
 
 	const w5 = windowOf(is5hGroup);
 	// Other models' scoped windows say nothing about the model in use, and
@@ -371,10 +313,7 @@ export function renderQuotaSegment(
 		windows.push(renderWindow(theme, label, wModel, now));
 	}
 
-	const marker = fellBack
-		? `${theme.fg("warning", `→${shortAccountLabel(fellBack)}`)} `
-		: "";
-	return `${theme.fg("dim", GAUGE_ICON)} ${marker}${windows.join("  ")}`;
+	return `${theme.fg("dim", GAUGE_ICON)} ${windows.join("  ")}`;
 }
 
 /** One window: `5h ⣶69 ↻4:40`, plus the multiplier when it will not last. */

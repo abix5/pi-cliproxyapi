@@ -115,14 +115,15 @@ await test("weight shown under plain round robin only when it differs from 1", (
 	assert.match(headerOf(text, "A").line, /prio 100 w 2\s/);
 });
 
-await test("lastServed account carries the session marker", () => {
+await test("the bound account carries the session marker, lastServed does not", () => {
 	const d = doc(activeDoc.accounts, "round-robin", {
-		status: "unbound",
+		status: "bound",
+		authIndex: "A",
 		lastServed: { authIndex: "B", provider: "codex", at: at(-MIN) },
 	});
 	const text = renderUsage(d, { width: 120, now: NOW }).map(plain);
-	assert.ok(headerOf(text, "B").line.includes("◆ this session"));
-	assert.ok(!headerOf(text, "A").line.includes("◆ this session"));
+	assert.ok(headerOf(text, "A").line.includes("◆ this session"));
+	assert.ok(!headerOf(text, "B").line.includes("◆ this session"));
 });
 
 await test("old bridge: no prio, no ▶, no routing legend", () => {

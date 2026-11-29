@@ -32,4 +32,4 @@
 
 ## 7. Owner correction: no fallback marker
 
-- [ ] 7.1 Remove the `→label` footer prefix and the `lastServed` step from the footer precedence (bound → active tier → max); the Usage tab `◆ this session` follows the bound account only; update tests to the five scenarios of "Footer reflects the account that routes the session".
+- [x] 7.1 Remove the `→label` footer prefix and the `lastServed` step from the footer precedence (bound → active tier → max); the Usage tab `◆ this session` follows the bound account only; update tests to the five scenarios of "Footer reflects the account that routes the session".
