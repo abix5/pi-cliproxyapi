@@ -25,6 +25,7 @@
 	],
 	"scripts": {
 		"typecheck": "tsc --noEmit",
+		"test": "for f in tests/*.test.ts; do node --disable-warning=ExperimentalWarning --experimental-strip-types \"$f\" || exit 1; done",
 		"check:migration": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-config-migration.ts",
 		"check:child": "node --disable-warning=ExperimentalWarning --experimental-strip-types tests/headless-child.ts"
 	},

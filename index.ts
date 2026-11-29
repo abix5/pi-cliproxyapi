@@ -25,7 +25,10 @@ import { loadConfig, resolveConfigValue } from "./src/config.ts";
 import { detectConflicts } from "./src/conflicts.ts";
 import { fetchDiscovery } from "./src/fetch-models.ts";
 import type { ProxyConfig } from "./src/config.ts";
-import type { UsageDocument } from "./src/fetch-usage.ts";
+import type {
+	UsageDocument,
+	UsageSessionQuery,
+} from "./src/fetch-usage.ts";
 import {
 	fetchUsage,
 	lastUsageContract,
@@ -76,10 +79,13 @@ export function isHeadlessRun(argv = process.argv): boolean {
 async function loadUsageCached(
 	cfg: ProxyConfig,
 	resolvedUsageKey: string,
-	opts: { readOnly?: boolean } = {},
+	opts: { readOnly?: boolean; session?: UsageSessionQuery } = {},
 ): Promise<UsageDocument | null> {
-	const cached = readUsageCache();
-	if (cached && isUsageFresh(cached.ageMs)) return cached.doc;
+	const cached = readUsageCache(opts.session);
+	// The document is shared, but the session binding is this session's own: a
+	// fresh document fetched by another instance still needs one fetch of ours.
+	const sessionKnown = !opts.session || cached?.sessionFresh === true;
+	if (cached && isUsageFresh(cached.ageMs) && sessionKnown) return cached.doc;
 	// readOnly mode (debounce path): never fetch, serve stale cache if available.
 	if (opts.readOnly) return cached?.doc ?? null;
 	// Stale or missing — try to become the fetcher.
@@ -89,8 +95,11 @@ async function loadUsageCached(
 		return cached?.doc ?? null;
 	}
 	try {
-		const doc = await fetchUsage(cfg, resolvedUsageKey, { force: true });
-		writeUsageCache(doc);
+		const doc = await fetchUsage(cfg, resolvedUsageKey, {
+			force: true,
+			session: opts.session,
+		});
+		writeUsageCache(doc, opts.session);
 		return doc;
 	} catch (e) {
 		log.debug("usage fetch failed in shared cache:", (e as Error).message);
@@ -169,19 +178,43 @@ async function refreshQuotaStatus(
 		setStatus(key: string, text: string | undefined): void;
 	},
 	model: { provider: string; id?: string } | undefined,
+	sessionId: string | undefined,
 	opts: { readOnly?: boolean } = {},
 ): Promise<void> {
 	if (!model) {
 		ui.setStatus(QUOTA_STATUS_KEY, undefined);
 		return;
 	}
-	const doc = await loadUsageCached(cfg, resolvedUsageKey, opts);
-	if (!doc) {
-		ui.setStatus(QUOTA_STATUS_KEY, undefined);
-		return;
+	const session: UsageSessionQuery | undefined = sessionId
+		? { id: sessionId, model: model.id }
+		: undefined;
+	const show = (doc: UsageDocument | null) => {
+		const rendered = doc
+			? renderQuotaSegment(doc, model.provider, ui.theme, model.id)
+			: null;
+		ui.setStatus(QUOTA_STATUS_KEY, rendered ?? undefined);
+	};
+	// Render from whatever is cached first, so a model switch or a missing
+	// session binding never leaves the footer waiting on the network.
+	const quick = await loadUsageCached(cfg, resolvedUsageKey, {
+		readOnly: true,
+		session,
+	});
+	show(quick);
+	if (opts.readOnly) return;
+	const doc = await loadUsageCached(cfg, resolvedUsageKey, { session });
+	if (doc !== quick) show(doc);
+}
+
+/** The Pi session id, or undefined when the session manager cannot tell. */
+function sessionIdOf(ctx: {
+	sessionManager?: { getSessionId?(): string };
+}): string | undefined {
+	try {
+		return ctx.sessionManager?.getSessionId?.() || undefined;
+	} catch {
+		return undefined;
 	}
-	const rendered = renderQuotaSegment(doc, model.provider, ui.theme, model.id);
-	ui.setStatus(QUOTA_STATUS_KEY, rendered ?? undefined);
 }
 
 /**
@@ -312,7 +345,13 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		// session_start: render immediately from cache (no fetch needed if fresh).
 		pi.on("session_start", async (_event, ctx) => {
 			if (!ctx.hasUI) return;
-			await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model);
+			await refreshQuotaStatus(
+				cfg,
+				resolvedUsageKey,
+				ctx.ui,
+				ctx.model,
+				sessionIdOf(ctx),
+			);
 			warnIfLegacyUsageSource(ctx.ui);
 		});
 
@@ -320,7 +359,13 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		// segment updates instantly on model switch without a network round-trip.
 		pi.on("model_select", async (_event, ctx) => {
 			if (!ctx.hasUI) return;
-			await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model);
+			await refreshQuotaStatus(
+				cfg,
+				resolvedUsageKey,
+				ctx.ui,
+				ctx.model,
+				sessionIdOf(ctx),
+			);
 		});
 
 		// turn_end: after an LLM response the quota has changed. Trigger a fetch
@@ -332,13 +377,19 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 			if (now - lastTurnFetchMs < TURN_FETCH_DEBOUNCE_MS) {
 				// Within debounce window — re-render from cache only (no fetch), so
 				// rapid consecutive turns never trigger burst /api/usage calls.
-				await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model, {
+				await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model, sessionIdOf(ctx), {
 					readOnly: true,
 				});
 				return;
 			}
 			lastTurnFetchMs = now;
-			await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model);
+			await refreshQuotaStatus(
+				cfg,
+				resolvedUsageKey,
+				ctx.ui,
+				ctx.model,
+				sessionIdOf(ctx),
+			);
 		});
 	} else {
 		log.debug("usageKey not configured — quota status segment disabled");

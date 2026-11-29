@@ -22,7 +22,11 @@ import {
 import { join } from "node:path";
 
 import { CONFIG_DIR } from "./config.ts";
-import type { UsageDocument } from "./fetch-usage.ts";
+import type {
+	UsageDocument,
+	UsageSession,
+	UsageSessionQuery,
+} from "./fetch-usage.ts";
 import { log } from "./log.ts";
 
 export const USAGE_CACHE_PATH = join(CONFIG_DIR, "usage-cache.json");
@@ -40,32 +44,80 @@ export const USAGE_CACHE_TTL_MS = 15_000;
 /** A lock file older than this is considered stale (process crashed). */
 const LOCK_STALE_MS = 30_000;
 
+/**
+ * How long a session binding read from the bridge is trusted. The document is
+ * shared by every Pi instance, but its `session` field only describes the
+ * session that fetched it, so bindings are kept per session in a side map and
+ * refreshed by the owning instance on its own fetches.
+ */
+export const SESSION_BINDING_TTL_MS = 120_000;
+/** Bindings older than this are dropped from the file. */
+const SESSION_BINDING_PRUNE_MS = 30 * 60_000;
+
+interface SessionEntry {
+	at: number; // epoch ms
+	/** null: the bridge answered without a binding (e.g. it predates them). */
+	session: UsageSession | null;
+}
+
 interface CacheEnvelope {
 	fetchedAt: number; // epoch ms
+	/** Shared document, always stored without its `session` field. */
 	doc: UsageDocument;
+	/** Per-session bindings, keyed by {@link sessionCacheKey}. */
+	sessions?: Record<string, SessionEntry>;
 }
 
 export interface CachedUsage {
+	/** The document, carrying `session` only for the asking session. */
 	doc: UsageDocument;
 	ageMs: number;
+	/** True when the asking session has a binding younger than the TTL. */
+	sessionFresh: boolean;
 }
 
-/** Read the shared cache file. Returns null if missing/corrupt. */
-export function readUsageCache(): CachedUsage | null {
+/** Key a binding by session and model: the bridge resolves it for both. */
+export function sessionCacheKey(session: UsageSessionQuery): string {
+	return `${session.id}\u0000${session.model ?? ""}`;
+}
+
+function readEnvelope(): CacheEnvelope | null {
 	if (!existsSync(USAGE_CACHE_PATH)) return null;
+	const env = JSON.parse(
+		readFileSync(USAGE_CACHE_PATH, "utf8"),
+	) as CacheEnvelope;
+	if (
+		!env ||
+		typeof env.fetchedAt !== "number" ||
+		!env.doc ||
+		!Array.isArray(env.doc.accounts)
+	) {
+		return null;
+	}
+	return env;
+}
+
+/**
+ * Read the shared cache file. Returns null if missing/corrupt. With a session,
+ * the returned document carries that session's binding when one is known.
+ */
+export function readUsageCache(
+	session?: UsageSessionQuery,
+): CachedUsage | null {
 	try {
-		const env = JSON.parse(
-			readFileSync(USAGE_CACHE_PATH, "utf8"),
-		) as CacheEnvelope;
-		if (
-			!env ||
-			typeof env.fetchedAt !== "number" ||
-			!env.doc ||
-			!Array.isArray(env.doc.accounts)
-		) {
-			return null;
-		}
-		return { doc: env.doc, ageMs: Date.now() - env.fetchedAt };
+		const env = readEnvelope();
+		if (!env) return null;
+		const { session: _ignored, ...doc } = env.doc;
+		const entry = session
+			? env.sessions?.[sessionCacheKey(session)]
+			: undefined;
+		const now = Date.now();
+		return {
+			doc: entry?.session ? { ...doc, session: entry.session } : doc,
+			ageMs: now - env.fetchedAt,
+			sessionFresh:
+				entry !== undefined && now - entry.at < SESSION_BINDING_TTL_MS,
+		};
 	} catch (err) {
 		log.warn("failed to read usage cache:", (err as Error).message);
 		return null;
@@ -77,11 +129,39 @@ export function isUsageFresh(ageMs: number): boolean {
 	return ageMs < USAGE_CACHE_TTL_MS;
 }
 
-/** Write fresh usage data + timestamp to the shared cache file. */
-export function writeUsageCache(doc: UsageDocument): void {
+/**
+ * Write fresh usage data + timestamp to the shared cache file. The document's
+ * `session` field is moved into the per-session map under the session that
+ * fetched it; other sessions' bindings are kept until they age out. Callers
+ * hold the fetch lock, so the read-modify-write does not race.
+ */
+export function writeUsageCache(
+	doc: UsageDocument,
+	session?: UsageSessionQuery,
+): void {
 	try {
 		mkdirSync(CONFIG_DIR, { recursive: true });
-		const env: CacheEnvelope = { fetchedAt: Date.now(), doc };
+		const now = Date.now();
+		const sessions: Record<string, SessionEntry> = {};
+		let previous: CacheEnvelope | null = null;
+		try {
+			previous = readEnvelope();
+		} catch {
+			// A corrupt file is simply replaced.
+		}
+		for (const [key, entry] of Object.entries(previous?.sessions ?? {})) {
+			if (now - entry.at < SESSION_BINDING_PRUNE_MS) sessions[key] = entry;
+		}
+		const { session: binding, ...shared } = doc;
+		if (session) {
+			// Recorded even when absent, so an old bridge does not make every
+			// refresh look like a missing binding worth refetching for.
+			sessions[sessionCacheKey(session)] = {
+				at: now,
+				session: binding ?? null,
+			};
+		}
+		const env: CacheEnvelope = { fetchedAt: now, doc: shared, sessions };
 		writeFileSync(USAGE_CACHE_PATH, JSON.stringify(env), "utf8");
 	} catch (err) {
 		log.warn("failed to write usage cache:", (err as Error).message);

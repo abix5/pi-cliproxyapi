@@ -98,6 +98,22 @@ interface CacheEntry {
 	doc: UsageDocument;
 	source: UsageSource;
 	contract: number;
+	/** Session query the document was fetched with; its `session` field depends on it. */
+	query: string;
+}
+
+/** The Pi session asking for usage, so the bridge can report its bound account. */
+export interface UsageSessionQuery {
+	id: string;
+	model?: string;
+}
+
+/** Query string carrying the session and model, or "" when there is none. */
+export function sessionQueryString(session?: UsageSessionQuery): string {
+	if (!session?.id) return "";
+	const q = new URLSearchParams({ session: session.id });
+	if (session.model) q.set("model", session.model);
+	return `?${q.toString()}`;
 }
 
 let cache: CacheEntry | null = null;
@@ -150,11 +166,13 @@ function parseUsage(body: unknown, origin: string): UsageDocument {
 export async function fetchUsage(
 	cfg: ProxyConfig,
 	resolvedUsageKey: string,
-	opts: { force?: boolean } = {},
+	opts: { force?: boolean; session?: UsageSessionQuery } = {},
 ): Promise<UsageDocument> {
+	const query = sessionQueryString(opts.session);
 	if (
 		!opts.force &&
 		cache &&
+		cache.query === query &&
 		Date.now() - cache.fetchedAt < cfg.usageCacheTtlMs
 	) {
 		return cache.doc;
@@ -172,8 +190,14 @@ export async function fetchUsage(
 	// Preferred path: the plugin, using the key already configured for models.
 	if (apiKey) {
 		try {
-			const { doc, contract } = await fetchFromPlugin(origin, apiKey);
-			cache = { fetchedAt: Date.now(), doc, source: "plugin", contract };
+			const { doc, contract } = await fetchFromPlugin(origin, apiKey, query);
+			cache = {
+				fetchedAt: Date.now(),
+				doc,
+				source: "plugin",
+				contract,
+				query,
+			};
 			log.debug(
 				`usage fetched from plugin (contract v${contract}), accounts:`,
 				doc.accounts.length,
@@ -195,7 +219,13 @@ export async function fetchUsage(
 
 	const doc = await fetchFromSidecar(origin, resolvedUsageKey);
 	// The sidecar predates contracts and only ever served the v1 shape.
-	cache = { fetchedAt: Date.now(), doc, source: "sidecar", contract: 1 };
+	cache = {
+		fetchedAt: Date.now(),
+		doc,
+		source: "sidecar",
+		contract: 1,
+		query,
+	};
 	log.debug("usage fetched from sidecar, accounts:", doc.accounts.length);
 	return doc;
 }
@@ -211,20 +241,22 @@ export async function fetchUsage(
 async function fetchFromPlugin(
 	origin: string,
 	apiKey: string,
+	query: string,
 ): Promise<{ doc: UsageDocument; contract: number }> {
 	const headers = {
 		Authorization: `Bearer ${apiKey}`,
 		[CONTRACT_HEADER]: String(PREFERRED_CONTRACT),
 	};
 
+	// Bridges that predate session binding ignore the extra query parameters.
 	let resp = await getJSON(
-		new URL(PLUGIN_USAGE_PATH, origin).toString(),
+		new URL(PLUGIN_USAGE_PATH + query, origin).toString(),
 		headers,
 	);
 	if (resp.status === 404) {
 		// Older bridge: only the testing path exists.
 		resp = await getJSON(
-			new URL(PLUGIN_USAGE_PATH_LEGACY, origin).toString(),
+			new URL(PLUGIN_USAGE_PATH_LEGACY + query, origin).toString(),
 			headers,
 		);
 	}

@@ -1,7 +1,7 @@
 ## 1. Contract types
 
-- [ ] 1.1 Extend `UsageGroup` with optional `pace {multiplier, burnPerHour, exhaustAt?, sampleMinutes}`, `UsageDocument` with optional `session {status, authIndex?}`, and the catalogue type with optional `aliases [{alias, model, provider}]`; `npm run typecheck` passes.
-- [ ] 1.2 Send `session` and `model` query parameters on the usage request; test that the URL carries them and that a response without the new fields still parses.
+- [x] 1.1 Extend `UsageGroup` with optional `pace {multiplier, burnPerHour, exhaustAt?, sampleMinutes}`, `UsageDocument` with optional `session {status, authIndex?}`, and the catalogue type with optional `aliases [{alias, model, provider}]`; `npm run typecheck` passes.
+- [x] 1.2 Send `session` and `model` query parameters on the usage request; test that the URL carries them and that a response without the new fields still parses.
 
 ## 2. Footer
 
