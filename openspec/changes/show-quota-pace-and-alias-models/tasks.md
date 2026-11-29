@@ -27,5 +27,5 @@
 
 - [x] 6.1 Consume `routing`, `priority`, `weight`, `session.lastServed`; choose the footer account per the new precedence (lastServed → bound → active tier share-weighted → max); `→label` on fallback; tests for the four scenarios.
 - [x] 6.2 Usage tab: `prio`/`w`, `▶` + share, ordering by priority; tests for both scenarios at widths 80/120.
-- [ ] 6.3 Register alias targets of whitelisted families automatically using the published `pattern`; tests for new version and family not allowed.
+- [x] 6.3 Register alias targets of whitelisted families automatically using the published `pattern`; tests for new version and family not allowed.
 - [ ] 6.4 design.md: record the timings introduced by the review fixes (alias catalogue freshness 30 min, 8 s fetch wait, 5 min binding expiry, 30 s footer tick) and the new precedence.

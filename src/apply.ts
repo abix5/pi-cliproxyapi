@@ -12,6 +12,7 @@ import type {
 import {
 	ALIAS_PROVIDER,
 	applyAliases,
+	autoAllowedModels,
 	forgetAliases,
 	buildAliasProvider,
 	type RegisteredProvider,
@@ -124,7 +125,12 @@ export async function applyAll(
 			thinkingLevelMap?: any;
 		}
 		const selected: MergedModel[] = [];
-		for (const id of p.models) {
+		// New versions of a whitelisted family, so `latest/*` can pin them.
+		const autoAllowed = autoAllowedModels(discovery.aliases, name, p.models);
+		if (autoAllowed.length > 0) {
+			log.info(`${name}: allowing new family versions ${autoAllowed.join(", ")}`);
+		}
+		for (const id of [...p.models, ...autoAllowed]) {
 			if (!proxyIds.has(id)) continue;
 			const c = catalogById.get(id);
 			const px = proxyById.get(id);

@@ -47,6 +47,52 @@ export function upstreamForCustom(ownedBy: string | undefined): string[] {
 	return key ? [key] : [];
 }
 
+/** Longest family pattern accepted from the catalogue. */
+const MAX_PATTERN_LENGTH = 256;
+
+/**
+ * Compile a family pattern published by the bridge, or null when it is absent
+ * or not a valid regexp here. The bridge is written in Go, so a leading `(?i)`
+ * flag group is turned into the JS flag; the source is anchored again in case
+ * it was not.
+ */
+export function familyPattern(source: string | undefined): RegExp | null {
+	if (!source || source.length > MAX_PATTERN_LENGTH) return null;
+	let flags = "";
+	let body = source;
+	if (body.startsWith("(?i)")) {
+		flags = "i";
+		body = body.slice(4);
+	}
+	try {
+		return new RegExp(`^(?:${body})$`, flags);
+	} catch {
+		log.debug(`alias pattern ignored, not a valid regexp: ${source}`);
+		return null;
+	}
+}
+
+/**
+ * Alias targets a built-in provider serves although they are not in its
+ * whitelist: a new version of a family the user already allowed, i.e. a
+ * whitelisted model matches the alias's published pattern. Without a pattern
+ * (old bridge) nothing is added and only whitelisted targets are aliased.
+ */
+export function autoAllowedModels(
+	aliases: DiscoveryAlias[] | undefined,
+	piProvider: string,
+	whitelist: readonly string[],
+): string[] {
+	const out: string[] = [];
+	for (const a of aliases ?? []) {
+		if (PI_PROVIDER_FOR[a.provider.trim().toLowerCase()] !== piProvider) continue;
+		if (whitelist.includes(a.model) || out.includes(a.model)) continue;
+		const re = familyPattern(a.pattern);
+		if (re && whitelist.some((id) => re.test(id))) out.push(a.model);
+	}
+	return out;
+}
+
 /** What a Pi provider was registered with, as needed to mirror its models. */
 export interface RegisteredProvider {
 	baseUrl: string;

@@ -79,6 +79,11 @@ export interface DiscoveryAlias {
 	model: string;
 	/** CLIProxyAPI provider key (`claude`, `codex`, ...), not a Pi provider. */
 	provider: string;
+	/**
+	 * Anchored regexp source matching every model of the family, e.g.
+	 * `^claude-opus-\d+(-\d+)*$`. Absent on bridges that predate it.
+	 */
+	pattern?: string;
 }
 
 export interface Discovery {
@@ -112,7 +117,13 @@ export function parseAliases(raw: unknown): DiscoveryAlias[] | undefined {
 			a.model &&
 			typeof a.provider === "string"
 		) {
-			out.push({ alias: a.alias, model: a.model, provider: a.provider });
+			const entry: DiscoveryAlias = {
+				alias: a.alias,
+				model: a.model,
+				provider: a.provider,
+			};
+			if (typeof a.pattern === "string" && a.pattern) entry.pattern = a.pattern;
+			out.push(entry);
 		}
 	}
 	return out;

@@ -1,0 +1,171 @@
+// New versions of an allowed family are registered for `latest/*` automatically.
+import { done, test } from "./_env.ts";
+
+import assert from "node:assert/strict";
+
+import { applyAll } from "../src/apply.ts";
+import { aliasTarget, autoAllowedModels, familyPattern } from "../src/aliases.ts";
+import type { ProxyConfig } from "../src/config.ts";
+import type { Discovery, DiscoveryAlias } from "../src/fetch-models.ts";
+import { parseAliases } from "../src/fetch-models.ts";
+
+const cfg = {
+	proxy: {
+		endpoint: "https://proxy.example/v1",
+		apiKey: "sk-test",
+		providerPrefix: "proxy",
+	},
+	builtinProviders: {
+		// Only the older Opus is whitelisted; no Fable at all.
+		anthropic: { enabled: true, models: ["claude-opus-5-5", "claude-sonnet-5-5"] },
+		openai: { enabled: true, models: ["gpt-6.1-sol"] },
+	},
+	customProviders: {},
+	overrides: {},
+	discoveryExcludes: [],
+} as unknown as ProxyConfig;
+
+const model = (id: string, contextWindow: number) => ({
+	id,
+	name: id,
+	reasoning: true,
+	contextWindow,
+	maxTokens: 64_000,
+	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6 },
+	input: ["text", "image"] as ("text" | "image")[],
+});
+
+function discovery(aliases: DiscoveryAlias[]): Discovery {
+	return {
+		source: "well-known",
+		upstreamVersion: null,
+		builtinProviders: [
+			{
+				name: "anthropic",
+				api: "anthropic-messages",
+				models: [
+					model("claude-opus-5-5", 1_000_000),
+					model("claude-opus-5-6", 2_000_000),
+					model("claude-sonnet-5-5", 400_000),
+					model("claude-fable-5-2", 500_000),
+				],
+			},
+			{ name: "openai", api: "openai-responses", models: [model("gpt-6.1-sol", 272_000)] },
+		],
+		customPool: [],
+		serverDiscoveryExcludes: [],
+		upstreamTotal: 5,
+		aliases,
+	};
+}
+
+function fakePi() {
+	const registered: { name: string; config: any }[] = [];
+	return {
+		registered,
+		registerProvider(name: string, config: unknown) {
+			registered.push({ name, config });
+		},
+		unregisterProvider() {},
+	};
+}
+
+const ALIASES: DiscoveryAlias[] = [
+	{
+		alias: "opus",
+		model: "claude-opus-5-6",
+		provider: "claude",
+		pattern: "^claude-opus-\\d+(-\\d+)*$",
+	},
+	{
+		alias: "fable",
+		model: "claude-fable-5-2",
+		provider: "claude",
+		pattern: "^claude-fable-\\d+(-\\d+)*$",
+	},
+];
+
+await test("new Opus version appears: latest/opus pins it and it is registered", async () => {
+	const pi = fakePi();
+	await applyAll(pi as any, cfg, discovery(ALIASES));
+	const anthropic = pi.registered.find((r) => r.name === "anthropic")!;
+	const ids = anthropic.config.models.map((m: any) => m.id);
+	assert.ok(ids.includes("claude-opus-5-6"), ids.join(","));
+	assert.ok(ids.includes("claude-opus-5-5"), "whitelisted model kept");
+	const v56 = anthropic.config.models.find((m: any) => m.id === "claude-opus-5-6");
+	assert.equal(v56.contextWindow, 2_000_000);
+
+	const latest = pi.registered.find((r) => r.name === "latest")!;
+	const opus = latest.config.models.find((m: any) => m.id === "opus");
+	assert.equal(opus.name, "Opus (latest: claude-opus-5-6)");
+	assert.deepEqual(aliasTarget("opus"), { provider: "anthropic", id: "claude-opus-5-6" });
+});
+
+await test("family not allowed: latest/fable is not registered", async () => {
+	const pi = fakePi();
+	await applyAll(pi as any, cfg, discovery(ALIASES));
+	const anthropic = pi.registered.find((r) => r.name === "anthropic")!;
+	assert.ok(!anthropic.config.models.some((m: any) => m.id === "claude-fable-5-2"));
+	const latest = pi.registered.find((r) => r.name === "latest")!;
+	assert.ok(!latest.config.models.some((m: any) => m.id === "fable"));
+	assert.equal(aliasTarget("fable"), undefined);
+});
+
+await test("old bridge without pattern: only whitelisted targets are aliased", async () => {
+	const pi = fakePi();
+	await applyAll(
+		pi as any,
+		cfg,
+		discovery([{ alias: "opus", model: "claude-opus-5-6", provider: "claude" }]),
+	);
+	const anthropic = pi.registered.find((r) => r.name === "anthropic")!;
+	assert.ok(!anthropic.config.models.some((m: any) => m.id === "claude-opus-5-6"));
+	assert.equal(pi.registered.find((r) => r.name === "latest"), undefined);
+});
+
+await test("auto-allowed target must be on the proxy and of the same provider", () => {
+	// A codex alias never widens the anthropic whitelist.
+	assert.deepEqual(
+		autoAllowedModels(
+			[{ alias: "x", model: "claude-opus-9", provider: "codex", pattern: "^claude-opus-.*$" }],
+			"anthropic",
+			["claude-opus-5-5"],
+		),
+		[],
+	);
+	// A target missing from the proxy is not registered even when allowed.
+	return (async () => {
+		const pi = fakePi();
+		await applyAll(
+			pi as any,
+			cfg,
+			discovery([{ ...ALIASES[0]!, model: "claude-opus-5-7" }]),
+		);
+		const anthropic = pi.registered.find((r) => r.name === "anthropic")!;
+		assert.ok(!anthropic.config.models.some((m: any) => m.id === "claude-opus-5-7"));
+	})();
+});
+
+await test("patterns: anchored, Go (?i) flag, invalid or oversized ignored", () => {
+	assert.ok(familyPattern("claude-opus-\\d+")!.test("claude-opus-5"));
+	assert.ok(!familyPattern("claude-opus-\\d+")!.test("x-claude-opus-5-beta"));
+	assert.ok(familyPattern("(?i)^claude-opus-\\d+$")!.test("Claude-Opus-5"));
+	assert.equal(familyPattern("(unclosed"), null);
+	assert.equal(familyPattern("a".repeat(300)), null);
+	assert.equal(familyPattern(undefined), null);
+});
+
+await test("catalogue parsing keeps a string pattern and drops a malformed one", () => {
+	assert.deepEqual(
+		parseAliases([
+			{ alias: "opus", model: "m", provider: "claude", pattern: "^m$" },
+			{ alias: "sol", model: "n", provider: "codex", pattern: 42 },
+		]),
+		[
+			{ alias: "opus", model: "m", provider: "claude", pattern: "^m$" },
+			{ alias: "sol", model: "n", provider: "codex" },
+		],
+	);
+});
+
+done("alias-family.test.ts");
