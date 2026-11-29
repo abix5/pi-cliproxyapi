@@ -18,3 +18,14 @@ For every account window the Usage tab SHALL show a remaining bar and percent, t
 #### Scenario: Session account marked
 - **WHEN** the session is bound to account `daniil…`
 - **THEN** that account's header carries a marker that it serves this session
+
+### Requirement: Usage tab shows routing priority and weight
+Each account header SHALL show `prio N` and, when the strategy is weighted or the weight differs from 1, `w N`, and SHALL mark the accounts of the active routing tier with `▶` and their share as a percentage when the tier has more than one account. Accounts SHALL be ordered by provider, then priority descending.
+
+#### Scenario: Active account marked
+- **WHEN** codex A (priority 100) is active and B (priority 50) is not
+- **THEN** A's header reads `▶ A … prio 100` and is listed before `B … prio 50`
+
+#### Scenario: Shared tier
+- **WHEN** two priority-100 accounts share 75% / 25% under weighted round robin
+- **THEN** both are marked `▶` with `75%` and `25%`

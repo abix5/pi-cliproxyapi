@@ -26,9 +26,21 @@ The footer SHALL append the pace multiplier (one decimal, suffix `x`) to a windo
 - **WHEN** the bridge publishes no `pace` fields
 - **THEN** the footer shows remaining and reset countdown only
 
-### Requirement: Footer reflects the session's account
-The extension SHALL send its Pi session id and current model to the `usage` endpoint and, when the bridge reports `session.status = "bound"`, SHALL render the footer from that account's windows. When unbound or unknown it SHALL fall back to the maximum remaining across live accounts.
+### Requirement: Footer reflects the account that routes the session
+The extension SHALL send its Pi session id and current model to the `usage` endpoint and SHALL pick the footer's account in this order: the bridge's `session.lastServed` account if it is younger than 5 minutes; else the `session` affinity account when `status = "bound"` and the binding is fresh; else the provider's active routing tier (`routing.active`), combined as the share-weighted average of remaining and the share-weighted pace; else the maximum remaining across live accounts (old bridge). When the chosen account is not in the active tier's highest priority (the session fell back to a lower-priority account), the footer SHALL prefix the windows with `→` followed by the account's short label (local part of the e-mail, at most 8 characters).
 
 #### Scenario: Bound session
 - **WHEN** the session is bound to the account with 31% left while another account has 90% left
 - **THEN** the footer shows 31
+
+#### Scenario: Unbound session uses the routing tier, not the fullest account
+- **WHEN** codex account A (priority 100, 30% left) is active and B (priority 50, 90% left) is not
+- **THEN** a new session's footer shows 30
+
+#### Scenario: Fallback is visible
+- **WHEN** the session's last request was served by B (priority 50) because A (priority 100) is in cooldown
+- **THEN** the footer reads like `→koza 5h ⣷90 ↻3:10  7d ⣷88 ↻4д2ч`
+
+#### Scenario: Old bridge
+- **WHEN** the bridge publishes neither `routing` nor `session`
+- **THEN** the footer shows the maximum remaining across live accounts, as before

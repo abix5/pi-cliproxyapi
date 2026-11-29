@@ -25,3 +25,14 @@ When a session starts with, or switches to, a `latest/*` model, the extension SH
 #### Scenario: Alias cannot resolve
 - **WHEN** a session selects `latest/fable` but the catalogue has no resolution for it
 - **THEN** the extension leaves the model unchanged and shows a warning naming the alias
+
+### Requirement: New versions of an allowed family are allowed automatically
+When the builtin provider's model whitelist contains at least one model matching an alias's published `pattern`, the alias target SHALL be registered and selectable even if it is not in the whitelist itself. Aliases whose family has no whitelisted model SHALL NOT be registered.
+
+#### Scenario: New Opus version appears
+- **WHEN** the whitelist contains `claude-opus-5-5` and the bridge resolves `opus` to `claude-opus-5-6`
+- **THEN** `latest/opus` is listed and pins `claude-opus-5-6`, which is registered even though it is not whitelisted
+
+#### Scenario: Family not allowed
+- **WHEN** no whitelisted model matches the `fable` pattern
+- **THEN** `latest/fable` is not registered
