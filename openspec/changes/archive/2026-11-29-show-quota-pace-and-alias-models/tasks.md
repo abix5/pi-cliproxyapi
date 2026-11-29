@@ -21,7 +21,7 @@
 ## 5. Release
 
 - [x] 5.1 README: footer format, Usage tab, `latest/*` models; bump to 0.5.0.
-- [ ] 5.2 Manual check in Pi against production with pi-bridge 0.11.0: footer countdown, multiplier appears when forced (fixture or low quota), `latest/opus` pins `claude-opus-5-5`; then publish to npm.
+- [x] 5.2 Manual check in Pi against production with pi-bridge 0.11.0: footer countdown, multiplier appears when forced (fixture or low quota), `latest/opus` pins `claude-opus-5-5`; then publish to npm.
 
 ## 6. Routing account and auto-allowed versions (owner request, round 2)
 
