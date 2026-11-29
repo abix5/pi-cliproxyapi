@@ -19,6 +19,8 @@
 //   ● ▶ artem@example.com  prio 100 75%  ✓12 ✗0  ◆ this session
 //   ●   koza@example.com   prio 50       ✓3 ✗0
 
+import { visibleWidth } from "@earendil-works/pi-tui";
+
 import type {
 	RoutingStrategy,
 	UsageAccount,
@@ -146,7 +148,7 @@ export function renderUsage(
 				lines.push(`    ${C.dim2}(no active quota windows)${C.reset}`);
 				continue;
 			}
-			for (const g of groups) lines.push(formatGroup(g, layout, now));
+			for (const g of groups) lines.push(formatGroup(g, layout, now, opts.width));
 		}
 	}
 
@@ -237,14 +239,46 @@ function accountStatus(a: UsageAccount): string {
 	return ICON_OK_DOT;
 }
 
-function formatGroup(g: UsageGroup, layout: Layout, now: number): string {
+/** Narrowest a window label is squeezed to so the forecast stays visible. */
+const MIN_LABEL_CELLS = 4;
+
+/**
+ * One window row. Widths are terminal cells, not string length, so wide
+ * (e.g. CJK) labels line up; when the row would not fit `width`, the label
+ * is shortened first so the pace forecast is never the part that is cut.
+ */
+function formatGroup(
+	g: UsageGroup,
+	layout: Layout,
+	now: number,
+	width?: number,
+): string {
 	const f = clamp(g.remainingFraction);
 	const pct = Math.round(f * 100);
 	const bar = renderBar(f, layout.bar);
-	const label = truncate(g.label, layout.label).padEnd(layout.label, " ");
 	const countdown = formatCountdown(g.resetTime, now);
 	const reset = `${C.dim}${(countdown ? `↻${countdown}` : "").padEnd(7)}${C.reset}`;
-	return `    ${bar} ${formatPct(pct, f)}  ${label}  ${reset} ${formatPace(g, now)}`;
+	const pace = formatPace(g, now);
+	const row = (labelCells: number) =>
+		`    ${bar} ${formatPct(pct, f)}  ${fitCells(g.label, labelCells)}  ${reset} ${pace}`;
+	const full = row(layout.label);
+	const excess = width === undefined ? 0 : visibleWidth(full) - width;
+	if (excess <= 0) return full;
+	return row(Math.max(MIN_LABEL_CELLS, layout.label - excess));
+}
+
+/** `s` cut (with `…`) or padded to exactly `cells` terminal cells. */
+function fitCells(s: string, cells: number): string {
+	if (visibleWidth(s) <= cells) return s + " ".repeat(cells - visibleWidth(s));
+	let out = "";
+	let used = 0;
+	for (const ch of s) {
+		const w = visibleWidth(ch);
+		if (used + w > cells - 1) break;
+		out += ch;
+		used += w;
+	}
+	return `${out}…${" ".repeat(cells - 1 - used)}`;
 }
 
 /**

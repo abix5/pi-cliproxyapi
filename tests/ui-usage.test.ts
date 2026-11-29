@@ -8,6 +8,9 @@ import type {
 	UsageDocument,
 	UsageGroup,
 } from "../src/fetch-usage.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
+
+import { pad } from "../src/ui-picker/render-text.ts";
 import { renderUsage } from "../src/ui-usage.ts";
 
 const NOW = Date.parse("2026-11-30T10:00:00Z");
@@ -137,6 +140,21 @@ await test("unbound session: no marker", () => {
 await test("no width keeps the wide layout", () => {
 	const row = plain(rowOf(renderUsage(DOC, { now: NOW }), "5h Session"));
 	assert.match(row, /\[[█░]{18}\]/);
+});
+
+await test("wide (CJK) label: the row fits the hub body and keeps the forecast", () => {
+	const g = DOC.accounts[0]!.groups![0]!;
+	const doc: UsageDocument = {
+		...DOC,
+		accounts: [account("d1", "daniil@example.com", [{ ...g, label: "五時間セッション窓口の利用枠です確認" }])],
+	};
+	// The hub gives the view 78 columns and keeps one for its margin.
+	const hubWidth = 78;
+	const lines = renderUsage(doc, { width: hubWidth - 1, now: NOW });
+	const row = rowOf(lines, "out ");
+	assert.ok(visibleWidth(row) <= hubWidth - 1, `${visibleWidth(row)} cells: ${plain(row)}`);
+	assert.ok(plain(pad(` ${row}`, hubWidth)).includes("out 14:20"), "forecast survives the hub pad");
+	assert.ok(plain(row).includes("…"), "label shortened");
 });
 
 done("ui-usage.test.ts");
