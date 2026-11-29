@@ -11,7 +11,7 @@
 
 ## 3. Usage tab
 
-- [ ] 3.1 Redesign account window rows in `ui-usage.ts`: bar, percent, `↻`, pace, burn per hour, `out HH:MM` / `lasts` / `pace: collecting`, session marker; snapshot tests for the four scenarios at widths 80 and 120.
+- [x] 3.1 Redesign account window rows in `ui-usage.ts`: bar, percent, `↻`, pace, burn per hour, `out HH:MM` / `lasts` / `pace: collecting`, session marker; snapshot tests for the four scenarios at widths 80 and 120.
 
 ## 4. Alias models
 

@@ -3,8 +3,22 @@
 // Lines are wrapped pre-render so they never reflow inside the overlay box —
 // long errors get truncated with an ellipsis on the same line. Progress bars
 // are colored by remaining capacity: green ≥40%, yellow 15–40%, red <15%.
+//
+// One row per account window answers "how fast and until when":
+//
+//   [██████░░░░░░░░░░░░]  31%  5h Session     ↻4:40   2.1x  20%/h  out 14:20
+//   [██████████████░░░░]  81%  7d Weekly      ↻2д4ч   0.4x   2%/h  lasts
+//   [██████████████░░░░]  81%  7d Fable       ↻2д4ч   pace: collecting
+//
+// Pace comes from the bridge; without it the row says it is still collecting.
 
 import type { UsageAccount, UsageDocument, UsageGroup } from "./fetch-usage.ts";
+import {
+	formatClock,
+	formatCountdown,
+	formatMultiplier,
+	paceLevel,
+} from "./quota-format.ts";
 
 // 256-color palette codes (truecolor and 256color terminals both render).
 const C = {
@@ -22,21 +36,39 @@ const C = {
 	redBg: "\x1b[48;5;52m",
 };
 
-const BAR_WIDTH = 18;
-const MAX_LABEL_WIDTH = 28;
+/** Column widths; the narrow layout keeps a full row inside 80 columns. */
+interface Layout {
+	bar: number;
+	label: number;
+}
+const WIDE: Layout = { bar: 18, label: 28 };
+const NARROW: Layout = { bar: 10, label: 16 };
+/** Below this many columns the narrow layout is used. */
+const WIDE_MIN_WIDTH = 100;
 
 export interface RenderUsageOptions {
 	/** Include accounts with `disabled` flag in the output. */
 	showDisabled?: boolean;
 	/** Print the raw backend error string on a second line (instead of just the short [err 401] marker). */
 	verbose?: boolean;
+	/** Columns available for each line; picks the wide or narrow layout. */
+	width?: number;
+	/** Clock for countdowns and projections (tests pass a fixed one). */
+	now?: number;
 }
+
+const SESSION_MARKER = `${C.accent}◆ this session${C.reset}`;
 
 export function renderUsage(
 	doc: UsageDocument,
 	opts: RenderUsageOptions = {},
 ): string[] {
 	const lines: string[] = [];
+	const layout =
+		opts.width !== undefined && opts.width < WIDE_MIN_WIDTH ? NARROW : WIDE;
+	const now = opts.now ?? Date.now();
+	const sessionAuth =
+		doc.session?.status === "bound" ? doc.session.authIndex : undefined;
 	const byProvider = new Map<string, UsageAccount[]>();
 	let hiddenDisabled = 0;
 	for (const a of doc.accounts) {
@@ -65,7 +97,9 @@ export function renderUsage(
 		lines.push("");
 		lines.push(`${C.bold}${C.accent}▌ ${provider}${C.reset}`);
 		for (const a of accounts) {
-			lines.push(formatAccountHeader(a));
+			lines.push(
+				formatAccountHeader(a, sessionAuth !== undefined && a.authIndex === sessionAuth),
+			);
 			if (!a.supported) {
 				lines.push(`    ${C.dim2}(provider not quota-aware)${C.reset}`);
 				continue;
@@ -83,7 +117,7 @@ export function renderUsage(
 				lines.push(`    ${C.dim2}(no active quota windows)${C.reset}`);
 				continue;
 			}
-			for (const g of groups) lines.push(formatGroup(g));
+			for (const g of groups) lines.push(formatGroup(g, layout, now));
 		}
 	}
 
@@ -95,8 +129,13 @@ export function renderUsage(
 			`${ICON_OK_DOT} ok   ` +
 			`${ICON_WARN} error/unavailable   ` +
 			`${ICON_DISABLED} disabled   ` +
-			`${C.green}✓N${C.reset}/${C.red}✗N${C.reset} request counters   ` +
-			`${C.dim}v = verbose, d = show disabled${C.reset}`,
+			`${C.green}✓N${C.reset}/${C.red}✗N${C.reset} requests`,
+	);
+	lines.push(
+		`${C.dim}        ↻ resets in · Nx pace vs sustainable (≥1.0 runs out first) · %/h burn${C.reset}`,
+	);
+	lines.push(
+		`        ${C.accent}◆${C.reset} ${C.dim}serves this session · v verbose · d disabled${C.reset}`,
 	);
 	return lines;
 }
@@ -115,11 +154,12 @@ function wrapText(s: string, max: number): string[] {
 	return out;
 }
 
-function formatAccountHeader(a: UsageAccount): string {
+function formatAccountHeader(a: UsageAccount, servesSession: boolean): string {
 	const status = accountStatus(a);
 	const counters = `${C.green}✓${a.success}${C.reset} ${C.red}✗${a.failed}${C.reset}`;
 	const label = truncate(a.label, 36);
-	return `  ${status} ${C.bold}${label}${C.reset}  ${counters}`;
+	const marker = servesSession ? `  ${SESSION_MARKER}` : "";
+	return `  ${status} ${C.bold}${label}${C.reset}  ${counters}${marker}`;
 }
 
 // Status icons — distinct from the ✓/✗ request counters so the user
@@ -136,24 +176,44 @@ function accountStatus(a: UsageAccount): string {
 	return ICON_OK_DOT;
 }
 
-function formatGroup(g: UsageGroup): string {
+function formatGroup(g: UsageGroup, layout: Layout, now: number): string {
 	const f = clamp(g.remainingFraction);
 	const pct = Math.round(f * 100);
-	const bar = renderBar(f);
-	const reset = g.resetTime
-		? `  ${C.dim}reset ${humanizeReset(g.resetTime)}${C.reset}`
-		: "";
-	const label = truncate(g.label, MAX_LABEL_WIDTH).padEnd(MAX_LABEL_WIDTH, " ");
-	return `    ${bar} ${formatPct(pct, f)}  ${label}${reset}`;
+	const bar = renderBar(f, layout.bar);
+	const label = truncate(g.label, layout.label).padEnd(layout.label, " ");
+	const countdown = formatCountdown(g.resetTime, now);
+	const reset = `${C.dim}${(countdown ? `↻${countdown}` : "").padEnd(7)}${C.reset}`;
+	return `    ${bar} ${formatPct(pct, f)}  ${label}  ${reset} ${formatPace(g, now)}`;
 }
 
-function renderBar(fraction: number): string {
+/**
+ * Pace columns: multiplier, burn per hour, then when the window runs out —
+ * or `lasts` when the pace is sustainable. Without bridge pace data the
+ * window is still being sampled.
+ */
+function formatPace(g: UsageGroup, now: number): string {
+	const p = g.pace;
+	if (!p) return ` ${C.dim2}pace: collecting${C.reset}`;
+	const level = paceLevel(p.multiplier);
+	const color = { ok: C.green, warning: C.yellow, error: C.red }[level];
+	const mult = `${color}${formatMultiplier(p.multiplier).padStart(5)}${C.reset}`;
+	const burn = `${C.dim}${`${Math.round(Math.max(0, p.burnPerHour) * 100)}%/h`.padStart(6)}${C.reset}`;
+	let outcome = "";
+	if (level === "ok") outcome = `${C.green}lasts${C.reset}`;
+	else {
+		const clock = p.exhaustAt ? formatClock(p.exhaustAt, now) : null;
+		if (clock) outcome = `${color}out ${clock}${C.reset}`;
+	}
+	return `${mult} ${burn}  ${outcome}`.trimEnd();
+}
+
+function renderBar(fraction: number, width: number): string {
 	const f = clamp(fraction);
-	const filled = Math.round(f * BAR_WIDTH);
+	const filled = Math.round(f * width);
 	const color = colorForFraction(f);
 	const dimColor = C.dim2;
 	const full = "█".repeat(filled);
-	const empty = "░".repeat(BAR_WIDTH - filled);
+	const empty = "░".repeat(width - filled);
 	return `${dimColor}[${color}${full}${dimColor}${empty}]${C.reset}`;
 }
 
@@ -166,19 +226,6 @@ function colorForFraction(f: number): string {
 	if (f >= 0.4) return C.green;
 	if (f >= 0.15) return C.yellow;
 	return C.red;
-}
-
-function humanizeReset(iso: string): string {
-	const t = Date.parse(iso);
-	if (!Number.isFinite(t)) return iso;
-	const ms = t - Date.now();
-	if (ms <= 0) return "now";
-	const min = Math.round(ms / 60_000);
-	if (min < 60) return `${min}m`;
-	const hr = Math.round(min / 60);
-	if (hr < 48) return `${hr}h`;
-	const d = Math.round(hr / 24);
-	return `${d}d`;
 }
 
 function clamp(f: number): number {
