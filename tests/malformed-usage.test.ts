@@ -19,7 +19,9 @@ import {
 	USAGE_CACHE_PATH,
 	writeUsageCache,
 } from "../src/usage-shared-cache.ts";
+import { cacheNamespace } from "../src/cache-namespace.ts";
 
+const NS = cacheNamespace("https://proxy.example/v1", "sk-test");
 const cfg = {
 	proxy: { endpoint: "https://proxy.example/v1", apiKey: "sk-test" },
 	usageCacheTtlMs: 60_000,
@@ -147,12 +149,13 @@ await test("cache file: malformed document is sanitized on read", () => {
 	writeFileSync(
 		USAGE_CACHE_PATH,
 		JSON.stringify({
+			namespace: NS,
 			fetchedAt: Date.now(),
 			doc: wire,
 			sessions: { junk: null, also: { at: "now" } },
 		}),
 	);
-	const cached = readUsageCache()!;
+	const cached = readUsageCache(NS)!;
 	assert.ok(cached);
 	assert.equal(cached.doc.accounts.length, 2);
 	const { footer, tab } = renderAll(cached.doc);
@@ -161,12 +164,12 @@ await test("cache file: malformed document is sanitized on read", () => {
 });
 
 await test("cache file: invalid envelope keeps the last good document", () => {
-	writeUsageCache(sanitizeUsageDocument(wire)!);
-	assert.equal(readUsageCache()!.doc.accounts.length, 2);
-	writeFileSync(USAGE_CACHE_PATH, '{"fetchedAt": 1, "doc": {"accoun');
-	assert.equal(readUsageCache()?.doc.accounts.length, 2, "truncated JSON");
-	writeFileSync(USAGE_CACHE_PATH, JSON.stringify({ fetchedAt: 1, doc: { accounts: [null] } }));
-	assert.equal(readUsageCache()?.doc.accounts.length, 2, "wrong schema");
+	writeUsageCache(NS, sanitizeUsageDocument(wire)!);
+	assert.equal(readUsageCache(NS)!.doc.accounts.length, 2);
+	writeFileSync(USAGE_CACHE_PATH, `{"namespace": ${JSON.stringify(NS)}, "fetchedAt": 1, "doc": {"accoun`);
+	assert.equal(readUsageCache(NS)?.doc.accounts.length, 2, "truncated JSON");
+	writeFileSync(USAGE_CACHE_PATH, JSON.stringify({ namespace: NS, fetchedAt: 1, doc: { accounts: [null] } }));
+	assert.equal(readUsageCache(NS)?.doc.accounts.length, 2, "wrong schema");
 });
 
 done("malformed-usage.test.ts");

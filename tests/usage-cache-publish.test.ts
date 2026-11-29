@@ -14,6 +14,8 @@ import {
 	USAGE_CACHE_PATH,
 	writeUsageCache,
 } from "../src/usage-shared-cache.ts";
+import { cacheNamespace } from "../src/cache-namespace.ts";
+const NS = cacheNamespace("https://proxy.test/v1", "test-key");
 
 const doc = (generatedAt: string): UsageDocument => ({
 	schemaVersion: 1,
@@ -25,26 +27,26 @@ const A = { id: "a", model: "m" };
 const B = { id: "b", model: "m" };
 
 await test("a late writer keeps the newer document but adds its binding", () => {
-	writeUsageCache({ ...doc("new"), session: { status: "unbound" } }, A, Date.now());
+	writeUsageCache(NS, { ...doc("new"), session: { status: "unbound" } }, A, Date.now());
 	const lateStart = Date.now() - 20_000;
-	writeUsageCache(
+	writeUsageCache(NS, 
 		{ ...doc("old"), session: { status: "bound", authIndex: "b1" } },
 		B,
 		lateStart,
 	);
-	assert.equal(readUsageCache()!.doc.generatedAt, "new");
-	assert.deepEqual(readUsageCache(B)!.doc.session, { status: "bound", authIndex: "b1" });
-	assert.deepEqual(readUsageCache(A)!.doc.session, { status: "unbound" });
+	assert.equal(readUsageCache(NS)!.doc.generatedAt, "new");
+	assert.deepEqual(readUsageCache(NS, B)!.doc.session, { status: "bound", authIndex: "b1" });
+	assert.deepEqual(readUsageCache(NS, A)!.doc.session, { status: "unbound" });
 });
 
 await test("an older result never replaces a newer binding of the same session", () => {
-	writeUsageCache({ ...doc("x"), session: { status: "bound", authIndex: "new" } }, A, Date.now());
-	writeUsageCache(
+	writeUsageCache(NS, { ...doc("x"), session: { status: "bound", authIndex: "new" } }, A, Date.now());
+	writeUsageCache(NS, 
 		{ ...doc("y"), session: { status: "bound", authIndex: "old" } },
 		A,
 		Date.now() - 20_000,
 	);
-	assert.equal(readUsageCache(A)!.doc.session?.authIndex, "new");
+	assert.equal(readUsageCache(NS, A)!.doc.session?.authIndex, "new");
 });
 
 await test("no temp files are left behind", () => {
@@ -84,7 +86,7 @@ await test("a reader in another process never sees partial JSON", async () => {
 			"-e",
 			`const { writeUsageCache } = await import(${JSON.stringify(join(here, "../src/usage-shared-cache.ts"))});
 			 const d = JSON.parse(process.env.DOC);
-			 for (let i = 0; i < 150; i++) writeUsageCache(d);`,
+			 for (let i = 0; i < 150; i++) writeUsageCache(${JSON.stringify(NS)}, d);`,
 		],
 		{ env: { ...process.env, DOC: big }, stdio: "inherit" },
 	);
@@ -131,7 +133,7 @@ await test("two writers: one paused before its rename never replaces the newer d
 			 };
 			 syncBuiltinESMExports();
 			 const { writeUsageCache } = await import(${JSON.stringify(join(here, "../src/usage-shared-cache.ts"))});
-			 writeUsageCache(JSON.parse(process.env.DOC), undefined, Date.now() - 20000);`,
+			 writeUsageCache(${JSON.stringify(NS)}, JSON.parse(process.env.DOC), undefined, Date.now() - 20000);`,
 		],
 		{ env: { ...process.env, DOC: JSON.stringify(doc("older")) }, stdio: ["ignore", "pipe", "inherit"] },
 	);
@@ -142,10 +144,10 @@ await test("two writers: one paused before its rename never replaces the newer d
 		});
 		void exited.then(() => resolve());
 	});
-	writeUsageCache({ ...doc("newer"), session: { status: "bound", authIndex: "new" } }, A, Date.now());
+	writeUsageCache(NS, { ...doc("newer"), session: { status: "bound", authIndex: "new" } }, A, Date.now());
 	await exited;
-	assert.equal(readUsageCache()!.doc.generatedAt, "newer");
-	assert.equal(readUsageCache(A)!.doc.session?.authIndex, "new");
+	assert.equal(readUsageCache(NS)!.doc.generatedAt, "newer");
+	assert.equal(readUsageCache(NS, A)!.doc.session?.authIndex, "new");
 });
 
 done("usage-cache-publish.test.ts");

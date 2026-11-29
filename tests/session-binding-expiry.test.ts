@@ -7,6 +7,7 @@ import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 
 import type { ProxyConfig } from "../src/config.ts";
 import type { UsageAccount, UsageDocument } from "../src/fetch-usage.ts";
+import { usageNamespace } from "../src/fetch-usage.ts";
 import { loadUsageCached } from "../src/quota-footer.ts";
 import { renderQuotaSegment } from "../src/status-quota.ts";
 import {
@@ -19,10 +20,12 @@ import {
 	writeUsageCache,
 } from "../src/usage-shared-cache.ts";
 
+
 const cfg = {
 	proxy: { endpoint: "https://proxy.example/v1", apiKey: "sk-test" },
 	usageCacheTtlMs: 60_000,
 } as unknown as ProxyConfig;
+const NS = usageNamespace(cfg, "");
 const theme = { fg: (_c: string, t: string) => t };
 
 const account = (authIndex: string, remaining: number): UsageAccount => ({
@@ -54,7 +57,7 @@ const S = { id: "s1", model: "claude-opus-5-5" };
 
 /** Write the binding, then age it (and the document) on disk. */
 function seed(bindingAgeMs: number): void {
-	writeUsageCache(DOC, S);
+	writeUsageCache(NS, DOC, S);
 	const env = JSON.parse(readFileSync(USAGE_CACHE_PATH, "utf8"));
 	env.fetchedAt = Date.now() - 60_000; // stale: a refresh is wanted
 	for (const e of Object.values(env.sessions) as Array<{ at: number }>) {
@@ -68,7 +71,7 @@ const footer = (doc: UsageDocument | null) =>
 
 await test("a binding younger than the expiry still drives the footer", () => {
 	seed(3 * MIN);
-	const c = readUsageCache(S)!;
+	const c = readUsageCache(NS, S)!;
 	assert.equal(c.sessionFresh, false, "due for a refresh");
 	assert.deepEqual(c.doc.session, DOC.session);
 	assert.ok(footer(c.doc)!.includes("31"));
@@ -76,7 +79,7 @@ await test("a binding younger than the expiry still drives the footer", () => {
 
 await test("an expired binding is not attached; the footer shows the aggregate", () => {
 	seed(31 * MIN);
-	const c = readUsageCache(S)!;
+	const c = readUsageCache(NS, S)!;
 	assert.equal(c.doc.session, undefined);
 	assert.equal(c.sessionFresh, false);
 	assert.ok(footer(c.doc)!.includes("90"), footer(c.doc)!);
@@ -84,7 +87,7 @@ await test("an expired binding is not attached; the footer shows the aggregate",
 
 await test("expiry boundary", () => {
 	seed(SESSION_BINDING_EXPIRY_MS + 1_000);
-	assert.equal(readUsageCache(S)!.doc.session, undefined);
+	assert.equal(readUsageCache(NS, S)!.doc.session, undefined);
 });
 
 await test("busy lock with an expired binding: aggregate, no fetch", async () => {

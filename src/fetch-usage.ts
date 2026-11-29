@@ -14,6 +14,7 @@
 import type { ProxyConfig } from "./config.ts";
 import { resolveConfigValue } from "./config.ts";
 import { PLUGIN_USER_AGENT } from "./fetch-models.ts";
+import { cacheNamespace } from "./cache-namespace.ts";
 import { log } from "./log.ts";
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -134,6 +135,8 @@ interface CacheEntry {
 	contract: number;
 	/** Session query the document was fetched with; its `session` field depends on it. */
 	query: string;
+	/** Proxy origin + key digest it was fetched for; another pair is a miss. */
+	namespace: string;
 }
 
 /** The Pi session asking for usage, so the bridge can report its bound account. */
@@ -148,6 +151,19 @@ export function sessionQueryString(session?: UsageSessionQuery): string {
 	const q = new URLSearchParams({ session: session.id });
 	if (session.model) q.set("model", session.model);
 	return `?${q.toString()}`;
+}
+
+/**
+ * The cache namespace of usage data for this configuration: the proxy origin
+ * and the digest of both client keys. `apiKey` is resolved from the config
+ * unless the caller already holds it.
+ */
+export function usageNamespace(
+	cfg: ProxyConfig,
+	resolvedUsageKey: string,
+	apiKey: string = cfg.proxy.apiKey ? resolveConfigValue(cfg.proxy.apiKey) : "",
+): string {
+	return cacheNamespace(cfg.proxy.endpoint, apiKey, resolvedUsageKey);
 }
 
 let cache: CacheEntry | null = null;
@@ -364,9 +380,13 @@ export async function fetchUsage(
 	opts: { force?: boolean; session?: UsageSessionQuery } = {},
 ): Promise<UsageDocument> {
 	const query = sessionQueryString(opts.session);
+	// The key may be a `!command` reference, so it must be resolved before use.
+	const apiKey = cfg.proxy.apiKey ? resolveConfigValue(cfg.proxy.apiKey) : "";
+	const namespace = usageNamespace(cfg, resolvedUsageKey, apiKey);
 	if (
 		!opts.force &&
 		cache &&
+		cache.namespace === namespace &&
 		cache.query === query &&
 		Date.now() - cache.fetchedAt < cfg.usageCacheTtlMs
 	) {
@@ -379,8 +399,6 @@ export async function fetchUsage(
 	} catch {
 		throw new Error(`proxy.endpoint is not a valid URL: ${cfg.proxy.endpoint}`);
 	}
-	// The key may be a `!command` reference, so it must be resolved before use.
-	const apiKey = cfg.proxy.apiKey ? resolveConfigValue(cfg.proxy.apiKey) : "";
 
 	// Preferred path: the plugin, using the key already configured for models.
 	if (apiKey) {
@@ -392,6 +410,7 @@ export async function fetchUsage(
 				source: "plugin",
 				contract,
 				query,
+				namespace,
 			};
 			log.debug(
 				`usage fetched from plugin (contract v${contract}), accounts:`,
@@ -420,6 +439,7 @@ export async function fetchUsage(
 		source: "sidecar",
 		contract: 1,
 		query,
+		namespace,
 	};
 	log.debug("usage fetched from sidecar, accounts:", doc.accounts.length);
 	return doc;

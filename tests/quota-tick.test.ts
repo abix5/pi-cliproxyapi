@@ -5,6 +5,7 @@ import { done, test } from "./_env.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { cacheNamespace } from "../src/cache-namespace.ts";
 
 const dir = join(process.env.HOME!, ".pi", "agent", "pi-cliproxyapi");
 mkdirSync(dir, { recursive: true });
@@ -19,6 +20,7 @@ writeFileSync(
 writeFileSync(
 	join(dir, "discovery-cache.json"),
 	JSON.stringify({
+		namespace: cacheNamespace("https://proxy.test/v1", "test-key"),
 		savedAt: Date.now(),
 		discovery: {
 			source: "well-known",
@@ -36,6 +38,7 @@ Date.now = () => now;
 writeFileSync(
 	join(dir, "usage-cache.json"),
 	JSON.stringify({
+		namespace: cacheNamespace("https://proxy.test/v1", "test-key", ""),
 		fetchedAt: now,
 		doc: {
 			schemaVersion: 1,

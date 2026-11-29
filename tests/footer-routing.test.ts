@@ -13,6 +13,8 @@ import type {
 import { sanitizeUsageDocument } from "../src/fetch-usage.ts";
 import { renderQuotaSegment } from "../src/status-quota.ts";
 import { readUsageCache, writeUsageCache } from "../src/usage-shared-cache.ts";
+import { cacheNamespace } from "../src/cache-namespace.ts";
+const NS = cacheNamespace("https://proxy.test/v1", "test-key");
 
 const NOW = Date.parse("2026-11-30T10:00:00Z");
 const at = (ms: number) => new Date(NOW + ms).toISOString();
@@ -256,17 +258,17 @@ await test("lastServed survives sanitising", () => {
 await test("lastServed and routing survive the shared file cache per session", () => {
 	const session = { id: "s1", model: "gpt-6.1-sol" };
 	const served = { authIndex: "koza", provider: "codex", at: new Date().toISOString() };
-	writeUsageCache(
+	writeUsageCache(NS, 
 		doc(routed(), { status: "unbound", lastServed: served }),
 		session,
 	);
-	const mine = readUsageCache(session)!.doc;
+	const mine = readUsageCache(NS, session)!.doc;
 	assert.deepEqual(mine.session?.lastServed, served);
 	assert.deepEqual(mine.routing, { strategy: "round-robin" });
 	assert.equal(mine.accounts[0]!.priority, 100);
 	assert.deepEqual(mine.accounts[0]!.routing, { active: true, share: 1 });
 	// Another session never sees this session's last request.
-	assert.equal(readUsageCache({ id: "s2", model: "gpt-6.1-sol" })!.doc.session, undefined);
+	assert.equal(readUsageCache(NS, { id: "s2", model: "gpt-6.1-sol" })!.doc.session, undefined);
 });
 
 await test("status-less session with only lastServed is kept, through ingress and the cache", () => {
@@ -282,8 +284,8 @@ await test("status-less session with only lastServed is kept, through ingress an
 	// Not a binding: the footer still follows the routing tier.
 	assert.equal(render(d), `${ICON}5h ⣀30 ↻3:10  7d ⣤60 ↻4д2ч`);
 	const session = { id: "s3", model: "gpt-6.1-sol" };
-	writeUsageCache(d, session);
-	assert.deepEqual(readUsageCache(session)!.doc.session, { lastServed: served });
+	writeUsageCache(NS, d, session);
+	assert.deepEqual(readUsageCache(NS, session)!.doc.session, { lastServed: served });
 	// Neither a status nor lastServed: no session at all.
 	const empty = sanitizeUsageDocument({ schemaVersion: 1, accounts: [], session: { authIndex: "a" } })!;
 	assert.equal(empty.session, undefined);

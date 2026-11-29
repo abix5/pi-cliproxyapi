@@ -12,6 +12,7 @@ import {
 	QUOTA_STATUS_KEY,
 	type QuotaSource,
 } from "../src/quota-footer.ts";
+import { cacheNamespace } from "../src/cache-namespace.ts";
 
 const NOW = Date.parse("2026-11-30T10:00:00Z");
 
@@ -162,6 +163,7 @@ await test("extension model_select handler returns while the bridge never answer
 	writeFileSync(
 		join(dir, "discovery-cache.json"),
 		JSON.stringify({
+			namespace: cacheNamespace("https://proxy.test/v1", "test-key"),
 			savedAt: Date.now(),
 			discovery: {
 				source: "well-known",
@@ -175,7 +177,12 @@ await test("extension model_select handler returns while the bridge never answer
 	);
 	writeFileSync(
 		join(dir, "usage-cache.json"),
-		JSON.stringify({ fetchedAt: 1, doc: doc(0.69), sessions: {} }),
+		JSON.stringify({
+			namespace: cacheNamespace("https://proxy.test/v1", "test-key", ""),
+			fetchedAt: 1,
+			doc: doc(0.69),
+			sessions: {},
+		}),
 	);
 	let fetches = 0;
 	globalThis.fetch = (() => {

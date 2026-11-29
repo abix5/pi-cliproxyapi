@@ -6,6 +6,7 @@ import { done, test } from "./_env.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { cacheNamespace } from "../src/cache-namespace.ts";
 
 process.argv.splice(2, process.argv.length - 2, "--mode", "json", "-p");
 
@@ -51,6 +52,7 @@ function cacheFile(target: string, savedAt: number): void {
 	writeFileSync(
 		CACHE,
 		JSON.stringify({
+			namespace: cacheNamespace("https://proxy.test/v1", "test-key"),
 			savedAt,
 			discovery: {
 				source: "well-known",

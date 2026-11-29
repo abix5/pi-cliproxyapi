@@ -19,7 +19,11 @@ import {
 } from "./compat.ts";
 import { readFileSync } from "node:fs";
 
-import { readDiscoveryCache, writeDiscoveryCache } from "./cache.ts";
+import {
+	discoveryNamespace,
+	readDiscoveryCache,
+	writeDiscoveryCache,
+} from "./cache.ts";
 import type { ProxyConfig } from "./config.ts";
 import { resolveConfigValue } from "./config.ts";
 import { CONTRACT_HEADER, PREFERRED_CONTRACT } from "./fetch-usage.ts";
@@ -462,7 +466,7 @@ export async function fetchDiscovery(
 		log.info(
 			`discovery via /.well-known/pi: ${wk.builtinProviders.length} builtin, ${wk.customPool.length} custom`,
 		);
-		writeDiscoveryCache(wk);
+		writeDiscoveryCache(discoveryNamespace(cfg, resolvedKey), wk);
 		return wk;
 	}
 	if (!resolvedKey) {
@@ -471,11 +475,11 @@ export async function fetchDiscovery(
 		);
 	}
 	const raw = await fetchRawModels(cfg, resolvedKey);
-	const d = keepLastKnownAliases(classifyLocally(raw, cfg));
+	const d = keepLastKnownAliases(classifyLocally(raw, cfg), discoveryNamespace(cfg, resolvedKey));
 	log.info(
 		`discovery via /v1/models: ${d.builtinProviders.length} builtin, ${d.customPool.length} custom`,
 	);
-	writeDiscoveryCache(d);
+	writeDiscoveryCache(discoveryNamespace(cfg, resolvedKey), d);
 	return d;
 }
 
@@ -485,8 +489,8 @@ export async function fetchDiscovery(
  * bridge is). Keep the last known resolutions, with their age, so a stale
  * pin still works during a bridge outage instead of leaving the alias unpinned.
  */
-function keepLastKnownAliases(d: Discovery): Discovery {
-	const cached = readDiscoveryCache();
+function keepLastKnownAliases(d: Discovery, namespace: string): Discovery {
+	const cached = readDiscoveryCache(namespace);
 	const prev = cached?.discovery;
 	if (!prev?.aliases || prev.aliases.length === 0) return d;
 	const at =

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cacheNamespace } from "../src/cache-namespace.ts";
 
 const home = mkdtempSync(join(tmpdir(), "pi-cliproxyapi-child-"));
 const originalHome = process.env.HOME;
@@ -33,6 +34,7 @@ try {
 	writeFileSync(
 		join(configDir, "discovery-cache.json"),
 		JSON.stringify({
+			namespace: cacheNamespace("https://proxy.test/v1", "test-key"),
 			savedAt: Date.now(),
 			discovery: {
 				source: "well-known",

@@ -10,7 +10,7 @@
 
 import type { ProxyConfig } from "./config.ts";
 import type { UsageDocument, UsageSessionQuery } from "./fetch-usage.ts";
-import { fetchUsage } from "./fetch-usage.ts";
+import { fetchUsage, usageNamespace } from "./fetch-usage.ts";
 import { log } from "./log.ts";
 import { providerToUsageKey, renderQuotaSegment } from "./status-quota.ts";
 import {
@@ -58,9 +58,15 @@ export interface QuotaSource {
 export async function loadUsageCached(
 	cfg: ProxyConfig,
 	resolvedUsageKey: string,
-	opts: { session?: UsageSessionQuery; staleAfterMs?: number } = {},
+	opts: {
+		session?: UsageSessionQuery;
+		staleAfterMs?: number;
+		/** Precomputed {@link usageNamespace}; avoids re-resolving a `!command` key. */
+		namespace?: string;
+	} = {},
 ): Promise<UsageDocument | null> {
-	const cached = readUsageCache(opts.session);
+	const ns = opts.namespace ?? usageNamespace(cfg, resolvedUsageKey);
+	const cached = readUsageCache(ns, opts.session);
 	// The document is shared, but the session binding is this session's own: a
 	// fresh document fetched by another instance still needs one fetch of ours.
 	const sessionKnown = !opts.session || cached?.sessionFresh === true;
@@ -82,13 +88,13 @@ export async function loadUsageCached(
 			force: true,
 			session: opts.session,
 		});
-		writeUsageCache(doc, opts.session, startedAt);
+		writeUsageCache(ns, doc, opts.session, startedAt);
 		// Read back: the file may hold a newer document, and the binding rules
 		// (expiry) are applied in one place.
-		return readUsageCache(opts.session)?.doc ?? doc;
+		return readUsageCache(ns, opts.session)?.doc ?? doc;
 	} catch (e) {
 		log.debug("usage fetch failed in shared cache:", (e as Error).message);
-		return readUsageCache(opts.session)?.doc ?? null;
+		return readUsageCache(ns, opts.session)?.doc ?? null;
 	} finally {
 		releaseUsageLock(token);
 	}
@@ -99,10 +105,12 @@ export function sharedCacheSource(
 	cfg: ProxyConfig,
 	resolvedUsageKey: string,
 ): QuotaSource {
+	// Resolved once: the configuration is fixed for the process.
+	const namespace = usageNamespace(cfg, resolvedUsageKey);
 	return {
-		cached: (session) => readUsageCache(session)?.doc ?? null,
+		cached: (session) => readUsageCache(namespace, session)?.doc ?? null,
 		load: (session, opts) =>
-			loadUsageCached(cfg, resolvedUsageKey, { session, ...opts }),
+			loadUsageCached(cfg, resolvedUsageKey, { session, namespace, ...opts }),
 	};
 }
 

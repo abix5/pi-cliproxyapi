@@ -20,7 +20,7 @@ import path from "node:path";
 
 import { aliasCatalogueAgeMs, registerAliasPin } from "./src/aliases.ts";
 import { applyAll } from "./src/apply.ts";
-import { readDiscoveryCache } from "./src/cache.ts";
+import { discoveryNamespace, readDiscoveryCache } from "./src/cache.ts";
 import { registerCommands } from "./src/commands.ts";
 import { loadConfig, resolveConfigValue } from "./src/config.ts";
 import { detectConflicts } from "./src/conflicts.ts";
@@ -256,7 +256,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	ensureAliasesFresh = refresher.ensureAliasesFresh;
 
 	try {
-		const cached = readDiscoveryCache();
+		const cached = readDiscoveryCache(discoveryNamespace(cfg, resolvedKey));
 		if (cached) {
 			// Serve the last good discovery instantly so Pi startup never blocks on
 			// the ~5s proxy round-trip, then revalidate over the network in the

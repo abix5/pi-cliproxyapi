@@ -84,6 +84,8 @@ interface SessionEntry {
 }
 
 interface CacheEnvelope {
+	/** Proxy origin + key digest this file was fetched for (cache-namespace.ts). */
+	namespace: string;
 	fetchedAt: number; // epoch ms
 	/** Shared document, always stored without its `session` field. */
 	doc: UsageDocument;
@@ -115,23 +117,32 @@ let lastGoodEnvelope: CacheEnvelope | null = null;
  * trusted: an invalid envelope yields the last good one, invalid entries are
  * dropped (see sanitizeUsageDocument).
  */
-function readEnvelope(): CacheEnvelope | null {
+function readEnvelope(namespace: string): CacheEnvelope | null {
+	const lastGood = lastGoodEnvelope?.namespace === namespace ? lastGoodEnvelope : null;
 	if (!existsSync(USAGE_CACHE_PATH)) return null;
 	let raw: unknown;
 	try {
 		raw = JSON.parse(readFileSync(USAGE_CACHE_PATH, "utf8"));
 	} catch (err) {
 		log.debug("usage cache unreadable:", (err as Error).message);
-		return lastGoodEnvelope;
+		return lastGood;
 	}
-	const env = raw as { fetchedAt?: unknown; doc?: unknown; sessions?: unknown };
+	const env = raw as {
+		namespace?: unknown;
+		fetchedAt?: unknown;
+		doc?: unknown;
+		sessions?: unknown;
+	};
+	// Another proxy/key (or a legacy file without a namespace): a miss, never
+	// shown as this client's data.
+	if (env?.namespace !== namespace) return null;
 	const doc = sanitizeUsageDocument(env?.doc);
 	if (
 		!doc ||
 		typeof env.fetchedAt !== "number" ||
 		!Number.isFinite(env.fetchedAt)
 	) {
-		return lastGoodEnvelope;
+		return lastGood;
 	}
 	const sessions: Record<string, SessionEntry> = {};
 	if (env.sessions && typeof env.sessions === "object") {
@@ -144,7 +155,7 @@ function readEnvelope(): CacheEnvelope | null {
 			};
 		}
 	}
-	lastGoodEnvelope = { fetchedAt: env.fetchedAt, doc, sessions };
+	lastGoodEnvelope = { namespace, fetchedAt: env.fetchedAt, doc, sessions };
 	return lastGoodEnvelope;
 }
 
@@ -153,10 +164,11 @@ function readEnvelope(): CacheEnvelope | null {
  * the returned document carries that session's binding when one is known.
  */
 export function readUsageCache(
+	namespace: string,
 	session?: UsageSessionQuery,
 ): CachedUsage | null {
 	try {
-		const env = readEnvelope();
+		const env = readEnvelope(namespace);
 		if (!env) return null;
 		const { session: _ignored, ...doc } = env.doc;
 		const entry = session
@@ -195,6 +207,7 @@ export function isUsageFresh(ageMs: number): boolean {
  * another process sees the old or the new content, never a partial write.
  */
 export function writeUsageCache(
+	namespace: string,
 	doc: UsageDocument,
 	session?: UsageSessionQuery,
 	fetchStartedAt?: number,
@@ -210,7 +223,7 @@ export function writeUsageCache(
 		return;
 	}
 	try {
-		publishUsageCache(doc, session, fetchStartedAt);
+		publishUsageCache(namespace, doc, session, fetchStartedAt);
 	} finally {
 		releasePublishLock(token);
 	}
@@ -258,6 +271,7 @@ function releasePublishLock(token: string): void {
 }
 
 function publishUsageCache(
+	namespace: string,
 	doc: UsageDocument,
 	session?: UsageSessionQuery,
 	fetchStartedAt?: number,
@@ -269,7 +283,7 @@ function publishUsageCache(
 		const sessions: Record<string, SessionEntry> = {};
 		let previous: CacheEnvelope | null = null;
 		try {
-			previous = readEnvelope();
+			previous = readEnvelope(namespace);
 		} catch {
 			// A corrupt file is simply replaced.
 		}
@@ -287,8 +301,8 @@ function publishUsageCache(
 		}
 		const superseded = previous !== null && previous.fetchedAt > fetchedAt;
 		const env: CacheEnvelope = superseded
-			? { fetchedAt: previous!.fetchedAt, doc: previous!.doc, sessions }
-			: { fetchedAt, doc: shared, sessions };
+			? { namespace, fetchedAt: previous!.fetchedAt, doc: previous!.doc, sessions }
+			: { namespace, fetchedAt, doc: shared, sessions };
 		writeFileSync(tmp, JSON.stringify(env), "utf8");
 		renameSync(tmp, USAGE_CACHE_PATH);
 	} catch (err) {
