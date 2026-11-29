@@ -326,7 +326,11 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		: resolveConfigValue(cfg.proxy.usageKey);
 	// Quota is available through the pi-bridge plugin (ordinary API key) or the
 	// legacy sidecar (separate usage key), so either credential enables it.
-	if (resolvedUsageKey || cfg.proxy.apiKey) {
+	// Headless (JSON/print) runs have no footer, so they register no quota
+	// handlers at all.
+	if (headless) {
+		log.debug("headless run — quota status segment disabled");
+	} else if (resolvedUsageKey || cfg.proxy.apiKey) {
 		let lastTurnFetchMs = 0;
 		const footer = createQuotaFooter(sharedCacheSource(cfg, resolvedUsageKey));
 		// Pi awaits these handlers, and an alias pin runs inside model_select:
