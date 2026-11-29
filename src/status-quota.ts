@@ -1,7 +1,12 @@
 // Status-line quota renderer: produces the compact segment shown in the footer.
 //
-// Format:  <gauge-icon> <braille-5h><braille-7d> <5h%>/<7d%>
-// Example: 󰐧 ⣷⣤ 83/23   (claude: 5h=83% green, 7d=23% yellow)
+// Format:  <gauge-icon> <label> <braille><pct> ↻<reset> [<pace>x]  <label> ...
+// Example: 󰐧 5h ⣶69 ↻4:40  7d ⣷81 ↻2д4ч
+//          󰐧 5h ⣀31 ↻4:40 2.1x  7d ⣷81 ↻2д4ч   (5h burning 2.1x too fast)
+//
+// The reset countdown is `h:mm` under a day and `NдNч` above. The pace
+// multiplier comes from the bridge and is shown only when it is >= 1.0, i.e.
+// when the window would run out before it resets: yellow below 1.5, red above.
 //
 // Context-aware: only the windows of the CURRENT model's provider are shown.
 // Provider mapping (Pi provider → usage-API provider):
@@ -9,8 +14,9 @@
 //   openai    → codex    (5h Window / 7d Window)
 //   custom    → (hidden, no quota windows)
 //
-// Aggregation: MAX remaining fraction across live accounts (not disabled,
-// not unavailable) for each 5h/7d window label.
+// Account: when the bridge reports the session bound to an account, that
+// account's windows are shown. Otherwise: MAX remaining fraction across live
+// accounts (not disabled, not unavailable) for each 5h/7d window label.
 //
 // Colors: green ≥70% · yellow 30–69% · red <30%
 
@@ -18,6 +24,11 @@
 // stays decoupled from Pi's internal Theme class.
 
 import type { UsageAccount, UsageDocument, UsageGroup } from "./fetch-usage.ts";
+import {
+	formatCountdown,
+	formatMultiplier,
+	paceLevel,
+} from "./quota-format.ts";
 
 /** nf-md-gauge (Nerd Font Material Design speedometer). */
 const GAUGE_ICON = "\u{F0627}";
@@ -90,6 +101,21 @@ function scopeMatchesModel(scope: string, modelID: string): boolean {
 
 interface WindowAggregate {
 	fraction: number;
+	/** The group the figure came from: its reset time and pace are shown. */
+	group: UsageGroup;
+}
+
+/** An account's bottleneck for a period: the matching group with least left. */
+function tightestGroup(
+	a: UsageAccount,
+	predicate: (g: UsageGroup) => boolean,
+): UsageGroup | null {
+	let best: UsageGroup | null = null;
+	for (const g of a.groups ?? []) {
+		if (predicate(g) && (!best || g.remainingFraction < best.remainingFraction))
+			best = g;
+	}
+	return best;
 }
 
 /**
@@ -103,21 +129,39 @@ function aggregateWindow(
 	accounts: UsageAccount[],
 	predicate: (g: UsageGroup) => boolean,
 ): WindowAggregate | null {
-	let maxAcross = -1;
+	let chosen: UsageGroup | null = null;
 	for (const a of accounts) {
 		if (!isLiveAccount(a)) continue;
-		let minWithin = Infinity;
-		for (const g of a.groups ?? []) {
-			if (predicate(g)) {
-				if (g.remainingFraction < minWithin) minWithin = g.remainingFraction;
-			}
-		}
-		if (minWithin !== Infinity && minWithin > maxAcross) {
-			maxAcross = minWithin;
+		const g = tightestGroup(a, predicate);
+		if (g && (!chosen || g.remainingFraction > chosen.remainingFraction)) {
+			chosen = g;
 		}
 	}
-	if (maxAcross < 0) return null;
-	return { fraction: clamp(maxAcross) };
+	return chosen ? { fraction: clamp(chosen.remainingFraction), group: chosen } : null;
+}
+
+/**
+ * The account the bridge bound this session to, when it is one of the
+ * provider's accounts and reports quota; null means "use the aggregate".
+ */
+export function boundAccount(
+	doc: UsageDocument,
+	accounts: UsageAccount[],
+): UsageAccount | null {
+	const s = doc.session;
+	if (!s || s.status !== "bound" || !s.authIndex) return null;
+	const a = accounts.find((x) => x.authIndex === s.authIndex);
+	if (!a || !a.supported || !a.groups || a.groups.length === 0) return null;
+	return a;
+}
+
+/** One account's figure for a period, shaped like an aggregate. */
+function accountWindow(
+	a: UsageAccount,
+	predicate: (g: UsageGroup) => boolean,
+): WindowAggregate | null {
+	const g = tightestGroup(a, predicate);
+	return g ? { fraction: clamp(g.remainingFraction), group: g } : null;
 }
 
 function clamp(f: number): number {
@@ -155,6 +199,7 @@ function pct(fraction: number): number {
  * @param modelID - id of the selected model (e.g. "claude-fable-5"). When the
  *   provider reports a weekly window scoped to that model, it is shown as its
  *   own segment and excluded from the account-wide figure.
+ * @param now     - clock for the reset countdown (tests pass a fixed one)
  */
 export function renderQuotaSegment(
 	doc: UsageDocument,
@@ -164,6 +209,7 @@ export function renderQuotaSegment(
 		fg(color: "success" | "warning" | "error" | "dim", text: string): string;
 	},
 	modelID?: string,
+	now: number = Date.now(),
 ): string | null {
 	const usageKey = providerToUsageKey(piProvider);
 	if (!usageKey) return null;
@@ -180,32 +226,63 @@ export function renderQuotaSegment(
 		return scope !== null && scopeMatchesModel(scope, modelID as string);
 	};
 
-	const w5 = aggregateWindow(accounts, is5hGroup);
+	// The session's own account when the bridge knows it: the max across
+	// accounts would show headroom this session cannot use.
+	const bound = boundAccount(doc, accounts);
+	const windowOf = (predicate: (g: UsageGroup) => boolean) =>
+		bound ? accountWindow(bound, predicate) : aggregateWindow(accounts, predicate);
+
+	const w5 = windowOf(is5hGroup);
 	// Other models' scoped windows say nothing about the model in use, and
 	// including them used to drag the weekly figure down for no reason.
-	const w7 = aggregateWindow(
-		accounts,
-		(g) => is7dGroup(g) && scopeOf(g) === null,
-	);
-	const wModel = aggregateWindow(accounts, isSelectedModelWindow);
+	const w7 = windowOf((g) => is7dGroup(g) && scopeOf(g) === null);
+	const wModel = windowOf(isSelectedModelWindow);
 
 	// Nothing to show → hide the segment entirely
 	if (!w5 && !w7 && !wModel) return null;
 
-	const parts: string[] = [theme.fg("dim", GAUGE_ICON)];
-	const push = (label: string, fraction: number) => {
-		const color = colorForFraction(fraction);
-		parts.push(
-			`${theme.fg("dim", label)} ${theme.fg(color, brailleFor(fraction))} ${theme.fg(color, String(pct(fraction)))}`,
-		);
-	};
+	const windows: string[] = [];
+	if (w5) windows.push(renderWindow(theme, "5h", w5, now));
+	if (w7) windows.push(renderWindow(theme, "7d", w7, now));
+	if (wModel) {
+		const label = modelWindowLabel(accounts, modelID as string);
+		windows.push(renderWindow(theme, label, wModel, now));
+	}
 
-	if (w5) push("5h", w5.fraction);
-	if (w7) push("7d", w7.fraction);
-	if (wModel)
-		push(modelWindowLabel(accounts, modelID as string), wModel.fraction);
+	return `${theme.fg("dim", GAUGE_ICON)} ${windows.join("  ")}`;
+}
 
-	return parts.join(" ");
+/** One window: `5h ⣶69 ↻4:40`, plus the multiplier when it will not last. */
+function renderWindow(
+	theme: {
+		fg(color: "success" | "warning" | "error" | "dim", text: string): string;
+	},
+	label: string,
+	w: WindowAggregate,
+	now: number,
+): string {
+	const color = colorForFraction(w.fraction);
+	let text = `${theme.fg("dim", label)} ${theme.fg(color, brailleFor(w.fraction))}${theme.fg(color, String(pct(w.fraction)))}`;
+	const reset = formatCountdown(w.group.resetTime, now);
+	if (reset) text += ` ${theme.fg("dim", `↻${reset}`)}`;
+	const pace = paceWarning(w.group);
+	if (pace) text += ` ${theme.fg(pace.color, pace.text)}`;
+	return text;
+}
+
+/**
+ * The multiplier, only when the window will not last at the current pace.
+ * A sustainable pace, or no pace at all (old bridge, too little history),
+ * adds nothing: the footer stays as short as possible when all is well.
+ */
+function paceWarning(
+	g: UsageGroup,
+): { text: string; color: "warning" | "error" } | null {
+	const m = g.pace?.multiplier;
+	if (typeof m !== "number") return null;
+	const level = paceLevel(m);
+	if (level === "ok") return null;
+	return { text: formatMultiplier(m), color: level };
 }
 
 /**

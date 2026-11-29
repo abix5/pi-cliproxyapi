@@ -6,8 +6,8 @@
 ## 2. Footer
 
 - [x] 2.1 Duration formatter (`4:40`, `2д4ч`, round down) and multiplier formatter with colour thresholds; unit tests for the boundaries (59 min, 23:59, 24 h, 1.0x, 1.5x).
-- [ ] 2.2 Render reset countdown and the conditional multiplier in `status-quota.ts`; tests on fixed documents for the four spec scenarios including an old bridge.
-- [ ] 2.3 Use the session-bound account when `session.status = "bound"`, otherwise the current aggregation; test the bound-vs-max scenario.
+- [x] 2.2 Render reset countdown and the conditional multiplier in `status-quota.ts`; tests on fixed documents for the four spec scenarios including an old bridge.
+- [x] 2.3 Use the session-bound account when `session.status = "bound"`, otherwise the current aggregation; test the bound-vs-max scenario.
 
 ## 3. Usage tab
 
