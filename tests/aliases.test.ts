@@ -146,7 +146,48 @@ await test("a configured provider named latest wins", async () => {
 	assert.ok(!pi.registered.some((r) => r.name === "latest"));
 	assert.ok(report.skipped.some((s) => s.provider === "latest"));
 	assert.equal(aliasTarget("opus"), undefined, "no stale targets");
-	assert.deepEqual(pi.unregistered, [], "never unregisters the user's provider");
+	// The configured `latest` has no models, so it was not registered: the only
+	// `latest` in the registry is this extension's stale alias provider.
+	assert.deepEqual(pi.unregistered, ["latest"], "stale alias provider removed");
+});
+
+await test("a configured latest that is not registered removes our stale aliases", async () => {
+	// One registry across refreshes, as in a live session.
+	const pi = fakePi();
+	await applyAll(pi as any, cfg, discovery(ALIASES));
+	assert.ok(pi.registered.some((r) => r.name === "latest"), "aliases registered");
+	const emptyLatest = {
+		...cfg,
+		customProviders: { latest: { api: "openai-completions", models: [] } },
+	} as unknown as ProxyConfig;
+	await applyAll(pi as any, emptyLatest, discovery(ALIASES));
+	assert.deepEqual(pi.unregistered, ["latest"], "stale alias provider dropped");
+	assert.equal(aliasTarget("opus"), undefined);
+	// Further refreshes do not unregister a provider we no longer own.
+	await applyAll(pi as any, emptyLatest, discovery(ALIASES));
+	assert.deepEqual(pi.unregistered, ["latest"]);
+});
+
+await test("a registered configured latest replaces ours without an unregister", async () => {
+	const pi = fakePi();
+	await applyAll(pi as any, cfg, discovery(ALIASES));
+	const realLatest = {
+		...cfg,
+		customProviders: {
+			latest: { api: "openai-completions", models: [{ id: "claude-opus-5-5" }] },
+		},
+	} as unknown as ProxyConfig;
+	await applyAll(pi as any, realLatest, discovery(ALIASES));
+	assert.deepEqual(pi.unregistered, []);
+	const last = pi.registered.filter((r) => r.name === "latest").at(-1)!;
+	assert.deepEqual(
+		last.config.models.map((m: any) => m.id),
+		["claude-opus-5-5"],
+		"the configured provider is what is registered now",
+	);
+	// Config removed again: aliases come back.
+	await applyAll(pi as any, cfg, discovery(ALIASES));
+	assert.ok(aliasTarget("opus"));
 });
 
 // ------------------------------------------------------------ provenance

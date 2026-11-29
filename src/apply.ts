@@ -313,7 +313,7 @@ export async function applyAll(
 			reason: "name taken by a configured provider",
 		});
 		// Nothing to pin to: the name now means the configured provider.
-		forgetAliases();
+		forgetAliases(pi, registeredModels.has(ALIAS_PROVIDER));
 	} else {
 		const built = buildAliasProvider(
 			discovery.aliases,

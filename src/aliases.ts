@@ -178,9 +178,21 @@ export function aliasTarget(alias: string): ModelRef | undefined {
 	return currentTargets.get(alias.toLowerCase());
 }
 
-/** Forget resolutions without touching registrations (the name is taken). */
-export function forgetAliases(): void {
+/**
+ * The name `latest` belongs to a configured provider: forget the resolutions.
+ * If that provider was registered in this pass it already replaced ours;
+ * otherwise (disabled, empty, nothing on the proxy) the alias provider this
+ * extension registered earlier is removed so its stale entries cannot be
+ * selected. A provider this extension does not own is never unregistered.
+ */
+export function forgetAliases(
+	pi: Pick<ExtensionAPI, "unregisterProvider">,
+	takenOverByConfigured: boolean,
+): void {
 	currentTargets = new Map();
+	if (aliasProviderRegistered && !takenOverByConfigured) {
+		pi.unregisterProvider(ALIAS_PROVIDER);
+	}
 	aliasProviderRegistered = false;
 }
 
