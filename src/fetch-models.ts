@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 
 import {
 	discoveryNamespace,
-	readDiscoveryCache,
+	lastKnownAliases,
 	writeDiscoveryCache,
 } from "./cache.ts";
 import type { ProxyConfig } from "./config.ts";
@@ -494,13 +494,11 @@ export async function fetchDiscovery(
  * pin still works during a bridge outage instead of leaving the alias unpinned.
  */
 function keepLastKnownAliases(d: Discovery, namespace: string): Discovery {
-	const cached = readDiscoveryCache(namespace);
-	const prev = cached?.discovery;
-	if (!prev?.aliases || prev.aliases.length === 0) return d;
-	const at =
-		typeof prev.aliasesFetchedAt === "number"
-			? prev.aliasesFetchedAt
-			: Date.now() - cached!.ageMs;
+	// The file, or this process's own snapshot when another credential has
+	// since overwritten the shared file.
+	const prev = lastKnownAliases(namespace);
+	if (!prev) return d;
+	const at = prev.fetchedAt;
 	log.warn(
 		`alias catalogue unavailable; keeping the last known aliases (age ${Math.round((Date.now() - at) / 60_000)} min)`,
 	);
