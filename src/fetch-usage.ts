@@ -58,10 +58,31 @@ export interface UsageGroup {
 	pace?: UsagePace;
 }
 
+/** Contract v2 only: the account that served the session's last request. */
+export interface UsageLastServed {
+	authIndex: string;
+	/** Usage-API provider key, e.g. `claude`; may be empty. */
+	provider: string;
+	/** RFC 3339 time of the request. */
+	at: string;
+}
+
 /** Contract v2 only: which account the bridge has bound the Pi session to. */
 export interface UsageSession {
 	status: "bound" | "unbound" | "ambiguous" | "unsupported";
 	authIndex?: string;
+	lastServed?: UsageLastServed;
+}
+
+/** Contract v2 only: how the router spreads requests over an account tier. */
+export type RoutingStrategy = "round-robin" | "weighted-round-robin" | "fill-first";
+
+/** Contract v2 only: where an account stands in the router's current choice. */
+export interface UsageAccountRouting {
+	/** The account belongs to the tier the router currently dispatches to. */
+	active: boolean;
+	/** Fraction (0..1) of the tier's requests the account receives. */
+	share: number;
 }
 
 export interface UsageAccount {
@@ -78,6 +99,12 @@ export interface UsageAccount {
 	supported: boolean;
 	error?: string;
 	groups?: UsageGroup[];
+	/** Contract v2 only: routing priority, higher first (0 when unset). */
+	priority?: number;
+	/** Contract v2 only: weight within its priority tier (1 when unset). */
+	weight?: number;
+	/** Contract v2 only: the account's place in the current routing tier. */
+	routing?: UsageAccountRouting;
 }
 
 export interface UsageDocument {
@@ -91,6 +118,8 @@ export interface UsageDocument {
 	client?: { keyHint: string };
 	/** Contract v2 only, when the request named a session: its bound account. */
 	session?: UsageSession;
+	/** Contract v2 only: the router's strategy. */
+	routing?: { strategy: RoutingStrategy };
 }
 
 interface CacheEntry {
@@ -246,7 +275,29 @@ function sanitizeAccount(v: unknown): UsageAccount | null {
 			.map(sanitizeGroup)
 			.filter((g): g is UsageGroup => g !== null);
 	}
+	const priority = finite(v.priority);
+	if (priority !== undefined) a.priority = priority;
+	const weight = finite(v.weight);
+	if (weight !== undefined) a.weight = weight;
+	if (isObj(v.routing) && typeof v.routing.active === "boolean") {
+		const share = finite(v.routing.share);
+		a.routing = {
+			active: v.routing.active,
+			share: share === undefined ? 0 : Math.max(0, Math.min(1, share)),
+		};
+	}
 	return a;
+}
+
+const STRATEGIES = new Set(["round-robin", "weighted-round-robin", "fill-first"]);
+
+function sanitizeLastServed(v: unknown): UsageLastServed | undefined {
+	if (!isObj(v)) return undefined;
+	const authIndex =
+		str(v.authIndex) ?? (finite(v.authIndex) !== undefined ? String(v.authIndex) : "");
+	const at = str(v.at);
+	if (!authIndex || !at || !Number.isFinite(Date.parse(at))) return undefined;
+	return { authIndex, provider: str(v.provider) ?? "", at };
 }
 
 const SESSION_STATUSES = new Set(["bound", "unbound", "ambiguous", "unsupported"]);
@@ -257,6 +308,8 @@ export function sanitizeUsageSession(v: unknown): UsageSession | undefined {
 	const s: UsageSession = { status: v.status as UsageSession["status"] };
 	const authIndex = str(v.authIndex);
 	if (authIndex) s.authIndex = authIndex;
+	const lastServed = sanitizeLastServed(v.lastServed);
+	if (lastServed) s.lastServed = lastServed;
 	return s;
 }
 
@@ -292,6 +345,9 @@ export function sanitizeUsageDocument(body: unknown): UsageDocument | null {
 	}
 	const session = sanitizeUsageSession(body.session);
 	if (session) doc.session = session;
+	if (isObj(body.routing) && STRATEGIES.has(body.routing.strategy as string)) {
+		doc.routing = { strategy: body.routing.strategy as RoutingStrategy };
+	}
 	return doc;
 }
 
