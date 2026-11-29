@@ -20,5 +20,5 @@
 
 ## 5. Release
 
-- [ ] 5.1 README: footer format, Usage tab, `latest/*` models; bump to 0.5.0.
+- [x] 5.1 README: footer format, Usage tab, `latest/*` models; bump to 0.5.0.
 - [ ] 5.2 Manual check in Pi against production with pi-bridge 0.11.0: footer countdown, multiplier appears when forced (fixture or low quota), `latest/opus` pins `claude-opus-5-5`; then publish to npm.

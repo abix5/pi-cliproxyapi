@@ -23,9 +23,23 @@ The footer shows how much of each provider window is left for the model you are
 currently using, so a limit is visible before it bites rather than after:
 
 ```text
-claude-sonnet-5   󰘧 5h ⣶ 69 7d ⣷ 81
-claude-fable-5    󰘧 5h ⣶ 69 7d ⣷ 81 Fable ⣾ 91
+claude-sonnet-5   󰘧 5h ⣶69 ↻4:40  7d ⣷81 ↻2д4ч
+claude-fable-5    󰘧 5h ⣶69 ↻4:40  7d ⣷81 ↻2д4ч  Fable ⣾91 ↻2д4ч
+burning too fast  󰘧 5h ⣀31 ↻4:40 2.1x  7d ⣷81 ↻2д4ч
 ```
+
+Each window shows what is left and the time until it resets: `↻4:40` under a
+day, `↻2д4ч` (days and hours) beyond. Durations round down. When everything is
+fine that is all you see. Only when the current pace would exhaust a window
+before it resets does the pace multiplier appear after it — `2.1x` means quota
+is going 2.1 times faster than would last until the reset; yellow from 1.0x,
+red from 1.5x. The pace is computed by the bridge from its own history, so
+every Pi instance sees the same number; an older bridge simply shows no
+multiplier.
+
+The figures are for the account your session is actually bound to when the
+bridge knows it; otherwise for the account with the most headroom, which is
+where the router sends the next request.
 
 Windows are read live, not guessed. Anthropic caps some models against a slice
 of the weekly pool — Fable may draw down half of it, and draws faster than other
@@ -33,8 +47,45 @@ models — so that per-model window is shown **alongside** the weekly figure
 rather than folded into it. Switching models switches the window on display.
 Other models' windows never drag down the general figure.
 
-Green ≥ 70%, yellow 30–69%, red < 30%. The **Usage** tab breaks the same data
-down per account, with reset times.
+Green ≥ 70%, yellow 30–69%, red < 30%. The **Usage** tab breaks the same data
+down per account and answers "how fast and until when":
+
+```text
+▌ claude
+  ● daniil@example.com  ✓12 ✗0  ◆ this session
+    [██████░░░░░░░░░░░░]  31%  5h Session       ↻4:40    2.1x  20%/h  out 14:20
+    [███████████████░░░]  81%  7d Weekly        ↻2д4ч    0.4x   2%/h  lasts
+    [███████████████░░░]  81%  7d Fable         ↻2д4ч    pace: collecting
+```
+
+Per window: remaining, reset countdown, pace multiplier, burn per hour (percent
+of the window) and the clock time it runs out — or `lasts` when the pace is
+sustainable. `pace: collecting` means the bridge does not have enough history
+yet (about 15 minutes). `◆ this session` marks the account serving the
+current session.
+
+## `latest/*` models
+
+Model ids carry versions, so sessions and agent definitions keep pointing at
+retired models. With pi-bridge 0.11.0 or newer, `/model` also lists aliases
+that always mean the newest model of a family:
+
+| Alias | Resolves to (example) |
+| --- | --- |
+| `latest/opus`, `latest/sonnet`, `latest/haiku`, `latest/fable` | `claude-opus-5-5`, … |
+| `latest/gpt-astra`, `latest/gpt-sol`, `latest/gpt-terra`, `latest/gpt-luna` | `gpt-6.1-sol`, … |
+
+Each is named after its current resolution, e.g. `Opus (latest: claude-opus-5-5)`,
+and carries that model's context window, limits and cost. Only aliases whose
+model is enabled in this extension are listed.
+
+An alias is never what a session runs on. Selecting one — with `/model`, as the
+default model, or with `model: latest/opus` in an agent definition — switches
+the session to the concrete model straight away. The session records that
+model, so it keeps its version for its whole lifetime (resume included) and
+the prompt cache is never broken by a silent upgrade; the next new session
+picks up whatever is newest then. If an alias cannot be resolved, the model is
+left as selected and a warning names the alias.
 
 ## How the numbers get here
 
@@ -70,7 +121,8 @@ installing it into CliProxyAPI.
 
 ## Features
 
-- **Live quota** — status-line windows for the model in use, per-account bars in the **Usage** tab, no LLM call
+- **Live quota** — status-line windows for the model in use with reset countdown and a pace warning, per-account bars with burn rate and forecast in the **Usage** tab, no LLM call
+- **`latest/*` aliases** — pick a model family; each session pins the newest concrete model
 - **Unified hub** — one `/cliproxy` overlay with **Models / Usage / Diagnostics** tabs (number hotkeys `1` `2` `3`) plus global actions: `r` refresh, `e` setup, `s` save
 - **Built-in provider routing** — whitelist which Anthropic / OpenAI / etc. models are available through the proxy
 - **Custom provider groups** — create named groups (e.g. `corp-glm`, `corp-gemini`) for proxy-only models with automatic metadata from [models.dev](https://models.dev)
@@ -99,7 +151,7 @@ Global keys: `[` / `]` or `1` `2` `3` switch tabs · `r` refresh discovery + rea
 
 Extra Models keys: `d` removes a custom group (with confirmation).
 
-**Usage tab** — per-account quota bars; `d` shows disabled accounts, `v` shows verbose errors.
+**Usage tab** — per-account quota bars with reset countdown, pace, burn per hour and exhaustion forecast; the session's account is marked. `d` shows disabled accounts, `v` shows verbose errors.
 
 **Diagnostics tab** — connectivity, key resolution, and discovery shape.
 
