@@ -26,29 +26,18 @@ import { loadConfig, resolveConfigValue } from "./src/config.ts";
 import { detectConflicts } from "./src/conflicts.ts";
 import { fetchDiscovery } from "./src/fetch-models.ts";
 import type { ProxyConfig } from "./src/config.ts";
-import type {
-	UsageDocument,
-	UsageSessionQuery,
-} from "./src/fetch-usage.ts";
 import {
-	fetchUsage,
 	lastUsageContract,
 	lastUsageSource,
 	PREFERRED_CONTRACT,
 } from "./src/fetch-usage.ts";
 import { log, setLogSink } from "./src/log.ts";
 import {
-	isUsageFresh,
-	readUsageCache,
-	releaseUsageLock,
-	tryAcquireUsageLock,
-	writeUsageCache,
-} from "./src/usage-shared-cache.ts";
-import { renderQuotaSegment } from "./src/status-quota.ts";
+	createQuotaFooter,
+	type QuotaTarget,
+	sharedCacheSource,
+} from "./src/quota-footer.ts";
 
-/** Status-line key. The leading "0" makes it sort before alphabetic keys so
- * the quota segment appears first on the footer's extension-status line. */
-const QUOTA_STATUS_KEY = "0quota";
 /** Minimum gap between network fetches triggered by turn_end, even if the
  * shared file cache is stale (prevents burst fetches during rapid turns). */
 const TURN_FETCH_DEBOUNCE_MS = 5_000;
@@ -69,45 +58,6 @@ export function isHeadlessRun(argv = process.argv): boolean {
 		argv.includes("-p") ||
 		argv.includes("--print")
 	);
-}
-
-/**
- * Fetch usage data through the shared file cache: if the on-disk cache is
- * fresh (within TTL), return it without any network call; otherwise acquire
- * a cross-process lock and fetch at most once. Returns the best available
- * doc (possibly stale) or null on failure.
- */
-async function loadUsageCached(
-	cfg: ProxyConfig,
-	resolvedUsageKey: string,
-	opts: { readOnly?: boolean; session?: UsageSessionQuery } = {},
-): Promise<UsageDocument | null> {
-	const cached = readUsageCache(opts.session);
-	// The document is shared, but the session binding is this session's own: a
-	// fresh document fetched by another instance still needs one fetch of ours.
-	const sessionKnown = !opts.session || cached?.sessionFresh === true;
-	if (cached && isUsageFresh(cached.ageMs) && sessionKnown) return cached.doc;
-	// readOnly mode (debounce path): never fetch, serve stale cache if available.
-	if (opts.readOnly) return cached?.doc ?? null;
-	// Stale or missing — try to become the fetcher.
-	const token = tryAcquireUsageLock();
-	if (!token) {
-		// Another instance is fetching; serve stale data if we have it.
-		return cached?.doc ?? null;
-	}
-	try {
-		const doc = await fetchUsage(cfg, resolvedUsageKey, {
-			force: true,
-			session: opts.session,
-		});
-		writeUsageCache(doc, opts.session);
-		return doc;
-	} catch (e) {
-		log.debug("usage fetch failed in shared cache:", (e as Error).message);
-		return cached?.doc ?? null;
-	} finally {
-		releaseUsageLock(token);
-	}
 }
 
 /**
@@ -165,46 +115,6 @@ function warnIfLegacyUsageSource(ui: {
 			"warning",
 		);
 	}
-}
-
-/** Update the quota status segment for the current model. No-op if the model
- * has no quota windows (e.g. a custom provider) or if usage is unavailable. */
-async function refreshQuotaStatus(
-	cfg: ProxyConfig,
-	resolvedUsageKey: string,
-	ui: {
-		theme: {
-			fg(color: "success" | "warning" | "error" | "dim", text: string): string;
-		};
-		setStatus(key: string, text: string | undefined): void;
-	},
-	model: { provider: string; id?: string } | undefined,
-	sessionId: string | undefined,
-	opts: { readOnly?: boolean } = {},
-): Promise<void> {
-	if (!model) {
-		ui.setStatus(QUOTA_STATUS_KEY, undefined);
-		return;
-	}
-	const session: UsageSessionQuery | undefined = sessionId
-		? { id: sessionId, model: model.id }
-		: undefined;
-	const show = (doc: UsageDocument | null) => {
-		const rendered = doc
-			? renderQuotaSegment(doc, model.provider, ui.theme, model.id)
-			: null;
-		ui.setStatus(QUOTA_STATUS_KEY, rendered ?? undefined);
-	};
-	// Render from whatever is cached first, so a model switch or a missing
-	// session binding never leaves the footer waiting on the network.
-	const quick = await loadUsageCached(cfg, resolvedUsageKey, {
-		readOnly: true,
-		session,
-	});
-	show(quick);
-	if (opts.readOnly) return;
-	const doc = await loadUsageCached(cfg, resolvedUsageKey, { session });
-	if (doc !== quick) show(doc);
 }
 
 /** The Pi session id, or undefined when the session manager cannot tell. */
@@ -348,55 +258,61 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	// legacy sidecar (separate usage key), so either credential enables it.
 	if (resolvedUsageKey || cfg.proxy.apiKey) {
 		let lastTurnFetchMs = 0;
-
-		// session_start: render immediately from cache (no fetch needed if fresh).
-		pi.on("session_start", async (_event, ctx) => {
-			if (!ctx.hasUI) return;
-			await refreshQuotaStatus(
-				cfg,
-				resolvedUsageKey,
-				ctx.ui,
-				ctx.model,
-				sessionIdOf(ctx),
-			);
-			warnIfLegacyUsageSource(ctx.ui);
+		const footer = createQuotaFooter(sharedCacheSource(cfg, resolvedUsageKey));
+		// Pi awaits these handlers, and an alias pin runs inside model_select:
+		// each one paints from the cache and leaves the network to the
+		// background (see quota-footer.ts). None of them may throw.
+		const targetOf = (ctx: {
+			ui: QuotaTarget["ui"];
+			model?: QuotaTarget["model"];
+			sessionManager?: { getSessionId?(): string };
+		}): QuotaTarget => ({
+			ui: ctx.ui,
+			model: ctx.model,
+			sessionId: sessionIdOf(ctx),
 		});
-
-		// model_select: re-render for the new provider. Read from cache so the
-		// segment updates instantly on model switch without a network round-trip.
-		pi.on("model_select", async (_event, ctx) => {
-			if (!ctx.hasUI) return;
-			await refreshQuotaStatus(
-				cfg,
-				resolvedUsageKey,
-				ctx.ui,
-				ctx.model,
-				sessionIdOf(ctx),
-			);
-		});
-
-		// turn_end: after an LLM response the quota has changed. Trigger a fetch
-		// (if the shared cache is stale) but debounce to avoid burst-fetching on
-		// rapid consecutive turns.
-		pi.on("turn_end", async (_event, ctx) => {
-			if (!ctx.hasUI) return;
-			const now = Date.now();
-			if (now - lastTurnFetchMs < TURN_FETCH_DEBOUNCE_MS) {
-				// Within debounce window — re-render from cache only (no fetch), so
-				// rapid consecutive turns never trigger burst /api/usage calls.
-				await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model, sessionIdOf(ctx), {
-					readOnly: true,
-				});
-				return;
+		const update = (
+			ctx: Parameters<typeof targetOf>[0] & { hasUI: boolean },
+			fetch: boolean,
+		): Promise<void> | undefined => {
+			try {
+				if (!ctx.hasUI) return undefined;
+				return footer.update(targetOf(ctx), { fetch });
+			} catch (err) {
+				log.debug("quota update failed:", (err as Error).message);
+				return undefined;
 			}
-			lastTurnFetchMs = now;
-			await refreshQuotaStatus(
-				cfg,
-				resolvedUsageKey,
-				ctx.ui,
-				ctx.model,
-				sessionIdOf(ctx),
-			);
+		};
+
+		pi.on("session_start", (_event, ctx) => {
+			const pending = update(ctx, true);
+			void pending?.then(() => {
+				try {
+					warnIfLegacyUsageSource(ctx.ui);
+				} catch {
+					// The session may be gone by now.
+				}
+			});
+		});
+
+		// model_select: repaint for the new model at once; never wait on the
+		// bridge, and a result for the previous model is discarded.
+		pi.on("model_select", (_event, ctx) => {
+			void update(ctx, true);
+		});
+
+		// turn_end: after an LLM response the quota has changed. Refresh (if the
+		// shared cache is stale) but debounce to avoid burst-fetching on rapid
+		// consecutive turns; within the window, repaint from cache only.
+		pi.on("turn_end", (_event, ctx) => {
+			const now = Date.now();
+			const fetch = now - lastTurnFetchMs >= TURN_FETCH_DEBOUNCE_MS;
+			if (fetch) lastTurnFetchMs = now;
+			void update(ctx, fetch);
+		});
+
+		pi.on("session_shutdown", () => {
+			footer.reset();
 		});
 	} else {
 		log.debug("usageKey not configured — quota status segment disabled");
