@@ -19,9 +19,12 @@ import {
 } from "./compat.ts";
 import { readFileSync } from "node:fs";
 
-import { writeDiscoveryCache } from "./cache.ts";
+import {
+	discoveryNamespace,
+	lastKnownAliases,
+	writeDiscoveryCache,
+} from "./cache.ts";
 import type { ProxyConfig } from "./config.ts";
-import { resolveConfigValue } from "./config.ts";
 import { CONTRACT_HEADER, PREFERRED_CONTRACT } from "./fetch-usage.ts";
 import { log } from "./log.ts";
 
@@ -70,6 +73,22 @@ export interface DiscoveryCustomEntry extends DiscoveryModelEntry {
 	ownedBy: string;
 }
 
+/**
+ * Contract v2 only: a model family alias the bridge resolved to its newest
+ * concrete model, e.g. `opus` -> `claude-opus-5-5` on provider `claude`.
+ */
+export interface DiscoveryAlias {
+	alias: string;
+	model: string;
+	/** CLIProxyAPI provider key (`claude`, `codex`, ...), not a Pi provider. */
+	provider: string;
+	/**
+	 * Anchored regexp source matching every model of the family, e.g.
+	 * `^claude-opus-\d+(-\d+)*$`. Absent on bridges that predate it.
+	 */
+	pattern?: string;
+}
+
 export interface Discovery {
 	source: "well-known" | "v1-models";
 	upstreamVersion: string | null;
@@ -78,6 +97,45 @@ export interface Discovery {
 	serverDiscoveryExcludes: string[];
 	/** Total ids seen before any filtering. */
 	upstreamTotal: number;
+	/** Resolved family aliases; absent on old bridges and the /v1/models path. */
+	aliases?: DiscoveryAlias[];
+	/**
+	 * Set when `aliases` were carried over from an earlier catalogue because
+	 * the bridge could not be reached and only /v1/models answered: when that
+	 * catalogue was fetched (epoch ms). Absent when the aliases are current.
+	 */
+	aliasesFetchedAt?: number;
+}
+
+/** First argument that is a string, or null. */
+function firstString(...vals: unknown[]): string | null {
+	for (const v of vals) if (typeof v === "string") return v;
+	return null;
+}
+
+/** Keep only well-formed alias entries from a catalogue body. */
+export function parseAliases(raw: unknown): DiscoveryAlias[] | undefined {
+	if (!Array.isArray(raw)) return undefined;
+	const out: DiscoveryAlias[] = [];
+	for (const a of raw) {
+		if (
+			a &&
+			typeof a.alias === "string" &&
+			a.alias &&
+			typeof a.model === "string" &&
+			a.model &&
+			typeof a.provider === "string"
+		) {
+			const entry: DiscoveryAlias = {
+				alias: a.alias,
+				model: a.model,
+				provider: a.provider,
+			};
+			if (typeof a.pattern === "string" && a.pattern) entry.pattern = a.pattern;
+			out.push(entry);
+		}
+	}
+	return out;
 }
 
 interface RawUpstreamModel {
@@ -150,14 +208,16 @@ const PLUGIN_DISCOVERY_PATH_LEGACY =
  * still running the standalone sidecar has no such route, so the legacy
  * unauthenticated path remains as a fallback.
  */
-async function tryWellKnown(cfg: ProxyConfig): Promise<Discovery | null> {
+async function tryWellKnown(
+	cfg: ProxyConfig,
+	apiKey: string,
+): Promise<Discovery | null> {
 	const origin = endpointOrigin(cfg.proxy.endpoint);
 	if (!origin) {
 		log.warn(`proxy.endpoint is not a valid URL: ${cfg.proxy.endpoint}`);
 		return null;
 	}
 
-	const apiKey = cfg.proxy.apiKey ? resolveConfigValue(cfg.proxy.apiKey) : "";
 	if (apiKey) {
 		const headers = {
 			Authorization: `Bearer ${apiKey}`,
@@ -214,7 +274,10 @@ async function tryDiscoverySource(
 	}
 
 	const builtin: DiscoveryBuiltinProvider[] = [];
-	const builtinProviders = (body.builtinProviders ?? {}) as Record<string, any>;
+	const builtinProviders = (body.builtinProviders ?? {}) as Record<
+		string,
+		{ api?: unknown; models?: unknown } | null | undefined
+	>;
 	for (const [name, p] of Object.entries(builtinProviders)) {
 		if (!p || !Array.isArray(p.models)) continue;
 		const models: DiscoveryModelEntry[] = p.models.map(
@@ -259,12 +322,10 @@ async function tryDiscoverySource(
 		source: "well-known",
 		// The sidecar only ever filled lproxy.upstreamVersion, and with null at
 		// that; the bridge reports the real proxy version under upstream.
-		upstreamVersion:
-			typeof body?.upstream?.upstreamVersion === "string"
-				? body.upstream.upstreamVersion
-				: typeof body?.lproxy?.upstreamVersion === "string"
-					? body.lproxy.upstreamVersion
-					: null,
+		upstreamVersion: firstString(
+			body?.upstream?.upstreamVersion,
+			body?.lproxy?.upstreamVersion,
+		),
 		builtinProviders: builtin,
 		customPool,
 		serverDiscoveryExcludes: Array.isArray(body.discoveryExcludes)
@@ -276,6 +337,7 @@ async function tryDiscoverySource(
 			typeof body?.counts?.upstreamTotal === "number"
 				? body.counts.upstreamTotal
 				: 0,
+		aliases: parseAliases(body.aliases),
 	};
 }
 
@@ -400,12 +462,15 @@ export async function fetchDiscovery(
 	cfg: ProxyConfig,
 	resolvedKey: string,
 ): Promise<Discovery> {
-	const wk = await tryWellKnown(cfg);
+	// The key the caller resolved is the one sent and the one the cache
+	// namespace names: re-running a `!command` key here could fetch with
+	// another credential and publish its catalogue under this one.
+	const wk = await tryWellKnown(cfg, resolvedKey);
 	if (wk) {
 		log.info(
 			`discovery via /.well-known/pi: ${wk.builtinProviders.length} builtin, ${wk.customPool.length} custom`,
 		);
-		writeDiscoveryCache(wk);
+		writeDiscoveryCache(discoveryNamespace(cfg, resolvedKey), wk);
 		return wk;
 	}
 	if (!resolvedKey) {
@@ -414,12 +479,30 @@ export async function fetchDiscovery(
 		);
 	}
 	const raw = await fetchRawModels(cfg, resolvedKey);
-	const d = classifyLocally(raw, cfg);
+	const d = keepLastKnownAliases(classifyLocally(raw, cfg), discoveryNamespace(cfg, resolvedKey));
 	log.info(
 		`discovery via /v1/models: ${d.builtinProviders.length} builtin, ${d.customPool.length} custom`,
 	);
-	writeDiscoveryCache(d);
+	writeDiscoveryCache(discoveryNamespace(cfg, resolvedKey), d);
 	return d;
+}
+
+/**
+ * /v1/models lists models but cannot say what an alias resolves to, so it is
+ * not an authoritative answer about aliases (an empty `aliases` from the
+ * bridge is). Keep the last known resolutions, with their age, so a stale
+ * pin still works during a bridge outage instead of leaving the alias unpinned.
+ */
+function keepLastKnownAliases(d: Discovery, namespace: string): Discovery {
+	// The file, or this process's own snapshot when another credential has
+	// since overwritten the shared file.
+	const prev = lastKnownAliases(namespace);
+	if (!prev) return d;
+	const at = prev.fetchedAt;
+	log.warn(
+		`alias catalogue unavailable; keeping the last known aliases (age ${Math.round((Date.now() - at) / 60_000)} min)`,
+	);
+	return { ...d, aliases: prev.aliases, aliasesFetchedAt: at };
 }
 
 /** Convenience: flat set of all upstream ids (after server-applied excludes). */

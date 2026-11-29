@@ -9,6 +9,16 @@ import type {
 	ProviderModelConfig,
 } from "@earendil-works/pi-coding-agent";
 
+import {
+	ALIAS_PROVIDER,
+	applyAliases,
+	autoAllowedModels,
+	forgetAliases,
+	buildAliasProvider,
+	type RegisteredProvider,
+	upstreamForBuiltin,
+	upstreamForCustom,
+} from "./aliases.ts";
 import { ALLOWED_APIS, baseUrlFor, modelDefaults } from "./compat.ts";
 import type { CustomProviderModelConfig, ProxyConfig } from "./config.ts";
 import { resolveConfigValue } from "./config.ts";
@@ -25,8 +35,12 @@ export async function applyAll(
 	pi: ExtensionAPI,
 	cfg: ProxyConfig,
 	discovery: Discovery,
+	/** When the discovery was fetched; a cached copy passes its save time. */
+	opts: { fetchedAt?: number } = {},
 ): Promise<ApplyReport> {
 	const report: ApplyReport = { registered: [], skipped: [] };
+	/** What each provider was registered with; `latest/*` mirrors it. */
+	const registeredModels = new Map<string, RegisteredProvider>();
 	const proxyIds = discoveryToIdSet(discovery);
 	const resolvedKey = resolveConfigValue(cfg.proxy.apiKey);
 	if (!resolvedKey) {
@@ -111,7 +125,17 @@ export async function applyAll(
 			thinkingLevelMap?: any;
 		}
 		const selected: MergedModel[] = [];
-		for (const id of p.models) {
+		// New versions of a whitelisted family, so `latest/*` can pin them.
+		const autoAllowed = autoAllowedModels(
+			discovery.aliases,
+			name,
+			p.models,
+			Array.from(proxyById.keys()),
+		);
+		if (autoAllowed.length > 0) {
+			log.info(`${name}: allowing new family versions ${autoAllowed.join(", ")}`);
+		}
+		for (const id of [...p.models, ...autoAllowed]) {
 			if (!proxyIds.has(id)) continue;
 			const c = catalogById.get(id);
 			const px = proxyById.get(id);
@@ -190,6 +214,13 @@ export async function applyAll(
 			models: modelDefs,
 		};
 		pi.registerProvider(name, providerConfig);
+		const builtinUpstream = upstreamForBuiltin(name);
+		registeredModels.set(name, {
+			baseUrl: providerConfig.baseUrl as string,
+			api,
+			models: modelDefs,
+			upstream: new Map(modelDefs.map((m) => [m.id, builtinUpstream])),
+		});
 		report.registered.push({
 			provider: name,
 			modelCount: modelDefs.length,
@@ -263,11 +294,55 @@ export async function applyAll(
 			models: modelDefs,
 		};
 		pi.registerProvider(name, providerConfig);
+		registeredModels.set(name, {
+			baseUrl: providerConfig.baseUrl as string,
+			api: c.api,
+			models: modelDefs,
+			// Only models the catalogue lists in the custom pool have a known
+			// upstream; anything else is never an alias target.
+			upstream: new Map(
+				modelDefs.map((m) => [
+					m.id,
+					upstreamForCustom(proxyCustomById.get(m.id)?.ownedBy),
+				]),
+			),
+		});
 		report.registered.push({
 			provider: name,
 			modelCount: modelDefs.length,
 			api: c.api,
 		});
+	}
+
+	// -------- `latest/*` aliases, mirroring models registered above
+	if (
+		cfg.customProviders[ALIAS_PROVIDER] ||
+		cfg.builtinProviders[ALIAS_PROVIDER]
+	) {
+		report.skipped.push({
+			provider: ALIAS_PROVIDER,
+			reason: "name taken by a configured provider",
+		});
+		// Nothing to pin to: the name now means the configured provider.
+		forgetAliases(pi, registeredModels.has(ALIAS_PROVIDER));
+	} else {
+		const built = buildAliasProvider(
+			discovery.aliases,
+			registeredModels,
+			resolvedKey,
+		);
+		const count = applyAliases(
+			pi,
+			built,
+			discovery.aliasesFetchedAt ?? opts.fetchedAt,
+		);
+		if (built.config) {
+			report.registered.push({
+				provider: ALIAS_PROVIDER,
+				modelCount: count,
+				api: built.config.api as Api,
+			});
+		}
 	}
 
 	log.info(

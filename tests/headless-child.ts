@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cacheNamespace } from "../src/cache-namespace.ts";
 
 const home = mkdtempSync(join(tmpdir(), "pi-cliproxyapi-child-"));
 const originalHome = process.env.HOME;
@@ -33,6 +34,7 @@ try {
 	writeFileSync(
 		join(configDir, "discovery-cache.json"),
 		JSON.stringify({
+			namespace: cacheNamespace("https://proxy.test/v1", "test-key"),
 			savedAt: Date.now(),
 			discovery: {
 				source: "well-known",
@@ -87,7 +89,15 @@ try {
 
 	assert.deepEqual(providers, ["openai"]);
 	assert.deepEqual(commands, []);
-	assert.deepEqual(events, []);
+	// Handlers a headless child registers on purpose, in registration order:
+	// the log sink, then the `latest/*` pin (agent definitions select models
+	// there). Quota handlers are interactive-only. Anything else is a
+	// regression: a child must stay cheap and quiet.
+	assert.deepEqual(events, [
+		"session_start", // log sink (index.ts)
+		"session_start", // alias pin on startup/new/fork (src/aliases.ts)
+		"model_select", // alias pin on model selection (src/aliases.ts)
+	]);
 	assert.equal(fetches, 0);
 } finally {
 	globalThis.fetch = originalFetch;

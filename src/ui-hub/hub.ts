@@ -59,7 +59,16 @@ export function buildHub(
 			flash = "";
 		},
 	});
-	const usage: UsageView = buildUsageView({ tui, theme, cfg });
+	// The session and model let the bridge mark the account serving this session.
+	const usage: UsageView = buildUsageView({
+		tui,
+		theme,
+		cfg,
+		session: () => {
+			const id = ctx.sessionManager.getSessionId();
+			return id ? { id, model: ctx.model?.id } : undefined;
+		},
+	});
 	const diagnostics: HubView = buildDiagnosticsView({
 		theme,
 		cfg,

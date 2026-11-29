@@ -18,36 +18,32 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import fs from "node:fs";
 import path from "node:path";
 
+import { aliasCatalogueAgeMs, registerAliasPin } from "./src/aliases.ts";
 import { applyAll } from "./src/apply.ts";
-import { readDiscoveryCache } from "./src/cache.ts";
+import { discoveryNamespace, readDiscoveryCache } from "./src/cache.ts";
 import { registerCommands } from "./src/commands.ts";
 import { loadConfig, resolveConfigValue } from "./src/config.ts";
 import { detectConflicts } from "./src/conflicts.ts";
 import { fetchDiscovery } from "./src/fetch-models.ts";
 import type { ProxyConfig } from "./src/config.ts";
-import type { UsageDocument } from "./src/fetch-usage.ts";
 import {
-	fetchUsage,
 	lastUsageContract,
 	lastUsageSource,
 	PREFERRED_CONTRACT,
 } from "./src/fetch-usage.ts";
 import { log, setLogSink } from "./src/log.ts";
+import { SESSION_BINDING_TTL_MS } from "./src/usage-shared-cache.ts";
 import {
-	isUsageFresh,
-	readUsageCache,
-	releaseUsageLock,
-	tryAcquireUsageLock,
-	writeUsageCache,
-} from "./src/usage-shared-cache.ts";
-import { renderQuotaSegment } from "./src/status-quota.ts";
+	createQuotaFooter,
+	type QuotaTarget,
+	sharedCacheSource,
+} from "./src/quota-footer.ts";
 
-/** Status-line key. The leading "0" makes it sort before alphabetic keys so
- * the quota segment appears first on the footer's extension-status line. */
-const QUOTA_STATUS_KEY = "0quota";
 /** Minimum gap between network fetches triggered by turn_end, even if the
  * shared file cache is stale (prevents burst fetches during rapid turns). */
 const TURN_FETCH_DEBOUNCE_MS = 5_000;
+/** Footer repaint interval: the countdown shows minutes. */
+export const QUOTA_TICK_MS = 30_000;
 
 /** Guards the legacy-source warning so it appears once per session. */
 let legacyUsageWarned = false;
@@ -68,62 +64,78 @@ export function isHeadlessRun(argv = process.argv): boolean {
 }
 
 /**
- * Fetch usage data through the shared file cache: if the on-disk cache is
- * fresh (within TTL), return it without any network call; otherwise acquire
- * a cross-process lock and fetch at most once. Returns the best available
- * doc (possibly stale) or null on failure.
- */
-async function loadUsageCached(
-	cfg: ProxyConfig,
-	resolvedUsageKey: string,
-	opts: { readOnly?: boolean } = {},
-): Promise<UsageDocument | null> {
-	const cached = readUsageCache();
-	if (cached && isUsageFresh(cached.ageMs)) return cached.doc;
-	// readOnly mode (debounce path): never fetch, serve stale cache if available.
-	if (opts.readOnly) return cached?.doc ?? null;
-	// Stale or missing — try to become the fetcher.
-	const token = tryAcquireUsageLock();
-	if (!token) {
-		// Another instance is fetching; serve stale data if we have it.
-		return cached?.doc ?? null;
-	}
-	try {
-		const doc = await fetchUsage(cfg, resolvedUsageKey, { force: true });
-		writeUsageCache(doc);
-		return doc;
-	} catch (e) {
-		log.debug("usage fetch failed in shared cache:", (e as Error).message);
-		return cached?.doc ?? null;
-	} finally {
-		releaseUsageLock(token);
-	}
-}
-
-/**
  * Refresh discovery over the network after the cached copy was applied.
  *
  * The extension handle captured at startup becomes invalid once pi replaces or
  * reloads the session, so a slow refresh that finishes afterwards must not try
  * to register providers with it. That case is expected, not an error.
+ * Resolves true when a fresh catalogue was applied (false when its aliases
+ * had to be carried over from the cache). Never rejects.
  */
 async function revalidateDiscovery(
 	pi: ExtensionAPI,
 	cfg: ProxyConfig,
 	resolvedKey: string,
-): Promise<void> {
+): Promise<boolean> {
 	try {
 		const fresh = await fetchDiscovery(cfg, resolvedKey);
 		await applyAll(pi, cfg, fresh);
 		log.debug("discovery revalidated from network");
+		// Aliases carried over from an older catalogue are not fresh: report
+		// failure so the pin does not wait for another refresh right away.
+		return fresh.aliasesFetchedAt === undefined;
 	} catch (e) {
 		const message = (e as Error).message ?? "";
 		if (message.includes("stale after session replacement")) {
 			log.debug("discovery revalidate skipped: session was replaced");
-			return;
+			return false;
 		}
 		log.warn("background discovery revalidate failed:", message);
+		return false;
 	}
+}
+
+/**
+ * Alias freshness policy. A `latest/*` resolution older than this is
+ * revalidated before a session is pinned with it, waiting at most
+ * ALIAS_REFRESH_WAIT_MS; if the bridge cannot answer in time the last known
+ * resolution is used (deliberate offline fallback). A failed attempt is not
+ * repeated for ALIAS_RETRY_MS, so an offline bridge costs one wait, not one
+ * per selection.
+ */
+export const ALIAS_MAX_AGE_MS = 30 * 60_000;
+export const ALIAS_REFRESH_WAIT_MS = 8_000;
+const ALIAS_RETRY_MS = 60_000;
+
+/** Resolve after `ms` without keeping the process alive. */
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		const t = setTimeout(resolve, ms);
+		(t as { unref?: () => void }).unref?.();
+	});
+}
+
+/** Single-flight catalogue refresh shared by boot revalidation and the pin. */
+function createDiscoveryRefresher(run: () => Promise<boolean>) {
+	let inFlight: Promise<boolean> | null = null;
+	let lastFailureAt = 0;
+	const start = (): Promise<boolean> => {
+		inFlight ??= run().then((ok) => {
+			inFlight = null;
+			if (!ok) lastFailureAt = Date.now();
+			return ok;
+		});
+		return inFlight;
+	};
+	return {
+		start,
+		/** Make the alias resolutions fresh if possible, within a bounded wait. */
+		async ensureAliasesFresh(): Promise<void> {
+			if (aliasCatalogueAgeMs() < ALIAS_MAX_AGE_MS) return;
+			if (!inFlight && Date.now() - lastFailureAt < ALIAS_RETRY_MS) return;
+			await Promise.race([start(), delay(ALIAS_REFRESH_WAIT_MS)]);
+		},
+	};
 }
 
 /** Warn once per session when quota still comes from a pre-contract source, so
@@ -157,31 +169,15 @@ function warnIfLegacyUsageSource(ui: {
 	}
 }
 
-/** Update the quota status segment for the current model. No-op if the model
- * has no quota windows (e.g. a custom provider) or if usage is unavailable. */
-async function refreshQuotaStatus(
-	cfg: ProxyConfig,
-	resolvedUsageKey: string,
-	ui: {
-		theme: {
-			fg(color: "success" | "warning" | "error" | "dim", text: string): string;
-		};
-		setStatus(key: string, text: string | undefined): void;
-	},
-	model: { provider: string; id?: string } | undefined,
-	opts: { readOnly?: boolean } = {},
-): Promise<void> {
-	if (!model) {
-		ui.setStatus(QUOTA_STATUS_KEY, undefined);
-		return;
+/** The Pi session id, or undefined when the session manager cannot tell. */
+function sessionIdOf(ctx: {
+	sessionManager?: { getSessionId?(): string };
+}): string | undefined {
+	try {
+		return ctx.sessionManager?.getSessionId?.() || undefined;
+	} catch {
+		return undefined;
 	}
-	const doc = await loadUsageCached(cfg, resolvedUsageKey, opts);
-	if (!doc) {
-		ui.setStatus(QUOTA_STATUS_KEY, undefined);
-		return;
-	}
-	const rendered = renderQuotaSegment(doc, model.provider, ui.theme, model.id);
-	ui.setStatus(QUOTA_STATUS_KEY, rendered ?? undefined);
 }
 
 /**
@@ -231,6 +227,14 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		setLogSink(ctx.hasUI ? ctx.ui : null);
 	});
 
+	// `latest/*` never serves a session: switch to the concrete model it
+	// resolves to, so the session records (and on resume keeps) that version.
+	// Registered after the log sink so an unresolved alias warns in the UI, and
+	// in headless runs too, where agent definitions select models.
+	// A stale catalogue is revalidated (bounded) before an alias is pinned.
+	let ensureAliasesFresh: (() => Promise<void>) | undefined;
+	registerAliasPin(pi, { beforePin: () => ensureAliasesFresh?.() ?? Promise.resolve() });
+
 	const cfg = loadConfig();
 	const resolvedKey = resolveConfigValue(cfg.proxy.apiKey);
 	if (!resolvedKey) {
@@ -246,8 +250,13 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		for (const c of conflicts) log.warn(`conflict (${c.kind}): ${c.detail}`);
 	}
 
+	const refresher = createDiscoveryRefresher(() =>
+		revalidateDiscovery(pi, cfg, resolvedKey),
+	);
+	ensureAliasesFresh = refresher.ensureAliasesFresh;
+
 	try {
-		const cached = readDiscoveryCache();
+		const cached = readDiscoveryCache(discoveryNamespace(cfg, resolvedKey));
 		if (cached) {
 			// Serve the last good discovery instantly so Pi startup never blocks on
 			// the ~5s proxy round-trip, then revalidate over the network in the
@@ -255,18 +264,32 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 			log.info(
 				`discovery from cache (age ${Math.round(cached.ageMs / 1000)}s): ${cached.discovery.builtinProviders.length} builtin, ${cached.discovery.customPool.length} custom`,
 			);
-			await applyAll(pi, cfg, cached.discovery);
+			await applyAll(pi, cfg, cached.discovery, {
+				fetchedAt: Date.now() - cached.ageMs,
+			});
 			if (!headless) {
 				// Revalidate in the background, but bind the work to the session
 				// that started it: pi invalidates the extension handle when the
 				// session is replaced or reloaded, and using a captured handle
-				// afterwards throws.
-				void revalidateDiscovery(pi, cfg, resolvedKey);
+				// afterwards throws. An alias pin on a stale catalogue awaits this
+				// same refresh (bounded) instead of starting another.
+				void refresher.start();
 			}
+			// Headless runs stay off the network with a fresh cache; a stale one
+			// is refreshed only if a `latest/*` model is about to be pinned.
 		} else if (headless) {
-			log.warn(
-				"discovery cache missing in headless run — no providers registered",
-			);
+			// Nothing cached: a subagent asking for `latest/*` (or any model of
+			// ours) would fail to resolve before any handler runs, so wait for
+			// the catalogue — bounded, since Pi awaits this factory.
+			const ok = await Promise.race([
+				refresher.start(),
+				delay(ALIAS_REFRESH_WAIT_MS).then(() => false),
+			]);
+			if (!ok) {
+				log.warn(
+					"discovery cache missing and the catalogue could not be fetched in time — no providers registered",
+				);
+			}
 		} else {
 			const discovery = await fetchDiscovery(cfg, resolvedKey);
 			await applyAll(pi, cfg, discovery);
@@ -306,39 +329,93 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		: resolveConfigValue(cfg.proxy.usageKey);
 	// Quota is available through the pi-bridge plugin (ordinary API key) or the
 	// legacy sidecar (separate usage key), so either credential enables it.
-	if (resolvedUsageKey || cfg.proxy.apiKey) {
+	// Headless (JSON/print) runs have no footer, so they register no quota
+	// handlers at all.
+	if (headless) {
+		log.debug("headless run — quota status segment disabled");
+	} else if (resolvedUsageKey || cfg.proxy.apiKey) {
 		let lastTurnFetchMs = 0;
-
-		// session_start: render immediately from cache (no fetch needed if fresh).
-		pi.on("session_start", async (_event, ctx) => {
-			if (!ctx.hasUI) return;
-			await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model);
-			warnIfLegacyUsageSource(ctx.ui);
+		const footer = createQuotaFooter(sharedCacheSource(cfg, resolvedUsageKey));
+		// Pi awaits these handlers, and an alias pin runs inside model_select:
+		// each one paints from the cache and leaves the network to the
+		// background (see quota-footer.ts). None of them may throw.
+		const targetOf = (ctx: {
+			ui: QuotaTarget["ui"];
+			model?: QuotaTarget["model"];
+			sessionManager?: { getSessionId?(): string };
+		}): QuotaTarget => ({
+			ui: ctx.ui,
+			model: ctx.model,
+			sessionId: sessionIdOf(ctx),
 		});
-
-		// model_select: re-render for the new provider. Read from cache so the
-		// segment updates instantly on model switch without a network round-trip.
-		pi.on("model_select", async (_event, ctx) => {
-			if (!ctx.hasUI) return;
-			await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model);
-		});
-
-		// turn_end: after an LLM response the quota has changed. Trigger a fetch
-		// (if the shared cache is stale) but debounce to avoid burst-fetching on
-		// rapid consecutive turns.
-		pi.on("turn_end", async (_event, ctx) => {
-			if (!ctx.hasUI) return;
-			const now = Date.now();
-			if (now - lastTurnFetchMs < TURN_FETCH_DEBOUNCE_MS) {
-				// Within debounce window — re-render from cache only (no fetch), so
-				// rapid consecutive turns never trigger burst /api/usage calls.
-				await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model, {
-					readOnly: true,
-				});
-				return;
+		const update = (
+			ctx: Parameters<typeof targetOf>[0] & { hasUI: boolean },
+			fetch: boolean,
+		): Promise<void> | undefined => {
+			try {
+				if (!ctx.hasUI) return undefined;
+				return footer.update(targetOf(ctx), { fetch });
+			} catch (err) {
+				log.debug("quota update failed:", (err as Error).message);
+				return undefined;
 			}
-			lastTurnFetchMs = now;
-			await refreshQuotaStatus(cfg, resolvedUsageKey, ctx.ui, ctx.model);
+		};
+
+		// The countdown and pace move while the session is idle too: repaint on a
+		// timer. A tick refreshes over the network only when the cache (or this
+		// session's binding) is older than the binding TTL, which also keeps
+		// the binding from expiring while idle.
+		let ticker: ReturnType<typeof setInterval> | undefined;
+		const stopTicker = () => {
+			if (ticker !== undefined) clearInterval(ticker);
+			ticker = undefined;
+		};
+
+		pi.on("session_start", (_event, ctx) => {
+			stopTicker();
+			if (ctx.hasUI) {
+				ticker = setInterval(() => {
+					try {
+						void footer.update(targetOf(ctx), {
+							fetch: true,
+							staleAfterMs: SESSION_BINDING_TTL_MS,
+							unlessBusy: true,
+						});
+					} catch (err) {
+						log.debug("quota tick failed:", (err as Error).message);
+					}
+				}, QUOTA_TICK_MS);
+				(ticker as { unref?: () => void }).unref?.();
+			}
+			const pending = update(ctx, true);
+			void pending?.then(() => {
+				try {
+					warnIfLegacyUsageSource(ctx.ui);
+				} catch {
+					// The session may be gone by now.
+				}
+			});
+		});
+
+		// model_select: repaint for the new model at once; never wait on the
+		// bridge, and a result for the previous model is discarded.
+		pi.on("model_select", (_event, ctx) => {
+			void update(ctx, true);
+		});
+
+		// turn_end: after an LLM response the quota has changed. Refresh (if the
+		// shared cache is stale) but debounce to avoid burst-fetching on rapid
+		// consecutive turns; within the window, repaint from cache only.
+		pi.on("turn_end", (_event, ctx) => {
+			const now = Date.now();
+			const fetch = now - lastTurnFetchMs >= TURN_FETCH_DEBOUNCE_MS;
+			if (fetch) lastTurnFetchMs = now;
+			void update(ctx, fetch);
+		});
+
+		pi.on("session_shutdown", () => {
+			stopTicker();
+			footer.reset();
 		});
 	} else {
 		log.debug("usageKey not configured — quota status segment disabled");

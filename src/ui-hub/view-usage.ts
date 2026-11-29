@@ -9,6 +9,7 @@ import {
 	clearUsageCache,
 	fetchUsage,
 	type UsageDocument,
+	type UsageSessionQuery,
 } from "../fetch-usage.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
@@ -20,6 +21,8 @@ export interface UsageViewDeps {
 	tui: OverlayTui;
 	theme: Theme;
 	cfg: ProxyConfig;
+	/** The Pi session viewing the tab, so its account can be marked. */
+	session?: () => UsageSessionQuery | undefined;
 }
 
 export interface UsageView extends HubView {
@@ -40,7 +43,7 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		status = "loading";
 		tui.requestRender();
 		const usageKey = resolveConfigValue(cfg.proxy.usageKey);
-		void fetchUsage(cfg, usageKey, { force })
+		void fetchUsage(cfg, usageKey, { force, session: deps.session?.() })
 			.then((d) => {
 				doc = d;
 				status = "ready";
@@ -54,16 +57,20 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 			});
 	};
 
+	let lastWidth: number | undefined;
 	const lines = (): string[] => {
 		if (status === "idle" || status === "loading")
 			return [theme.fg("dim", "  loading usage\u2026")];
 		if (status === "error")
 			return [theme.fg("error", `  usage failed: ${errMsg}`)];
 		if (!doc) return [theme.fg("dim", "  (no data)")];
-		return renderUsage(doc, { showDisabled, verbose });
+		// One column goes to the left margin added in render().
+		const width = lastWidth === undefined ? undefined : lastWidth - 1;
+		return renderUsage(doc, { showDisabled, verbose, width });
 	};
 
 	const render = (width: number, height: number): string[] => {
+		lastWidth = width;
 		const body = lines();
 		offset = clampOffset(offset, height, body.length);
 		return takeSlice(body, offset, height).map((ln) => pad(` ${ln}`, width));
