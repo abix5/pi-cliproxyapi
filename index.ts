@@ -32,6 +32,7 @@ import {
 	PREFERRED_CONTRACT,
 } from "./src/fetch-usage.ts";
 import { log, setLogSink } from "./src/log.ts";
+import { SESSION_BINDING_TTL_MS } from "./src/usage-shared-cache.ts";
 import {
 	createQuotaFooter,
 	type QuotaTarget,
@@ -41,6 +42,8 @@ import {
 /** Minimum gap between network fetches triggered by turn_end, even if the
  * shared file cache is stale (prevents burst fetches during rapid turns). */
 const TURN_FETCH_DEBOUNCE_MS = 5_000;
+/** Footer repaint interval: the countdown shows minutes. */
+export const QUOTA_TICK_MS = 30_000;
 
 /** Guards the legacy-source warning so it appears once per session. */
 let legacyUsageWarned = false;
@@ -351,7 +354,32 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 			}
 		};
 
+		// The countdown and pace move while the session is idle too: repaint on a
+		// timer. A tick refreshes over the network only when the cache (or this
+		// session's binding) is older than the binding TTL, which also keeps
+		// the binding from expiring while idle.
+		let ticker: ReturnType<typeof setInterval> | undefined;
+		const stopTicker = () => {
+			if (ticker !== undefined) clearInterval(ticker);
+			ticker = undefined;
+		};
+
 		pi.on("session_start", (_event, ctx) => {
+			stopTicker();
+			if (ctx.hasUI) {
+				ticker = setInterval(() => {
+					try {
+						void footer.update(targetOf(ctx), {
+							fetch: true,
+							staleAfterMs: SESSION_BINDING_TTL_MS,
+							unlessBusy: true,
+						});
+					} catch (err) {
+						log.debug("quota tick failed:", (err as Error).message);
+					}
+				}, QUOTA_TICK_MS);
+				(ticker as { unref?: () => void }).unref?.();
+			}
 			const pending = update(ctx, true);
 			void pending?.then(() => {
 				try {
@@ -379,6 +407,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		});
 
 		pi.on("session_shutdown", () => {
+			stopTicker();
 			footer.reset();
 		});
 	} else {

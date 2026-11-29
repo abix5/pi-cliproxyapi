@@ -118,7 +118,12 @@ export interface QuotaFooter {
 	 */
 	update(
 		target: QuotaTarget,
-		opts?: { fetch?: boolean; staleAfterMs?: number },
+		opts?: {
+			fetch?: boolean;
+			staleAfterMs?: number;
+			/** Skip the network if a refresh is already pending (timer ticks). */
+			unlessBusy?: boolean;
+		},
 	): Promise<void>;
 	/** Repaint what the footer currently shows from the cache (clock tick). */
 	repaint(): void;
@@ -128,13 +133,14 @@ export interface QuotaFooter {
 
 export function createQuotaFooter(
 	source: QuotaSource,
-	clock: () => number = Date.now,
+	clock: () => number = () => Date.now(),
 ): QuotaFooter {
 	let current: QuotaTarget | null = null;
 	let currentKey = "";
 	/** Sequence of background loads; an older one never overwrites a newer one. */
 	let seq = 0;
 	let appliedSeq = 0;
+	let pendingLoads = 0;
 
 	const sessionOf = (t: QuotaTarget): UsageSessionQuery | undefined =>
 		t.sessionId ? { id: t.sessionId, model: t.model?.id } : undefined;
@@ -190,9 +196,14 @@ export function createQuotaFooter(
 			if (!opts.fetch || !t.model || !providerToUsageKey(t.model.provider)) {
 				return Promise.resolve();
 			}
+			if (opts.unlessBusy && pendingLoads > 0) return Promise.resolve();
 			const mine = ++seq;
+			pendingLoads++;
 			return source
 				.load(sessionOf(t), { staleAfterMs: opts.staleAfterMs })
+				.finally(() => {
+					pendingLoads--;
+				})
 				.then(
 					(doc) => {
 						if (!isCurrent(t, key) || mine < appliedSeq) return;

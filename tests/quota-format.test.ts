@@ -68,4 +68,13 @@ await test("clock time", () => {
 	assert.equal(formatClock("nope", now), null);
 });
 
+await test("multiplier text never crosses its colour boundary", () => {
+	assert.equal(formatMultiplier(1.49999999999), "1.4x");
+	assert.equal(paceLevel(1.49999999999), "warning");
+	assert.equal(formatMultiplier(0.99999999999), "0.9x");
+	assert.equal(formatMultiplier(1.5), "1.5x");
+	assert.equal(formatMultiplier(2.3), "2.3x");
+	assert.equal(formatMultiplier(Number.NaN), "0.0x");
+});
+
 done("quota-format.test.ts");

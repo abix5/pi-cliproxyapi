@@ -39,8 +39,13 @@ export function formatCountdown(
  * (yellow), not `1.5x`.
  */
 export function formatMultiplier(m: number): string {
+	const x = Number.isFinite(m) ? Math.max(0, m) : 0;
 	// The epsilon keeps 2.3 from flooring to 2.2 through binary representation.
-	const v = Math.floor(Math.max(0, m) * 10 + 1e-9) / 10;
+	let v = Math.floor(x * 10 + 1e-9) / 10;
+	// ...but it must not lift a value across a colour boundary: 1.49999999999
+	// is yellow, so it reads 1.4x, never 1.5x.
+	if (x < 1.0) v = Math.min(v, 0.9);
+	else if (x < 1.5) v = Math.min(v, 1.4);
 	return `${v.toFixed(1)}x`;
 }
 
