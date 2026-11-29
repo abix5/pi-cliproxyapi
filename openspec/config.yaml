@@ -1,0 +1,16 @@
+schema: spec-driven
+
+context: |
+  pi-cliproxyapi is a Pi coding-agent extension (TypeScript, loaded by Pi directly from
+  index.ts + src/, no build step) that registers every model provider through one
+  CLIProxyAPI endpoint and one API key. It reads the model catalogue (`well-known`) and
+  per-account quota (`usage`) from the pi-bridge CLIProxyAPI plugin, negotiating the
+  response contract via the `X-Pi-Contract` header (v1 legacy, v2 current); new bridge
+  fields arrive in v2 and must be optional on the client.
+  UI: the footer status segment (ctx.ui.setStatus) and the `/cliproxy` hub overlay with
+  Models / Usage / Diagnostics tabs rendered as plain ANSI lines (256-colour palette).
+  Pi extension API reference: docs/extensions.md of @earendil-works/pi-coding-agent
+  (events session_start, model_select, turn_end; pi.registerProvider; pi.setModel).
+  Checks: npm run typecheck; tests under tests/ run with node --experimental-strip-types.
+  Owner preferences: compact UI, information only when it matters; Russian UI is not
+  required (UI strings stay English); Conventional Commits, English code and docs.
