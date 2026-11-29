@@ -165,6 +165,13 @@ export function buildAliasProvider(
 
 let currentTargets = new Map<string, ModelRef>();
 let aliasProviderRegistered = false;
+/** When the catalogue behind the current resolutions was fetched (epoch ms). */
+let catalogueAt = 0;
+
+/** Age of the catalogue the current resolutions come from; Infinity if none. */
+export function aliasCatalogueAgeMs(now = Date.now()): number {
+	return catalogueAt > 0 ? now - catalogueAt : Number.POSITIVE_INFINITY;
+}
 
 /** Concrete model an alias currently pins to. */
 export function aliasTarget(alias: string): ModelRef | undefined {
@@ -181,8 +188,10 @@ export function forgetAliases(): void {
 export function applyAliases(
 	pi: Pick<ExtensionAPI, "registerProvider" | "unregisterProvider">,
 	built: AliasProvider,
+	fetchedAt: number = Date.now(),
 ): number {
 	currentTargets = built.targets;
+	catalogueAt = fetchedAt;
 	if (built.config) {
 		pi.registerProvider(ALIAS_PROVIDER, built.config);
 		aliasProviderRegistered = true;
@@ -233,6 +242,15 @@ export interface PinApi {
 	setModel(model: Model<Api>): Promise<boolean>;
 }
 
+export interface PinOptions {
+	/**
+	 * Runs before an alias is resolved, so a stale catalogue can be refreshed
+	 * first. It must bound its own wait; failures leave the last known
+	 * resolution in place.
+	 */
+	beforePin?: () => Promise<void>;
+}
+
 /**
  * Pin `latest/*` to the concrete model on session start and model selection.
  *
@@ -240,11 +258,19 @@ export interface PinApi {
  * handler is a no-op, so the recursion ends after one hop; the in-flight flag
  * covers a host that would report the alias again mid-switch.
  */
-export function registerAliasPin(pi: PinApi): void {
+export function registerAliasPin(pi: PinApi, opts: PinOptions = {}): void {
 	let pinning = false;
 
 	const pin = async (model: ModelRef | undefined, ctx: PinContext) => {
 		if (pinning) return;
+		if (pinDecision(model).kind === "none") return;
+		if (opts.beforePin) {
+			try {
+				await opts.beforePin();
+			} catch (err) {
+				log.debug("alias refresh before pin failed:", (err as Error).message);
+			}
+		}
 		const d = pinDecision(model);
 		if (d.kind === "none") return;
 		if (d.kind === "unresolved") {

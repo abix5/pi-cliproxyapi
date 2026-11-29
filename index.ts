@@ -18,7 +18,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import fs from "node:fs";
 import path from "node:path";
 
-import { registerAliasPin } from "./src/aliases.ts";
+import { aliasCatalogueAgeMs, registerAliasPin } from "./src/aliases.ts";
 import { applyAll } from "./src/apply.ts";
 import { readDiscoveryCache } from "./src/cache.ts";
 import { registerCommands } from "./src/commands.ts";
@@ -66,24 +66,70 @@ export function isHeadlessRun(argv = process.argv): boolean {
  * The extension handle captured at startup becomes invalid once pi replaces or
  * reloads the session, so a slow refresh that finishes afterwards must not try
  * to register providers with it. That case is expected, not an error.
+ * Resolves true when a fresh catalogue was applied. Never rejects.
  */
 async function revalidateDiscovery(
 	pi: ExtensionAPI,
 	cfg: ProxyConfig,
 	resolvedKey: string,
-): Promise<void> {
+): Promise<boolean> {
 	try {
 		const fresh = await fetchDiscovery(cfg, resolvedKey);
 		await applyAll(pi, cfg, fresh);
 		log.debug("discovery revalidated from network");
+		return true;
 	} catch (e) {
 		const message = (e as Error).message ?? "";
 		if (message.includes("stale after session replacement")) {
 			log.debug("discovery revalidate skipped: session was replaced");
-			return;
+			return false;
 		}
 		log.warn("background discovery revalidate failed:", message);
+		return false;
 	}
+}
+
+/**
+ * Alias freshness policy. A `latest/*` resolution older than this is
+ * revalidated before a session is pinned with it, waiting at most
+ * ALIAS_REFRESH_WAIT_MS; if the bridge cannot answer in time the last known
+ * resolution is used (deliberate offline fallback). A failed attempt is not
+ * repeated for ALIAS_RETRY_MS, so an offline bridge costs one wait, not one
+ * per selection.
+ */
+export const ALIAS_MAX_AGE_MS = 30 * 60_000;
+export const ALIAS_REFRESH_WAIT_MS = 8_000;
+const ALIAS_RETRY_MS = 60_000;
+
+/** Resolve after `ms` without keeping the process alive. */
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		const t = setTimeout(resolve, ms);
+		(t as { unref?: () => void }).unref?.();
+	});
+}
+
+/** Single-flight catalogue refresh shared by boot revalidation and the pin. */
+function createDiscoveryRefresher(run: () => Promise<boolean>) {
+	let inFlight: Promise<boolean> | null = null;
+	let lastFailureAt = 0;
+	const start = (): Promise<boolean> => {
+		inFlight ??= run().then((ok) => {
+			inFlight = null;
+			if (!ok) lastFailureAt = Date.now();
+			return ok;
+		});
+		return inFlight;
+	};
+	return {
+		start,
+		/** Make the alias resolutions fresh if possible, within a bounded wait. */
+		async ensureAliasesFresh(): Promise<void> {
+			if (aliasCatalogueAgeMs() < ALIAS_MAX_AGE_MS) return;
+			if (!inFlight && Date.now() - lastFailureAt < ALIAS_RETRY_MS) return;
+			await Promise.race([start(), delay(ALIAS_REFRESH_WAIT_MS)]);
+		},
+	};
 }
 
 /** Warn once per session when quota still comes from a pre-contract source, so
@@ -179,7 +225,9 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	// resolves to, so the session records (and on resume keeps) that version.
 	// Registered after the log sink so an unresolved alias warns in the UI, and
 	// in headless runs too, where agent definitions select models.
-	registerAliasPin(pi);
+	// A stale catalogue is revalidated (bounded) before an alias is pinned.
+	let ensureAliasesFresh: (() => Promise<void>) | undefined;
+	registerAliasPin(pi, { beforePin: () => ensureAliasesFresh?.() ?? Promise.resolve() });
 
 	const cfg = loadConfig();
 	const resolvedKey = resolveConfigValue(cfg.proxy.apiKey);
@@ -196,6 +244,11 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		for (const c of conflicts) log.warn(`conflict (${c.kind}): ${c.detail}`);
 	}
 
+	const refresher = createDiscoveryRefresher(() =>
+		revalidateDiscovery(pi, cfg, resolvedKey),
+	);
+	ensureAliasesFresh = refresher.ensureAliasesFresh;
+
 	try {
 		const cached = readDiscoveryCache();
 		if (cached) {
@@ -205,18 +258,32 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 			log.info(
 				`discovery from cache (age ${Math.round(cached.ageMs / 1000)}s): ${cached.discovery.builtinProviders.length} builtin, ${cached.discovery.customPool.length} custom`,
 			);
-			await applyAll(pi, cfg, cached.discovery);
+			await applyAll(pi, cfg, cached.discovery, {
+				fetchedAt: Date.now() - cached.ageMs,
+			});
 			if (!headless) {
 				// Revalidate in the background, but bind the work to the session
 				// that started it: pi invalidates the extension handle when the
 				// session is replaced or reloaded, and using a captured handle
-				// afterwards throws.
-				void revalidateDiscovery(pi, cfg, resolvedKey);
+				// afterwards throws. An alias pin on a stale catalogue awaits this
+				// same refresh (bounded) instead of starting another.
+				void refresher.start();
 			}
+			// Headless runs stay off the network with a fresh cache; a stale one
+			// is refreshed only if a `latest/*` model is about to be pinned.
 		} else if (headless) {
-			log.warn(
-				"discovery cache missing in headless run — no providers registered",
-			);
+			// Nothing cached: a subagent asking for `latest/*` (or any model of
+			// ours) would fail to resolve before any handler runs, so wait for
+			// the catalogue — bounded, since Pi awaits this factory.
+			const ok = await Promise.race([
+				refresher.start(),
+				delay(ALIAS_REFRESH_WAIT_MS).then(() => false),
+			]);
+			if (!ok) {
+				log.warn(
+					"discovery cache missing and the catalogue could not be fetched in time — no providers registered",
+				);
+			}
 		} else {
 			const discovery = await fetchDiscovery(cfg, resolvedKey);
 			await applyAll(pi, cfg, discovery);

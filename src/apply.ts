@@ -34,6 +34,8 @@ export async function applyAll(
 	pi: ExtensionAPI,
 	cfg: ProxyConfig,
 	discovery: Discovery,
+	/** When the discovery was fetched; a cached copy passes its save time. */
+	opts: { fetchedAt?: number } = {},
 ): Promise<ApplyReport> {
 	const report: ApplyReport = { registered: [], skipped: [] };
 	/** What each provider was registered with; `latest/*` mirrors it. */
@@ -318,7 +320,7 @@ export async function applyAll(
 			registeredModels,
 			resolvedKey,
 		);
-		const count = applyAliases(pi, built);
+		const count = applyAliases(pi, built, opts.fetchedAt);
 		if (built.config) {
 			report.registered.push({
 				provider: ALIAS_PROVIDER,
