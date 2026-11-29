@@ -11,8 +11,21 @@
 //   [██████████████░░░░]  81%  7d Fable       ↻2д4ч   pace: collecting
 //
 // Pace comes from the bridge; without it the row says it is still collecting.
+//
+// Account headers carry the router's view: `prio N`, `w N` when weights
+// matter, and `▶` (with the share when the tier is shared) on the accounts a
+// new request goes to. Accounts are listed by priority, highest first:
+//
+//   ● ▶ artem@example.com  prio 100 75%  ✓12 ✗0  ◆ this session
+//   ●   koza@example.com   prio 50       ✓3 ✗0
 
-import type { UsageAccount, UsageDocument, UsageGroup } from "./fetch-usage.ts";
+import type {
+	RoutingStrategy,
+	UsageAccount,
+	UsageDocument,
+	UsageGroup,
+} from "./fetch-usage.ts";
+import { sessionAccount } from "./status-quota.ts";
 import {
 	formatClock,
 	formatCountdown,
@@ -40,9 +53,11 @@ const C = {
 interface Layout {
 	bar: number;
 	label: number;
+	/** Account label in headers. */
+	account: number;
 }
-const WIDE: Layout = { bar: 18, label: 28 };
-const NARROW: Layout = { bar: 10, label: 16 };
+const WIDE: Layout = { bar: 18, label: 28, account: 36 };
+const NARROW: Layout = { bar: 10, label: 16, account: 24 };
 /** Below this many columns the narrow layout is used. */
 const WIDE_MIN_WIDTH = 100;
 
@@ -93,12 +108,26 @@ export function renderUsage(
 		);
 	}
 
-	for (const [provider, accounts] of Array.from(byProvider.entries()).sort()) {
+	for (const [provider, unordered] of Array.from(byProvider.entries()).sort()) {
 		lines.push("");
 		lines.push(`${C.bold}${C.accent}▌ ${provider}${C.reset}`);
+		// Highest priority first; the sort is stable, so ties keep bridge order.
+		const accounts = [...unordered].sort(
+			(x, y) => (y.priority ?? 0) - (x.priority ?? 0),
+		);
+		const serving =
+			sessionAccount(doc, accounts, provider, now)?.authIndex ?? sessionAuth;
+		const tierSize = accounts.filter((a) => a.routing?.active).length;
+		const anyActive = tierSize > 0;
 		for (const a of accounts) {
 			lines.push(
-				formatAccountHeader(a, sessionAuth !== undefined && a.authIndex === sessionAuth),
+				formatAccountHeader(a, {
+					servesSession: serving !== undefined && a.authIndex === serving,
+					strategy: doc.routing?.strategy,
+					anyActive,
+					sharedTier: tierSize > 1,
+					labelWidth: layout.account,
+				}),
 			);
 			if (!a.supported) {
 				lines.push(`    ${C.dim2}(provider not quota-aware)${C.reset}`);
@@ -137,6 +166,11 @@ export function renderUsage(
 	lines.push(
 		`        ${C.accent}◆${C.reset} ${C.dim}serves this session · v verbose · d disabled${C.reset}`,
 	);
+	if (doc.accounts.some((a) => a.routing || a.priority !== undefined)) {
+		lines.push(
+			`        ${C.accent}▶${C.reset} ${C.dim}routes new requests (share) · prio/w routing priority/weight${C.reset}`,
+		);
+	}
 	return lines;
 }
 
@@ -154,12 +188,39 @@ function wrapText(s: string, max: number): string[] {
 	return out;
 }
 
-function formatAccountHeader(a: UsageAccount, servesSession: boolean): string {
+interface HeaderContext {
+	servesSession: boolean;
+	strategy?: RoutingStrategy;
+	/** Some account of the provider is in the active tier: reserve the `▶` column. */
+	anyActive: boolean;
+	/** The active tier has more than one account: show each one's share. */
+	sharedTier: boolean;
+	labelWidth: number;
+}
+
+function formatAccountHeader(a: UsageAccount, h: HeaderContext): string {
 	const status = accountStatus(a);
 	const counters = `${C.green}✓${a.success}${C.reset} ${C.red}✗${a.failed}${C.reset}`;
-	const label = truncate(a.label, 36);
-	const marker = servesSession ? `  ${SESSION_MARKER}` : "";
-	return `  ${status} ${C.bold}${label}${C.reset}  ${counters}${marker}`;
+	const label = truncate(a.label, h.labelWidth);
+	const marker = h.servesSession ? `  ${SESSION_MARKER}` : "";
+	const active = a.routing?.active === true;
+	const tier = h.anyActive ? (active ? `${C.accent}▶${C.reset} ` : "  ") : "";
+	const routing: string[] = [];
+	if (a.priority !== undefined) routing.push(`prio ${fmtNumber(a.priority)}`);
+	const weight = a.weight ?? 1;
+	if (a.weight !== undefined && (h.strategy === "weighted-round-robin" || weight !== 1)) {
+		routing.push(`w ${fmtNumber(weight)}`);
+	}
+	if (active && h.sharedTier) {
+		routing.push(`${C.accent}${Math.round((a.routing?.share ?? 0) * 100)}%${C.reset}`);
+	}
+	const route = routing.length > 0 ? `  ${C.dim}${routing.join(" ")}${C.reset}` : "";
+	return `  ${status} ${tier}${C.bold}${label}${C.reset}${route}  ${counters}${marker}`;
+}
+
+/** Integers as is, fractions with up to two decimals. */
+function fmtNumber(n: number): string {
+	return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
 }
 
 // Status icons — distinct from the ✓/✗ request counters so the user
