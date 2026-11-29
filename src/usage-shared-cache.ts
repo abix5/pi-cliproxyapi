@@ -21,6 +21,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 import { CONFIG_DIR } from "./config.ts";
 import type {
@@ -36,6 +37,16 @@ import { log } from "./log.ts";
 
 export const USAGE_CACHE_PATH = join(CONFIG_DIR, "usage-cache.json");
 export const USAGE_LOCK_PATH = join(CONFIG_DIR, "usage-cache.lock");
+/**
+ * Short lock around a cache write's read-merge-publish, separate from the
+ * fetch lease above: a fetcher whose lease went stale must still never
+ * publish over a document another instance wrote after it read the file.
+ */
+export const USAGE_PUBLISH_LOCK_PATH = join(CONFIG_DIR, "usage-cache.publish.lock");
+/** A publish lock older than this belongs to a writer that died mid-write. */
+const PUBLISH_LOCK_STALE_MS = 2_000;
+/** How long a writer waits for the publish lock before skipping its write. */
+const PUBLISH_LOCK_WAIT_MS = 250;
 
 /**
  * Minimum interval between network fetches, shared across all Pi instances.
@@ -188,9 +199,71 @@ export function writeUsageCache(
 	session?: UsageSessionQuery,
 	fetchStartedAt?: number,
 ): void {
-	const tmp = `${USAGE_CACHE_PATH}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
 	try {
 		mkdirSync(CONFIG_DIR, { recursive: true });
+	} catch {
+		// Reported by the write below.
+	}
+	const token = acquirePublishLock();
+	if (!token) {
+		log.debug("usage cache write skipped: another instance is publishing");
+		return;
+	}
+	try {
+		publishUsageCache(doc, session, fetchStartedAt);
+	} finally {
+		releasePublishLock(token);
+	}
+}
+
+/** Block the thread for `ms` (the publish section is synchronous and short). */
+function sleepSync(ms: number): void {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Take the publish lock within PUBLISH_LOCK_WAIT_MS; its token, or null. */
+function acquirePublishLock(): string | null {
+	const token = `${process.pid}@${randomUUID()}`;
+	const deadline = Date.now() + PUBLISH_LOCK_WAIT_MS;
+	for (;;) {
+		try {
+			writeFileSync(USAGE_PUBLISH_LOCK_PATH, token, { flag: "wx" });
+			return token;
+		} catch {
+			// Held: take it over only when its writer is long gone.
+		}
+		try {
+			if (Date.now() - statSync(USAGE_PUBLISH_LOCK_PATH).mtimeMs > PUBLISH_LOCK_STALE_MS) {
+				unlinkSync(USAGE_PUBLISH_LOCK_PATH);
+				continue;
+			}
+		} catch {
+			// Released meanwhile: retry at once.
+			continue;
+		}
+		if (Date.now() >= deadline) return null;
+		sleepSync(5);
+	}
+}
+
+/** Remove the publish lock only while it is still ours. */
+function releasePublishLock(token: string): void {
+	try {
+		if (readFileSync(USAGE_PUBLISH_LOCK_PATH, "utf8") === token) {
+			unlinkSync(USAGE_PUBLISH_LOCK_PATH);
+		}
+	} catch {
+		// Already gone.
+	}
+}
+
+function publishUsageCache(
+	doc: UsageDocument,
+	session?: UsageSessionQuery,
+	fetchStartedAt?: number,
+): void {
+	const tmp = `${USAGE_CACHE_PATH}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+	try {
 		const now = Date.now();
 		const fetchedAt = fetchStartedAt ?? now;
 		const sessions: Record<string, SessionEntry> = {};

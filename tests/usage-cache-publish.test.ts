@@ -109,4 +109,43 @@ await test("a reader in another process never sees partial JSON", async () => {
 	assert.equal(torn, 0, `torn reads: ${torn} of ${reads}`);
 });
 
+await test("two writers: one paused before its rename never replaces the newer document", async () => {
+	// The child runs the real writer with renameSync paused after it has read
+	// the file and staged an older document; meanwhile this process publishes
+	// a newer one and binds a session.
+	const here = dirname(fileURLToPath(import.meta.url));
+	const child = spawn(
+		process.execPath,
+		[
+			"--disable-warning=ExperimentalWarning",
+			"--experimental-strip-types",
+			"--input-type=module",
+			"-e",
+			`import fs from "node:fs";
+			 import { syncBuiltinESMExports } from "node:module";
+			 const rename = fs.renameSync;
+			 fs.renameSync = (a, b) => {
+			   process.stdout.write("paused\\n");
+			   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+			   return rename(a, b);
+			 };
+			 syncBuiltinESMExports();
+			 const { writeUsageCache } = await import(${JSON.stringify(join(here, "../src/usage-shared-cache.ts"))});
+			 writeUsageCache(JSON.parse(process.env.DOC), undefined, Date.now() - 20000);`,
+		],
+		{ env: { ...process.env, DOC: JSON.stringify(doc("older")) }, stdio: ["ignore", "pipe", "inherit"] },
+	);
+	const exited = new Promise((r) => child.on("exit", r));
+	await new Promise<void>((resolve) => {
+		child.stdout!.on("data", (b) => {
+			if (String(b).includes("paused")) resolve();
+		});
+		void exited.then(() => resolve());
+	});
+	writeUsageCache({ ...doc("newer"), session: { status: "bound", authIndex: "new" } }, A, Date.now());
+	await exited;
+	assert.equal(readUsageCache()!.doc.generatedAt, "newer");
+	assert.equal(readUsageCache(A)!.doc.session?.authIndex, "new");
+});
+
 done("usage-cache-publish.test.ts");
