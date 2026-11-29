@@ -76,12 +76,13 @@ export async function loadUsageCached(
 		// Another instance is fetching; serve what is cached.
 		return cached?.doc ?? null;
 	}
+	const startedAt = Date.now();
 	try {
 		const doc = await fetchUsage(cfg, resolvedUsageKey, {
 			force: true,
 			session: opts.session,
 		});
-		writeUsageCache(doc, opts.session);
+		writeUsageCache(doc, opts.session, startedAt);
 		// Read back: the file may hold a newer document, and the binding rules
 		// (expiry) are applied in one place.
 		return readUsageCache(opts.session)?.doc ?? doc;

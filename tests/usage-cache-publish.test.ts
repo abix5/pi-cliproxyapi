@@ -1,0 +1,112 @@
+// Shared cache publication: readers in other processes never see a partial
+// file, and a late writer never replaces a newer document.
+import { done, test } from "./_env.ts";
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import type { UsageDocument } from "../src/fetch-usage.ts";
+import {
+	readUsageCache,
+	USAGE_CACHE_PATH,
+	writeUsageCache,
+} from "../src/usage-shared-cache.ts";
+
+const doc = (generatedAt: string): UsageDocument => ({
+	schemaVersion: 1,
+	generatedAt,
+	unsupportedProviders: [],
+	accounts: [],
+});
+const A = { id: "a", model: "m" };
+const B = { id: "b", model: "m" };
+
+await test("a late writer keeps the newer document but adds its binding", () => {
+	writeUsageCache({ ...doc("new"), session: { status: "unbound" } }, A, Date.now());
+	const lateStart = Date.now() - 20_000;
+	writeUsageCache(
+		{ ...doc("old"), session: { status: "bound", authIndex: "b1" } },
+		B,
+		lateStart,
+	);
+	assert.equal(readUsageCache()!.doc.generatedAt, "new");
+	assert.deepEqual(readUsageCache(B)!.doc.session, { status: "bound", authIndex: "b1" });
+	assert.deepEqual(readUsageCache(A)!.doc.session, { status: "unbound" });
+});
+
+await test("an older result never replaces a newer binding of the same session", () => {
+	writeUsageCache({ ...doc("x"), session: { status: "bound", authIndex: "new" } }, A, Date.now());
+	writeUsageCache(
+		{ ...doc("y"), session: { status: "bound", authIndex: "old" } },
+		A,
+		Date.now() - 20_000,
+	);
+	assert.equal(readUsageCache(A)!.doc.session?.authIndex, "new");
+});
+
+await test("no temp files are left behind", () => {
+	const dir = dirname(USAGE_CACHE_PATH);
+	assert.deepEqual(
+		readdirSync(dir).filter((f) => f.endsWith(".tmp")),
+		[],
+	);
+});
+
+await test("a reader in another process never sees partial JSON", async () => {
+	// A large document makes a torn in-place write easy to observe.
+	const big = JSON.stringify({
+		...doc("big"),
+		accounts: Array.from({ length: 4000 }, (_, i) => ({
+			provider: "claude",
+			account: `acct-${i}@example.com`,
+			authIndex: String(i),
+			label: `acct-${i}`,
+			status: "active",
+			disabled: false,
+			unavailable: false,
+			success: 0,
+			failed: 0,
+			lastRequestAt: null,
+			supported: true,
+			groups: [],
+		})),
+	});
+	const here = dirname(fileURLToPath(import.meta.url));
+	const writer = spawn(
+		process.execPath,
+		[
+			"--disable-warning=ExperimentalWarning",
+			"--experimental-strip-types",
+			"--input-type=module",
+			"-e",
+			`const { writeUsageCache } = await import(${JSON.stringify(join(here, "../src/usage-shared-cache.ts"))});
+			 const d = JSON.parse(process.env.DOC);
+			 for (let i = 0; i < 150; i++) writeUsageCache(d);`,
+		],
+		{ env: { ...process.env, DOC: big }, stdio: "inherit" },
+	);
+	let exited = false;
+	writer.on("exit", () => {
+		exited = true;
+	});
+	let reads = 0;
+	let torn = 0;
+	while (!exited) {
+		if (existsSync(USAGE_CACHE_PATH)) {
+			try {
+				JSON.parse(readFileSync(USAGE_CACHE_PATH, "utf8"));
+			} catch (e) {
+				if (!(e as NodeJS.ErrnoException).code) torn++;
+			}
+			reads++;
+		}
+		await new Promise((r) => setImmediate(r));
+	}
+	assert.ok(reads > 10, `reads: ${reads}`);
+	assert.equal(torn, 0, `torn reads: ${torn} of ${reads}`);
+});
+
+done("usage-cache-publish.test.ts");

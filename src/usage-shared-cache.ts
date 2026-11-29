@@ -15,6 +15,7 @@ import {
 	existsSync,
 	mkdirSync,
 	readFileSync,
+	renameSync,
 	statSync,
 	unlinkSync,
 	writeFileSync,
@@ -172,16 +173,26 @@ export function isUsageFresh(ageMs: number): boolean {
 /**
  * Write fresh usage data + timestamp to the shared cache file. The document's
  * `session` field is moved into the per-session map under the session that
- * fetched it; other sessions' bindings are kept until they age out. Callers
- * hold the fetch lock, so the read-modify-write does not race.
+ * fetched it; other sessions' bindings are kept until they age out.
+ *
+ * `fetchStartedAt` is when the caller started the request. A fetcher whose
+ * lock went stale can finish after another instance already published a
+ * newer document; that newer document is kept and only this session's
+ * binding is merged in (unless a newer one is already there).
+ *
+ * The file is replaced by renaming a sibling temp file, so a reader in
+ * another process sees the old or the new content, never a partial write.
  */
 export function writeUsageCache(
 	doc: UsageDocument,
 	session?: UsageSessionQuery,
+	fetchStartedAt?: number,
 ): void {
+	const tmp = `${USAGE_CACHE_PATH}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
 	try {
 		mkdirSync(CONFIG_DIR, { recursive: true });
 		const now = Date.now();
+		const fetchedAt = fetchStartedAt ?? now;
 		const sessions: Record<string, SessionEntry> = {};
 		let previous: CacheEnvelope | null = null;
 		try {
@@ -196,14 +207,23 @@ export function writeUsageCache(
 		if (session) {
 			// Recorded even when absent, so an old bridge does not make every
 			// refresh look like a missing binding worth refetching for.
-			sessions[sessionCacheKey(session)] = {
-				at: now,
-				session: binding ?? null,
-			};
+			const key = sessionCacheKey(session);
+			if (!sessions[key] || sessions[key].at <= fetchedAt) {
+				sessions[key] = { at: fetchedAt, session: binding ?? null };
+			}
 		}
-		const env: CacheEnvelope = { fetchedAt: now, doc: shared, sessions };
-		writeFileSync(USAGE_CACHE_PATH, JSON.stringify(env), "utf8");
+		const superseded = previous !== null && previous.fetchedAt > fetchedAt;
+		const env: CacheEnvelope = superseded
+			? { fetchedAt: previous!.fetchedAt, doc: previous!.doc, sessions }
+			: { fetchedAt, doc: shared, sessions };
+		writeFileSync(tmp, JSON.stringify(env), "utf8");
+		renameSync(tmp, USAGE_CACHE_PATH);
 	} catch (err) {
+		try {
+			unlinkSync(tmp);
+		} catch {
+			// Nothing was written.
+		}
 		log.warn("failed to write usage cache:", (err as Error).message);
 	}
 }
