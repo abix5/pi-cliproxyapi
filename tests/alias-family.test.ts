@@ -75,13 +75,13 @@ const ALIASES: DiscoveryAlias[] = [
 		alias: "opus",
 		model: "claude-opus-5-6",
 		provider: "claude",
-		pattern: "^claude-opus-\\d+(-\\d+)*$",
+		pattern: "^claude-opus-(\\d+)(?:-(\\d+))?$",
 	},
 	{
 		alias: "fable",
 		model: "claude-fable-5-2",
 		provider: "claude",
-		pattern: "^claude-fable-\\d+(-\\d+)*$",
+		pattern: "^claude-fable-(\\d+)(?:-(\\d+))?$",
 	},
 ];
 
@@ -127,7 +127,7 @@ await test("auto-allowed target must be on the proxy and of the same provider", 
 	// A codex alias never widens the anthropic whitelist.
 	assert.deepEqual(
 		autoAllowedModels(
-			[{ alias: "x", model: "claude-opus-9", provider: "codex", pattern: "^claude-opus-.*$" }],
+			[{ alias: "x", model: "claude-opus-9", provider: "codex", pattern: "^claude-opus-\\d+$" }],
 			"anthropic",
 			["claude-opus-5-5"],
 		),
@@ -146,13 +146,50 @@ await test("auto-allowed target must be on the proxy and of the same provider", 
 	})();
 });
 
-await test("patterns: anchored, Go (?i) flag, invalid or oversized ignored", () => {
-	assert.ok(familyPattern("claude-opus-\\d+")!.test("claude-opus-5"));
-	assert.ok(!familyPattern("claude-opus-\\d+")!.test("x-claude-opus-5-beta"));
+await test("patterns: the bridge's built-ins and the Go (?i) flag are accepted", () => {
+	const opus = familyPattern("^claude-opus-(\\d+)(?:-(\\d+))?$")!;
+	assert.ok(opus.test("claude-opus-5") && opus.test("claude-opus-5-5"));
+	assert.ok(!opus.test("x-claude-opus-5") && !opus.test("claude-opus-5-5-beta"));
+	const sol = familyPattern("^gpt-(\\d+)(?:\\.(\\d+))?-sol$")!;
+	assert.ok(sol.test("gpt-6-sol") && sol.test("gpt-6.1-sol"));
+	assert.ok(!sol.test("gpt-6x1-sol"), "escaped dot is a literal");
 	assert.ok(familyPattern("(?i)^claude-opus-\\d+$")!.test("Claude-Opus-5"));
-	assert.equal(familyPattern("(unclosed"), null);
-	assert.equal(familyPattern("a".repeat(300)), null);
+});
+
+await test("patterns outside the safe grammar are ignored", () => {
+	for (const p of [
+		"claude-opus-\\d+", // not anchored
+		"^claude-opus-\\d+(-\\d+)*$", // nested quantifier
+		"^(a+)+$",
+		"^(?:a|aa)+$",
+		"^(\\d+)+x$",
+		"^claude-.*$",
+		"^[a-z]+$",
+		"^gpt-\\d+\\d+$", // adjacent digit runs
+		"^x(?:-(?:y)?)?$", // nested group
+		"^x(?:\\d+)?$", // group starting with a digit run
+		"(unclosed",
+		"^" + "a".repeat(300) + "$",
+	]) {
+		assert.equal(familyPattern(p), null, p);
+	}
 	assert.equal(familyPattern(undefined), null);
+});
+
+await test("catastrophic pattern is rejected fast and leaves the whitelist intact", async () => {
+	const evil = "^(a+)+$";
+	const started = performance.now();
+	const allowed = autoAllowedModels(
+		[{ alias: "opus", model: "claude-opus-5-6", provider: "claude", pattern: evil }],
+		"anthropic",
+		["a".repeat(40) + "!"],
+	);
+	assert.deepEqual(allowed, []);
+	assert.ok(performance.now() - started < 100, "no backtracking");
+	const pi = fakePi();
+	await applyAll(pi as any, cfg, discovery([{ ...ALIASES[0]!, pattern: evil }]));
+	const ids = pi.registered.find((r) => r.name === "anthropic")!.config.models.map((m: any) => m.id);
+	assert.deepEqual(ids, ["claude-opus-5-5", "claude-sonnet-5-5"]);
 });
 
 await test("catalogue parsing keeps a string pattern and drops a malformed one", () => {

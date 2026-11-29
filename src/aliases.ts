@@ -49,25 +49,121 @@ export function upstreamForCustom(ownedBy: string | undefined): string[] {
 
 /** Longest family pattern accepted from the catalogue. */
 const MAX_PATTERN_LENGTH = 256;
+/** Most optional groups / digit runs a family pattern may have. */
+const MAX_PATTERN_GROUPS = 4;
+const MAX_PATTERN_DIGIT_RUNS = 6;
+/** Model ids longer than this are never matched against a family pattern. */
+const MAX_MATCH_ID_LENGTH = 256;
+
+type PatternToken =
+	| { t: "lit"; c: string }
+	| { t: "num"; capture: boolean }
+	| { t: "open" }
+	| { t: "close" };
+
+const LITERAL = /[A-Za-z0-9_\-/:@]/;
+const ESCAPED_LITERAL = /[.\-_/:@]/;
+
+/**
+ * Tokens of a family pattern if it is inside the safe grammar, else null.
+ *
+ * The bridge's patterns are Go regexps, which match in linear time; JS RegExp
+ * backtracks, and a match runs synchronously on Pi's event loop. So a pattern
+ * is used only when it is in a grammar that cannot backtrack badly: anchored
+ * `^…$`, literal characters (`\.` escaped), `\d+`, `(\d+)`, and flat optional
+ * groups `(?:…)?` that start with a non-digit literal. No alternation, no
+ * classes, no `*`/`{}`/nested quantifiers, and a digit run is never directly
+ * followed by another digit (run). Enough for `^claude-opus-(\d+)(?:-(\d+))?$`.
+ */
+function safePatternTokens(body: string): PatternToken[] | null {
+	if (!body.startsWith("^") || !body.endsWith("$") || body.length < 2) return null;
+	const src = body.slice(1, -1);
+	const out: PatternToken[] = [];
+	let inGroup = false;
+	let groups = 0;
+	let runs = 0;
+	let i = 0;
+	while (i < src.length) {
+		if (src.startsWith("(\\d+)", i)) {
+			out.push({ t: "num", capture: true });
+			i += 5;
+			runs++;
+		} else if (src.startsWith("\\d+", i)) {
+			out.push({ t: "num", capture: false });
+			i += 3;
+			runs++;
+		} else if (src.startsWith("(?:", i)) {
+			if (inGroup) return null;
+			inGroup = true;
+			groups++;
+			out.push({ t: "open" });
+			i += 3;
+		} else if (src.startsWith(")?", i)) {
+			if (!inGroup) return null;
+			inGroup = false;
+			out.push({ t: "close" });
+			i += 2;
+		} else if (src[i] === "\\" && ESCAPED_LITERAL.test(src[i + 1] ?? "")) {
+			out.push({ t: "lit", c: src[i + 1]! });
+			i += 2;
+		} else if (LITERAL.test(src[i]!)) {
+			out.push({ t: "lit", c: src[i]! });
+			i += 1;
+		} else {
+			return null;
+		}
+	}
+	if (inGroup || groups > MAX_PATTERN_GROUPS || runs > MAX_PATTERN_DIGIT_RUNS) return null;
+	const isDigitLit = (tok: PatternToken | undefined) =>
+		tok?.t === "lit" && tok.c >= "0" && tok.c <= "9";
+	for (let k = 0; k < out.length; k++) {
+		const tok = out[k]!;
+		// A group starts with a non-digit literal and is never empty.
+		if (tok.t === "open") {
+			const first = out[k + 1];
+			if (first?.t !== "lit" || isDigitLit(first)) return null;
+		}
+		// A digit run is followed by a non-digit literal, a group, or the end.
+		if (tok.t === "num") {
+			let j = k + 1;
+			while (out[j]?.t === "close") j++;
+			const next = out[j];
+			if (next?.t === "num" || isDigitLit(next)) return null;
+		}
+	}
+	return out;
+}
+
+/** Rejected patterns already logged, so a bad catalogue warns once. */
+const rejectedPatterns = new Set<string>();
 
 /**
  * Compile a family pattern published by the bridge, or null when it is absent
- * or not a valid regexp here. The bridge is written in Go, so a leading `(?i)`
- * flag group is turned into the JS flag; the source is anchored again in case
- * it was not.
+ * or outside the safe grammar (see safePatternTokens); then its alias family is
+ * not auto-allowed. A leading Go `(?i)` flag group becomes the JS flag.
  */
 export function familyPattern(source: string | undefined): RegExp | null {
-	if (!source || source.length > MAX_PATTERN_LENGTH) return null;
+	if (!source) return null;
 	let flags = "";
 	let body = source;
 	if (body.startsWith("(?i)")) {
 		flags = "i";
 		body = body.slice(4);
 	}
+	const safe =
+		source.length <= MAX_PATTERN_LENGTH ? safePatternTokens(body) : null;
+	if (!safe) {
+		if (!rejectedPatterns.has(source)) {
+			rejectedPatterns.add(source);
+			log.warn(
+				`alias pattern ignored, outside the supported safe grammar: ${source.slice(0, 80)}`,
+			);
+		}
+		return null;
+	}
 	try {
-		return new RegExp(`^(?:${body})$`, flags);
+		return new RegExp(body, flags);
 	} catch {
-		log.debug(`alias pattern ignored, not a valid regexp: ${source}`);
 		return null;
 	}
 }
@@ -88,7 +184,9 @@ export function autoAllowedModels(
 		if (PI_PROVIDER_FOR[a.provider.trim().toLowerCase()] !== piProvider) continue;
 		if (whitelist.includes(a.model) || out.includes(a.model)) continue;
 		const re = familyPattern(a.pattern);
-		if (re && whitelist.some((id) => re.test(id))) out.push(a.model);
+		if (re && whitelist.some((id) => id.length <= MAX_MATCH_ID_LENGTH && re.test(id))) {
+			out.push(a.model);
+		}
 	}
 	return out;
 }
