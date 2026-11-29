@@ -9,6 +9,13 @@ import type {
 	ProviderModelConfig,
 } from "@earendil-works/pi-coding-agent";
 
+import {
+	ALIAS_PROVIDER,
+	applyAliases,
+	forgetAliases,
+	buildAliasProvider,
+	type RegisteredProvider,
+} from "./aliases.ts";
 import { ALLOWED_APIS, baseUrlFor, modelDefaults } from "./compat.ts";
 import type { CustomProviderModelConfig, ProxyConfig } from "./config.ts";
 import { resolveConfigValue } from "./config.ts";
@@ -27,6 +34,8 @@ export async function applyAll(
 	discovery: Discovery,
 ): Promise<ApplyReport> {
 	const report: ApplyReport = { registered: [], skipped: [] };
+	/** What each provider was registered with; `latest/*` mirrors it. */
+	const registeredModels = new Map<string, RegisteredProvider>();
 	const proxyIds = discoveryToIdSet(discovery);
 	const resolvedKey = resolveConfigValue(cfg.proxy.apiKey);
 	if (!resolvedKey) {
@@ -190,6 +199,11 @@ export async function applyAll(
 			models: modelDefs,
 		};
 		pi.registerProvider(name, providerConfig);
+		registeredModels.set(name, {
+			baseUrl: providerConfig.baseUrl as string,
+			api,
+			models: modelDefs,
+		});
 		report.registered.push({
 			provider: name,
 			modelCount: modelDefs.length,
@@ -263,11 +277,43 @@ export async function applyAll(
 			models: modelDefs,
 		};
 		pi.registerProvider(name, providerConfig);
+		registeredModels.set(name, {
+			baseUrl: providerConfig.baseUrl as string,
+			api: c.api,
+			models: modelDefs,
+		});
 		report.registered.push({
 			provider: name,
 			modelCount: modelDefs.length,
 			api: c.api,
 		});
+	}
+
+	// -------- `latest/*` aliases, mirroring models registered above
+	if (
+		cfg.customProviders[ALIAS_PROVIDER] ||
+		cfg.builtinProviders[ALIAS_PROVIDER]
+	) {
+		report.skipped.push({
+			provider: ALIAS_PROVIDER,
+			reason: "name taken by a configured provider",
+		});
+		// Nothing to pin to: the name now means the configured provider.
+		forgetAliases();
+	} else {
+		const built = buildAliasProvider(
+			discovery.aliases,
+			registeredModels,
+			resolvedKey,
+		);
+		const count = applyAliases(pi, built);
+		if (built.config) {
+			report.registered.push({
+				provider: ALIAS_PROVIDER,
+				modelCount: count,
+				api: built.config.api as Api,
+			});
+		}
 	}
 
 	log.info(

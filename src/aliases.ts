@@ -1,0 +1,265 @@
+// `latest/*` alias models.
+//
+// The bridge resolves model families (`opus`, `gpt-sol`, ...) to their newest
+// concrete model and publishes the result in the catalogue. Each resolution is
+// registered as a selectable model under the `latest` provider, with the
+// metadata of the model it resolves to.
+//
+// An alias is never meant to serve a session: when a session starts with, or
+// switches to, `latest/<alias>`, it is switched to the concrete model with
+// pi.setModel. The session file then records the concrete model, so a resumed
+// session keeps the version it was pinned to and the prompt cache is never
+// broken by a silent upgrade, while the next new session picks the newest.
+
+import type { Api, Model } from "@earendil-works/pi-ai";
+import type {
+	ExtensionAPI,
+	ProviderConfig,
+	ProviderModelConfig,
+} from "@earendil-works/pi-coding-agent";
+
+import type { DiscoveryAlias } from "./fetch-models.ts";
+import { log } from "./log.ts";
+
+/** Pi provider the aliases are registered under: `latest/opus`. */
+export const ALIAS_PROVIDER = "latest";
+
+/** CLIProxyAPI provider key → the Pi provider this extension registers it as. */
+const PI_PROVIDER_FOR: Record<string, string> = {
+	claude: "anthropic",
+	codex: "openai",
+};
+
+/** What a Pi provider was registered with, as needed to mirror its models. */
+export interface RegisteredProvider {
+	baseUrl: string;
+	api: string;
+	models: ProviderModelConfig[];
+}
+
+export interface ModelRef {
+	provider: string;
+	id: string;
+}
+
+/** `opus` → `Opus`, `gpt-sol` → `GPT Sol`. */
+function familyTitle(alias: string): string {
+	return alias
+		.split(/[-_]/)
+		.filter(Boolean)
+		.map((w) =>
+			w.toLowerCase() === "gpt" ? "GPT" : w[0]!.toUpperCase() + w.slice(1),
+		)
+		.join(" ");
+}
+
+/** Display name that shows the current resolution. */
+export function aliasDisplayName(alias: string, model: string): string {
+	return `${familyTitle(alias)} (latest: ${model})`;
+}
+
+/**
+ * Find where this extension registered the alias's model: first the Pi
+ * provider matching the bridge provider, then any provider carrying the id.
+ */
+function findTarget(
+	a: DiscoveryAlias,
+	registered: Map<string, RegisteredProvider>,
+): { provider: string; reg: RegisteredProvider; def: ProviderModelConfig } | null {
+	const preferred = PI_PROVIDER_FOR[a.provider.toLowerCase()];
+	const order = [
+		...(preferred ? [preferred] : []),
+		...Array.from(registered.keys()).filter((p) => p !== preferred),
+	];
+	for (const provider of order) {
+		if (provider === ALIAS_PROVIDER) continue;
+		const reg = registered.get(provider);
+		const def = reg?.models.find((m) => m.id === a.model);
+		if (reg && def) return { provider, reg, def };
+	}
+	return null;
+}
+
+export interface AliasProvider {
+	/** Provider to register, or null when no alias resolves to a registered model. */
+	config: ProviderConfig | null;
+	/** Alias id → concrete model it pins to. */
+	targets: Map<string, ModelRef>;
+}
+
+/**
+ * Build the `latest` provider from catalogue aliases and what was registered.
+ * Pure: the caller registers the result.
+ */
+export function buildAliasProvider(
+	aliases: DiscoveryAlias[] | undefined,
+	registered: Map<string, RegisteredProvider>,
+	apiKey: string,
+): AliasProvider {
+	const targets = new Map<string, ModelRef>();
+	const models: ProviderModelConfig[] = [];
+	let first: RegisteredProvider | null = null;
+	for (const a of aliases ?? []) {
+		const id = a.alias.toLowerCase();
+		if (targets.has(id)) continue;
+		const found = findTarget(a, registered);
+		if (!found) {
+			log.debug(
+				`alias ${a.alias} → ${a.model} skipped: model not registered by this extension`,
+			);
+			continue;
+		}
+		targets.set(id, { provider: found.provider, id: found.def.id });
+		first ??= found.reg;
+		models.push({
+			...found.def,
+			id,
+			name: aliasDisplayName(id, found.def.id),
+			api: found.def.api ?? found.reg.api,
+			baseUrl: found.def.baseUrl ?? found.reg.baseUrl,
+		} as ProviderModelConfig);
+	}
+	if (!first || models.length === 0) return { config: null, targets };
+	return {
+		config: {
+			name: ALIAS_PROVIDER,
+			baseUrl: first.baseUrl,
+			apiKey,
+			authHeader: true,
+			api: first.api as ProviderConfig["api"],
+			models,
+		},
+		targets,
+	};
+}
+
+// --------------------------------------------------------------------------- state
+
+let currentTargets = new Map<string, ModelRef>();
+let aliasProviderRegistered = false;
+
+/** Concrete model an alias currently pins to. */
+export function aliasTarget(alias: string): ModelRef | undefined {
+	return currentTargets.get(alias.toLowerCase());
+}
+
+/** Forget resolutions without touching registrations (the name is taken). */
+export function forgetAliases(): void {
+	currentTargets = new Map();
+	aliasProviderRegistered = false;
+}
+
+/** Register (or drop) the `latest` provider and remember the resolutions. */
+export function applyAliases(
+	pi: Pick<ExtensionAPI, "registerProvider" | "unregisterProvider">,
+	built: AliasProvider,
+): number {
+	currentTargets = built.targets;
+	if (built.config) {
+		pi.registerProvider(ALIAS_PROVIDER, built.config);
+		aliasProviderRegistered = true;
+		return built.config.models?.length ?? 0;
+	}
+	if (aliasProviderRegistered) {
+		pi.unregisterProvider(ALIAS_PROVIDER);
+		aliasProviderRegistered = false;
+	}
+	return 0;
+}
+
+// --------------------------------------------------------------------------- pin
+
+export type PinDecision =
+	| { kind: "none" }
+	| { kind: "pin"; alias: string; target: ModelRef }
+	| { kind: "unresolved"; alias: string };
+
+/** What to do with the session's model: nothing for concrete models. */
+export function pinDecision(model: ModelRef | undefined): PinDecision {
+	if (!model || model.provider !== ALIAS_PROVIDER) return { kind: "none" };
+	const target = aliasTarget(model.id);
+	return target
+		? { kind: "pin", alias: model.id, target }
+		: { kind: "unresolved", alias: model.id };
+}
+
+/** session_start reasons that create a session; resume keeps its own model. */
+const PIN_ON_START = new Set(["startup", "new", "fork"]);
+
+/** The slice of the extension context the pin reads. */
+export interface PinContext {
+	model?: ModelRef;
+	modelRegistry: { find(provider: string, id: string): Model<Api> | undefined };
+}
+
+/** The slice of the extension API the pin uses; tests pass a fake. */
+export interface PinApi {
+	on(
+		event: "session_start",
+		handler: (event: { reason?: string }, ctx: PinContext) => Promise<void>,
+	): void;
+	on(
+		event: "model_select",
+		handler: (event: { model?: ModelRef }, ctx: PinContext) => Promise<void>,
+	): void;
+	setModel(model: Model<Api>): Promise<boolean>;
+}
+
+/**
+ * Pin `latest/*` to the concrete model on session start and model selection.
+ *
+ * pi.setModel fires model_select again with the concrete model, for which the
+ * handler is a no-op, so the recursion ends after one hop; the in-flight flag
+ * covers a host that would report the alias again mid-switch.
+ */
+export function registerAliasPin(pi: PinApi): void {
+	let pinning = false;
+
+	const pin = async (model: ModelRef | undefined, ctx: PinContext) => {
+		if (pinning) return;
+		const d = pinDecision(model);
+		if (d.kind === "none") return;
+		if (d.kind === "unresolved") {
+			log.warn(
+				`${ALIAS_PROVIDER}/${d.alias} does not resolve to a model right now; keeping it as selected`,
+			);
+			return;
+		}
+		const concrete = ctx.modelRegistry.find(d.target.provider, d.target.id);
+		if (!concrete) {
+			log.warn(
+				`${ALIAS_PROVIDER}/${d.alias} resolves to ${d.target.provider}/${d.target.id}, which is not available; keeping the alias`,
+			);
+			return;
+		}
+		pinning = true;
+		try {
+			const ok = await pi.setModel(concrete);
+			if (!ok) {
+				log.warn(
+					`could not switch ${ALIAS_PROVIDER}/${d.alias} to ${d.target.provider}/${d.target.id}: no credentials`,
+				);
+				return;
+			}
+			log.debug(
+				`pinned ${ALIAS_PROVIDER}/${d.alias} to ${d.target.provider}/${d.target.id}`,
+			);
+		} catch (err) {
+			log.warn(
+				`could not switch ${ALIAS_PROVIDER}/${d.alias} to ${d.target.provider}/${d.target.id}:`,
+				(err as Error).message,
+			);
+		} finally {
+			pinning = false;
+		}
+	};
+
+	pi.on("session_start", async (event, ctx) => {
+		if (!PIN_ON_START.has(event?.reason ?? "")) return;
+		await pin(ctx.model, ctx);
+	});
+
+	pi.on("model_select", async (event, ctx) => {
+		await pin(event?.model ?? ctx.model, ctx);
+	});
+}
