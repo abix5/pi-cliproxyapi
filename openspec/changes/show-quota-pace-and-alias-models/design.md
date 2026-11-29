@@ -40,36 +40,48 @@ the client (the bridge owns history so every Pi instance sees the same number).
   after 5 min (`SESSION_BINDING_EXPIRY_MS`): past that the footer stops naming the account
   instead of showing one the session may have left.
 - **Footer account precedence** (first that applies):
-  1. `session.lastServed`, when its `at` is under 5 min old (`LAST_SERVED_FRESH_MS`) and the
-     account belongs to the current model's provider and reports quota — it is what actually
-     served the session;
-  2. the `session` affinity account when `status = "bound"` and the binding is not expired;
-  3. the provider's active routing tier (`routing.active`): remaining and pace multiplier are
-     the share-weighted averages over its live accounts (even weights when shares are
-     missing), and the countdown is the largest-share account's;
-  4. old bridge (no `routing`, no `session`): the maximum remaining across live accounts.
+  1. the `session` affinity account when `status = "bound"`, the binding is fresh (not
+     expired) and the account belongs to the current model's provider and reports quota;
+  2. the provider's active routing tier (`routing.active`): remaining and pace multiplier are
+     the share-weighted averages over its live accounts with a share above 0, and the
+     countdown is the largest-share account's. Under fill-first the whole top priority is
+     active but only the first account has a share; the zero-share accounts never count, even
+     when the share-1 account lacks a window. Only when no active account reports a positive
+     share is the tier spread evenly. A missing share is kept absent, not read as 0;
+  3. old bridge (no account marked active): the maximum remaining across live accounts.
 
-  Fallback marker: when the shown account (or the tier) has a lower priority than the
-  highest priority among the provider's enabled accounts — cooldown or unavailability
-  included, which is exactly when the router falls back — the windows are prefixed with
-  `→<label>`, the e-mail local part cut to 8 characters. With no priorities configured all
-  accounts are equal and no marker is shown. Model selection never awaits any of this: the
-  footer paints from the cache and refreshes in the background.
+  `session.lastServed` (a single request served elsewhere) never changes the footer. There is
+  no fallback marker, label or arrow: when the host rebinds the session the footer simply
+  follows the new account. Model selection never awaits any of this: the footer paints from
+  the cache and refreshes in the background.
 - **Usage tab routing view**: account headers carry `prio N`; `w N` when the strategy is
   `weighted-round-robin` or the weight differs from 1; `▶` on the active tier, with each
   share when the tier has more than one account. Accounts are listed by provider, then
-  priority descending (stable within a tier). The `◆` session marker follows the same
-  lastServed → bound order as the footer.
+  priority descending (stable within a tier). The `◆` session marker is shown only on the
+  account the session is bound to; `lastServed` alone marks nothing. Rows are fitted in
+  terminal cells, and a window label is shortened before the pace forecast is cut.
 - **New versions of an allowed family**: the catalogue publishes an anchored regexp
-  `pattern` per alias. When a built-in provider's whitelist has a model matching it, the
-  alias target is registered with that provider (if the proxy serves it) although it is not
-  whitelisted, so `latest/<alias>` pins the newest version. A Go `(?i)` prefix becomes the
-  JS `i` flag; an invalid or oversized (> 256 chars) pattern, or a catalogue without
-  patterns, adds nothing and only whitelisted targets are aliased.
+  `pattern` per alias. When a built-in provider's whitelist has a model matching it, every
+  version of that family the proxy serves that is not older than the oldest whitelisted one
+  (versions compared on the captured numbers, as the bridge does; ids matched without an
+  `<upstream>/` prefix) is registered with that provider although it is not whitelisted. So
+  `latest/<alias>` pins the newest version, and a session pinned to the previous one still
+  resumes on it after the alias advances, for as long as the proxy serves it.
+- **Patterns are not trusted as regexps**: JS `RegExp` backtracks and runs synchronously on
+  Pi's event loop, unlike Go's engine. A pattern is used only inside a safe grammar —
+  anchored `^…$`, literal characters (`\.` escaped), `\d+`, `(\d+)`, at most four flat
+  optional groups `(?:…)?` that start with a non-digit literal, no digit run directly
+  followed by another digit, at most 256 chars, a leading Go `(?i)` allowed. That covers
+  the bridge's built-ins such as `^claude-opus-(\d+)(?:-(\d+))?$`. Anything else is
+  ignored once with a warning: the family is not auto-allowed and only whitelisted targets
+  are aliased, as with a catalogue without patterns.
 - **Alias catalogue freshness**: a resolution older than 30 min (`ALIAS_MAX_AGE_MS`) is
   revalidated before a session is pinned with it, waiting at most 8 s
   (`ALIAS_REFRESH_WAIT_MS`); if the bridge does not answer in time the last known
-  resolution is used, and a failed attempt is not repeated for 60 s.
+  resolution is used, and a failed attempt is not repeated for 60 s. A fallback to
+  `/v1/models` lists models but says nothing about aliases, so it keeps the last known
+  aliases with their original age (and counts as a failed refresh); only the bridge's
+  catalogue, an explicit empty `aliases` included, replaces them.
 - **Pure render functions** for footer and Usage rows, unit-tested on fixed documents and a
   fixed clock.
 

@@ -27,7 +27,7 @@ The footer SHALL append the pace multiplier (one decimal, suffix `x`) to a windo
 - **THEN** the footer shows remaining and reset countdown only
 
 ### Requirement: Footer reflects the account that routes the session
-The extension SHALL send its Pi session id and current model to the `usage` endpoint and SHALL pick the footer's account in this order: the `session` affinity account when `status = "bound"` and the binding is fresh; else the provider's active routing tier (`routing.active`), combined as the share-weighted average of remaining and the share-weighted pace; else the maximum remaining across live accounts (old bridge). Individual requests served by another account (`session.lastServed`) SHALL NOT change the footer. The footer SHALL NOT mark which account is shown or that routing moved; when the host rebinds the session, the footer simply follows the new account.
+The extension SHALL send its Pi session id and current model to the `usage` endpoint and SHALL pick the footer's account in this order: the `session` affinity account when `status = "bound"` and the binding is fresh; else the provider's active routing tier (`routing.active`), combined as the share-weighted average of remaining and the share-weighted pace over the accounts with a share above 0 (evenly only when no active account has a positive share); else the maximum remaining across live accounts (old bridge). Individual requests served by another account (`session.lastServed`) SHALL NOT change the footer. The footer SHALL NOT mark which account is shown or that routing moved; when the host rebinds the session, the footer simply follows the new account.
 
 #### Scenario: Bound session
 - **WHEN** the session is bound to the account with 31% left while another account has 90% left
@@ -36,6 +36,10 @@ The extension SHALL send its Pi session id and current model to the `usage` endp
 #### Scenario: Unbound session uses the routing tier, not the fullest account
 - **WHEN** codex account A (priority 100, 30% left) is active and B (priority 50, 90% left) is not
 - **THEN** a new session's footer shows 30
+
+#### Scenario: Fill-first spare accounts do not count
+- **WHEN** fill-first marks accounts A (share 1) and B (share 0) active, and only B reports a weekly window
+- **THEN** the footer shows no weekly figure from B
 
 #### Scenario: Host moves the session
 - **WHEN** A goes into cooldown and the host rebinds the session to B (90% left)

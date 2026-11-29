@@ -77,15 +77,28 @@ that always mean the newest model of a family:
 
 Each is named after its current resolution, e.g. `Opus (latest: claude-opus-5-5)`,
 and carries that model's context window, limits and cost. Only aliases whose
-model is enabled in this extension are listed.
+family is enabled in this extension are listed: when one model of a family is
+in your whitelist (say `gpt-6.1-sol`), newer versions the proxy serves are
+registered too, so the alias can point at them. A family pattern from the
+bridge is only used if it is a plain version pattern like
+`^claude-opus-(\d+)(?:-(\d+))?$`; anything else is ignored with a warning.
 
-An alias is never what a session runs on. Selecting one — with `/model`, as the
-default model, or with `model: latest/opus` in an agent definition — switches
-the session to the concrete model straight away. The session records that
-model, so it keeps its version for its whole lifetime (resume included) and
-the prompt cache is never broken by a silent upgrade; the next new session
-picks up whatever is newest then. If an alias cannot be resolved, the model is
-left as selected and a warning names the alias.
+Selecting an alias — with `/model`, as the default model, or with
+`model: latest/opus` in an agent definition — switches the session to the
+concrete model straight away. The session records that model, so it keeps its
+version for its whole lifetime: a resumed session stays on it after the alias
+moves on, as long as the proxy still serves it, and the prompt cache is never
+broken by a silent upgrade. The next new session picks up whatever is newest
+then.
+
+Resolutions are refreshed before a pin when they are older than 30 minutes,
+waiting at most 8 seconds; if the bridge cannot answer (also when only
+`/v1/models` does), the last known resolution is used. If an alias cannot be
+resolved at all, a warning names it and the session stays on the alias
+itself, unpinned: while `latest/<alias>` is still registered, requests go out
+under the alias and the bridge resolves it per request, so the version can
+change between turns; if it is no longer registered, Pi has no model to send
+to.
 
 ## How the numbers get here
 
