@@ -1,3 +1,4 @@
+import { log } from "./log.ts";
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,11 +17,27 @@ export function recordBinding(dir:string, entry: RetainedModel) {
 	try { writeFileSync(tmp,payload,{flag:'wx',mode:0o600,flush:true}); renameSync(tmp,file); }
 	finally { rmSync(tmp,{force:true}); }
 }
+export function isBinding(value: unknown): value is RetainedModel {
+	if (!value || typeof value !== 'object') return false;
+	const v = value as Partial<RetainedModel>;
+	return typeof v.provider === 'string' && typeof v.id === 'string' && (v.alias === undefined || typeof v.alias === 'string');
+}
 export function readBindings(dir:string, owned: boolean): RetainedModel[] {
-	if (!existsSync(dir)) return [];
-	const upgrade = join(dir, "upgrade.json");
-	const seed: RetainedModel[] = owned && existsSync(upgrade) ? JSON.parse(readFileSync(upgrade, "utf8")).seed : [];
-	return seed.concat(readdirSync(dir).sort().filter(n=>/^bound-[a-f0-9]{64}\.json$/.test(n)).map(n=>JSON.parse(readFileSync(join(dir,n),'utf8'))));
+	if (!owned || !existsSync(dir)) return [];
+	let files: string[];
+	try { files = readdirSync(dir).sort(); }
+	catch { log.warn('Alias history unavailable · check directory permissions and refresh'); return []; }
+	const kept: RetainedModel[] = [];
+	for (const n of files) {
+		if (n !== 'upgrade.json' && !/^bound-[a-f0-9]{64}\.json$/.test(n)) continue;
+		try {
+			const doc = JSON.parse(readFileSync(join(dir,n),'utf8'));
+			const entries = n === 'upgrade.json' ? doc.seed : [doc];
+			if (!Array.isArray(entries) || !entries.every(isBinding)) throw Error();
+			kept.push(...entries);
+		} catch { log.warn('Ignoring unreadable alias history record · restore from backup and refresh'); }
+	}
+	return kept;
 }
 
 // The draft UI reads the snapshot used by apply, not the filesystem or a key command on each keystroke.

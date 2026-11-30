@@ -150,7 +150,10 @@ await test("failed seed write publishes nothing; retry notifies only after confi
 		},
 	});
 	try {
-		await assert.rejects(apply(cfg, d));
+		for (const options of [{live:true}, {fetchedAt:Date.now()}]) {
+			const report = await applyAll(pi,cfg,d,options);
+			assert.deepEqual(report.registered.map(p=>p.provider), golden[0].calls.filter(c=>c.op==="register").map(c=>c.name));
+		}
 		assert.deepEqual(notices, []);
 		assert.equal(loadConfig().aliases, undefined);
 		rmSync(dir);
@@ -164,6 +167,21 @@ await test("failed seed write publishes nothing; retry notifies only after confi
 	} finally {
 		setLogSink(null);
 	}
+});
+await test("invalid prepare stays pending; a corrupt binding does not suppress intact history", async () => {
+	const {cfg,d} = prepare();
+	const dir = historyDirectory(cfg.proxy.endpoint,cfg.proxy.apiKey);
+	mkdirSync(dir,{recursive:true});
+	writeFileSync(`${dir}/upgrade.json`, '{"aliases":[],"fallback":[]}');
+	const report = await apply(cfg,d);
+	assert.equal(loadConfig().aliases,undefined);
+	assert.ok(report.registered.some(p=>p.provider==="latest"));
+	rmSync(`${dir}/upgrade.json`);
+	await apply(cfg,d);
+	writeFileSync(`${dir}/bound-${"0".repeat(64)}.json`,"{");
+	const {readBindings} = await import("../src/alias-history.ts");
+	assert.deepEqual(readBindings(dir,true), seed(cfg));
+	assert.ok((await apply(cfg,d)).registered.length);
 });
 await test("unrelated save from a pending draft cannot remove the later committed import", async () => {
 	const { cfg, d } = prepare();

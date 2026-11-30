@@ -113,10 +113,14 @@ export async function applyAll(
 	// once; the hub preview and Diagnostics read the same rows.
 	const dir = historyDirectory(cfg.proxy.endpoint,resolvedKey);
 	if (opts.live && opts.fetchedAt === undefined) {
-		const notice = migrateAliases(cfg, discovery, dir);
-		if (notice) {
-			report.migration = notice;
-			log.notice(notice);
+		try {
+			const notice = migrateAliases(cfg, discovery, dir);
+			if (notice) {
+				report.migration = notice;
+				log.notice(notice);
+			}
+		} catch {
+			log.warn("Alias import pending · check config and alias-history files and permissions, then refresh to retry");
 		}
 	}
 	rememberBindings(discovery, cfg, readBindings(dir, cfg.aliases !== undefined));

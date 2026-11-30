@@ -11,6 +11,8 @@ import type { Discovery } from "./fetch-models.ts";
 import { catalogueIds, MAX_PATTERN_LENGTH, resolveSelection } from "./model-filter.ts";
 import type { RetainedModel } from "./local-alias-selection.ts";
 
+import { isBinding } from "./alias-history.ts";
+
 interface UpgradeSnapshot {
 	aliases: LocalAlias[];
 	seed: RetainedModel[];
@@ -145,6 +147,10 @@ export function migrateAliases(
 		}
 	}
 	const snapshot: UpgradeSnapshot = JSON.parse(readFileSync(file, "utf8"));
+	if (!Array.isArray(snapshot?.seed) || !snapshot.seed.every(isBinding) ||
+		!Array.isArray(snapshot.aliases) || !snapshot.aliases.every(a => a && [a.name,a.provider,a.pattern].every(v=>typeof v === "string" && v.length)) ||
+		!Array.isArray(snapshot.fallback) || !snapshot.fallback.every(s=>typeof s === "string"))
+		throw Error("Invalid upgrade record");
 	if (!persist(saved, snapshot.aliases)) {
 		cfg.aliases = loadConfig().aliases;
 		return;
