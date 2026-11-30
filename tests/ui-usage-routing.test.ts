@@ -78,7 +78,7 @@ const sharedDoc = doc(
 
 for (const width of [80, 120]) {
 	await test(`[${width}] active account marked and listed before the lower priority`, () => {
-		const text = renderUsage(activeDoc, { width, now: NOW }).map(plain);
+		const text = renderUsage(activeDoc, { width, now: NOW }).map(row => plain(row.text));
 		const a = headerOf(text, "A");
 		const b = headerOf(text, "B");
 		assert.match(a.line, /▶ A@example\.com\s+prio 100\s/);
@@ -93,7 +93,7 @@ for (const width of [80, 120]) {
 	});
 
 	await test(`[${width}] shared tier shows each share and the weights`, () => {
-		const text = renderUsage(sharedDoc, { width, now: NOW }).map(plain);
+		const text = renderUsage(sharedDoc, { width, now: NOW }).map(row => plain(row.text));
 		const a = headerOf(text, "A");
 		const c = headerOf(text, "C");
 		const b = headerOf(text, "B");
@@ -111,7 +111,7 @@ await test("weight shown under plain round robin only when it differs from 1", (
 		[codex("A", { priority: 100, weight: 2, routing: { active: true, share: 1 } })],
 		"round-robin",
 	);
-	const text = renderUsage(d, { width: 120, now: NOW }).map(plain);
+	const text = renderUsage(d, { width: 120, now: NOW }).map(row => plain(row.text));
 	assert.match(headerOf(text, "A").line, /prio 100 w 2\s/);
 });
 
@@ -121,7 +121,7 @@ await test("the bound account carries the session marker, lastServed does not", 
 		authIndex: "A",
 		lastServed: { authIndex: "B", provider: "codex", at: at(-MIN) },
 	});
-	const text = renderUsage(d, { width: 120, now: NOW }).map(plain);
+	const text = renderUsage(d, { width: 120, now: NOW }).map(row => plain(row.text));
 	assert.ok(headerOf(text, "A").line.includes("◆ this session"));
 	assert.ok(!headerOf(text, "B").line.includes("◆ this session"));
 });
@@ -133,7 +133,7 @@ await test("old bridge: no prio, no ▶, no routing legend", () => {
 		unsupportedProviders: [],
 		accounts: [codex("A", {}), codex("B", {})],
 	};
-	const text = renderUsage(d, { width: 80, now: NOW }).map(plain);
+	const text = renderUsage(d, { width: 80, now: NOW }).map(row => plain(row.text));
 	assert.ok(!text.some((l) => l.includes("prio") || l.includes("▶")), text.join("\n"));
 	assert.match(headerOf(text, "A").line, /^ {2}\S A@example\.com {2}✓5/);
 });

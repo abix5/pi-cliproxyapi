@@ -11,8 +11,9 @@ import type {
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 import { pad } from "../src/ui-picker/render-text.ts";
-import { renderUsage } from "../src/ui-usage.ts";
+import { renderUsage as usageRows } from "../src/ui-usage.ts";
 
+const renderUsage = (...args: Parameters<typeof usageRows>) => usageRows(...args).map(row => row.text);
 const NOW = Date.parse("2026-11-30T10:00:00Z");
 const at = (ms: number) => new Date(NOW + ms).toISOString();
 
@@ -157,4 +158,30 @@ await test("wide (CJK) label: the row fits the hub body and keeps the forecast",
 	assert.ok(plain(row).includes("…"), "label shortened");
 });
 
+const budget = 76; // 80-column frame, borders and cursor gutter
+const hiddenDoc = { ...DOC, accounts: [...DOC.accounts, { ...DOC.accounts[0]!, disabled: true }] };
+await test("Summary matches the footer; hidden disabled accounts; collapsed group", () => {
+	const rows = usageRows(hiddenDoc, { width: budget, now: NOW, collapsed: new Set(["claude"]) });
+	assert.deepEqual(rows.map(r => r.kind), ["note", "group"]);
+	assert.match(plain(rows[0]!.text), /as of \d\d:\d\d/);
+	assert.match(plain(rows[1]!.text), /claude.*2 accounts.*1 off.*5h 31% ↻4:40 2.1x.*7d 81% ↻2д4ч$/);
+});
+await test("Usage fits 80 columns: group, account and weekly pace detail survive", () => {
+	const a = DOC.accounts[0]!;
+	const weekly = { ...a.groups![0]!, id: "seven-day", label: "7d Weekly (all models)" };
+	const rows = usageRows({ ...DOC, accounts: [{ ...a, label: "界".repeat(90), priority: 100, weight: 3,
+		routing: { active: true, share: 1 }, groups: [a.groups![0]!, weekly] }] }, { width: budget, now: NOW });
+	for (const r of rows) assert.ok(visibleWidth(r.text) <= budget, plain(r.text));
+	assert.match(plain(rows[1]!.text), /claude.*5h .*2.1x.*7d .*2.1x/);
+	assert.match(plain(rows[2]!.text), /界.*….*prio 100 w 3.*✓12 ✗0.*◆/);
+	assert.match(plain(rows.at(-1)!.text), /7d W.*….*2.1x.*20%\/h.*out 14:20/);
+});
+await test("Verbose error at 80 columns wraps the entire message", () => {
+	const error = "界a".repeat(100);
+	const rows = usageRows({ ...DOC, accounts: [{ ...DOC.accounts[0]!, error }] }, { width: budget, verbose: true });
+	const parts = rows.slice(3);
+	assert.ok(parts.length > 2);
+	assert.equal(parts.map(r => plain(r.text).trim()).join(""), error);
+	for (const r of rows) assert.ok(visibleWidth(r.text) <= budget);
+});
 done("ui-usage.test.ts");

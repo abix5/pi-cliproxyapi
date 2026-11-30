@@ -81,7 +81,7 @@ const wire = JSON.parse(JSON.stringify(MALFORMED));
 function renderAll(doc: unknown): { footer: string | null; tab: string } {
 	const d = doc as Parameters<typeof renderQuotaSegment>[0];
 	const footer = renderQuotaSegment(d, "anthropic", theme, "claude-opus-5-5", NOW);
-	const tab = plain(renderUsage(d, { now: NOW, width: 80 }).join("\n"));
+	const tab = plain(renderUsage(d, { now: NOW, width: 80 }).map(row => row.text).join("\n"));
 	return { footer, tab };
 }
 

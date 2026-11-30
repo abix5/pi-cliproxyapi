@@ -75,7 +75,7 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 			return [stateLine(theme, "empty", "(no usage data)", lastWidth ?? 80)];
 		// One column goes to the left margin added in render().
 		const width = lastWidth === undefined ? undefined : lastWidth - 1;
-		return renderUsage(doc, { showDisabled, verbose, width });
+		return renderUsage(doc, { showDisabled, verbose, width }).map(row => row.text);
 	};
 
 	const render = (width: number, height: number): string[] => {
