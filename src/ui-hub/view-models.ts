@@ -23,12 +23,15 @@ import {
 } from "../model-filter.ts";
 import { buildCatalog } from "../ui-picker/catalog.ts";
 import {
+	addPattern,
 	apiCompatible,
 	deletePattern,
+	editPattern,
 	filterModelIds,
 	flipModel,
 	groupPoolByOwnedBy,
 	type PatternKind,
+	type PatternResult,
 } from "../ui-picker/mutate.ts";
 import { collectProviders } from "../ui-picker/providers.ts";
 import { confirmRemoveProvider } from "../ui-picker/prompt-confirm.ts";
@@ -39,6 +42,7 @@ import {
 	renderModelRow,
 	renderNewProviderRow,
 	renderPanelBar,
+	renderPatternInput,
 	renderProviderRow,
 	renderRuleRow,
 	renderSubheader,
@@ -103,6 +107,14 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	let filter = "";
 	let filterEditing = false;
 	let onOnly = false;
+
+	/** The inline pattern editor; `index` is set when editing a rule. */
+	let input: {
+		kind: PatternKind;
+		index?: number;
+		text: string;
+		error?: string;
+	} | null = null;
 
 	// ----- derived state ----------------------------------------------------
 	const selectedProvider = (): ProviderEntry | null =>
@@ -210,6 +222,38 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	const rebuild = (): void => {
 		catalog = buildCatalog(deps.getDiscovery());
 		refresh();
+	};
+
+	/** Write the typed pattern into `draft` (the real one or a copy). */
+	const writePattern = (draft: ProxyConfig, prov: ProviderEntry): PatternResult => {
+		if (!input) return { kind: "unchanged" };
+		return input.index === undefined
+			? addPattern(draft, prov, input.kind, input.text)
+			: editPattern(draft, prov, input.kind, input.index, input.text);
+	};
+
+	/**
+	 * The D4 preview: the resolver run on a copy of the draft with the typed
+	 * pattern written in, diffed against the draft. No network access.
+	 */
+	const previewOf = (
+		prov: ProviderEntry,
+		rows: SelectionRow[],
+	): { matches?: number; marks: Map<string, "on" | "off"> } => {
+		const marks = new Map<string, "on" | "off">();
+		const text = input?.text.trim() ?? "";
+		if (!input || !text) return { marks };
+		const copy = structuredClone(cfg);
+		writePattern(copy, prov);
+		const next = new Map(
+			rowsOf(resolveSelection(copy, deps.getDiscovery()), prov).map((r) => [r.id, r.on]),
+		);
+		for (const r of rows) {
+			const on = next.get(r.id) ?? false;
+			if (on && !r.on) marks.set(r.id, "on");
+			else if (!on && r.on) marks.set(r.id, "off");
+		}
+		return { matches: matchCount(prov, text), marks };
 	};
 
 	const changed = (): void => {
@@ -341,23 +385,45 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 
 		// RIGHT TOP — rules
 		const rules = rulesOf(prov);
+		const rows = prov ? rowsOf(sel, prov) : [];
+		const preview: { matches?: number; marks: Map<string, "on" | "off"> } = prov
+			? previewOf(prov, rows)
+			: { marks: new Map() };
 		const ruleLines: string[] = [];
+		let ruleFocus = ruleCursor;
+		const inputLine = (): string =>
+			renderPatternInput(
+				theme,
+				input!.kind,
+				input!.text,
+				input!.error !== undefined ? { error: input!.error } : { matches: preview.matches },
+				rightW,
+			);
 		if (!prov) ruleLines.push(renderEmpty(theme, "Enter creates a custom group", rightW));
-		else if (rules.length === 0)
-			ruleLines.push(renderEmpty(theme, "no patterns · i include · x exclude", rightW));
-		else
-			rules.forEach((r, i) =>
+		else {
+			rules.forEach((r, i) => {
+				if (input && input.kind === r.kind && input.index === r.index) {
+					ruleFocus = ruleLines.length;
+					ruleLines.push(inputLine());
+					return;
+				}
 				ruleLines.push(
 					renderRuleRow(r.kind, r.pattern, matchCount(prov, r.pattern), {
 						theme,
 						width: rightW,
-						isCursor: i === ruleCursor,
+						isCursor: !input && i === ruleCursor,
 						isFocused: focus === "rules",
 					}),
-				),
-			);
+				);
+			});
+			if (input && input.index === undefined) {
+				ruleFocus = ruleLines.length;
+				ruleLines.push(inputLine());
+			} else if (rules.length === 0)
+				ruleLines.push(renderEmpty(theme, "no patterns · i include · x exclude", rightW));
+		}
 		const ruleVisible = Math.max(1, Math.min(ruleLines.length, RULE_ROWS, bodyH - 4));
-		ruleScroll = clampScroll(ruleCursor, ruleCursor, ruleScroll, ruleVisible, ruleLines.length, 0);
+		ruleScroll = clampScroll(ruleFocus, ruleFocus, ruleScroll, ruleVisible, ruleLines.length, 0);
 		const rulesBlock = [
 			renderPanelBar(
 				theme,
@@ -371,7 +437,6 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 
 		// RIGHT BOTTOM — models
 		const modelH = bodyH - rulesBlock.length - 1;
-		const rows = prov ? rowsOf(sel, prov) : [];
 		const items = prov ? displayItems(prov, rows) : [];
 		const on = rows.filter((r) => r.on).length;
 		const chips = [
@@ -428,7 +493,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 					m !== undefined &&
 					!apiCompatible(prov.api, m.suggestedApi);
 				modelLines.push(
-					renderModelRow(item.row, { warn }, {
+					renderModelRow(item.row, { warn, preview: preview.marks.get(item.row.id) }, {
 						theme,
 						width: rightW,
 						isCursor,
@@ -471,8 +536,60 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		return true; // swallow everything while editing
 	}
 
+	function handlePatternInput(data: string): boolean {
+		const prov = selectedProvider();
+		if (!input || !prov || matchesKey(data, "escape")) {
+			input = null;
+			return true;
+		}
+		if (matchesKey(data, "enter") || matchesKey(data, "return")) {
+			const editing = input;
+			const result = writePattern(cfg, prov);
+			if (result.kind === "rejected") {
+				input.error = result.message;
+				return true;
+			}
+			input = null;
+			if (result.kind === "added" || result.kind === "edited") {
+				changed();
+				const pattern = editing.text.trim();
+				const at = rulesOf(prov).findIndex(
+					(r) => r.kind === editing.kind && r.pattern === pattern,
+				);
+				if (at >= 0) ruleCursor = at;
+			}
+			return true;
+		}
+		if (matchesKey(data, "backspace") || matchesKey(data, "delete")) {
+			input.text = input.text.slice(0, -1);
+			input.error = undefined;
+		} else if (printable(data)) {
+			input.text += data;
+			input.error = undefined;
+		}
+		return true; // swallow everything while editing
+	}
+
+	const openInput = (kind: PatternKind, index?: number, text = ""): boolean => {
+		if (!selectedProvider()) return false;
+		input = { kind, index, text };
+		focus = "rules";
+		return true;
+	};
+
 	function handleInput(data: string): boolean | Promise<boolean> {
+		if (input) return handlePatternInput(data);
 		if (filterEditing) return handleFilterInput(data);
+
+		if (matchesKey(data, "i")) return openInput("include");
+		if (matchesKey(data, "x")) return openInput("exclude");
+		if (
+			focus === "rules" &&
+			(matchesKey(data, "enter") || matchesKey(data, "return") || matchesKey(data, "space"))
+		) {
+			const rule = rulesOf(selectedProvider())[ruleCursor];
+			return rule ? openInput(rule.kind, rule.index, rule.pattern) : true;
+		}
 
 		if (matchesKey(data, "tab") || matchesKey(data, "shift+tab")) {
 			const i = PANELS.indexOf(focus);
@@ -516,6 +633,11 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	}
 
 	const hints = (): KeyHint[] => {
+		if (input)
+			return [
+				{ key: "enter", label: "commit", priority: 0 },
+				{ key: "esc", label: "cancel", priority: 1 },
+			];
 		if (filterEditing)
 			return [
 				{ key: "enter", label: "apply", priority: 0 },
@@ -533,8 +655,16 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 					: []),
 			);
 		else if (focus === "rules")
-			out.push({ key: "d", label: "delete", priority: 1 });
+			out.push(
+				{ key: "⏎", label: "edit", priority: 1 },
+				{ key: "d", label: "delete", priority: 4 },
+			);
 		else out.push({ key: "␣", label: "flip", priority: 1 });
+		if (prov)
+			out.push(
+				{ key: "i", label: "include", priority: 2 },
+				{ key: "x", label: "exclude", priority: 3 },
+			);
 		out.push(
 			{ key: "/", label: "filter", priority: 5 },
 			{ key: "o", label: "on only", priority: 6 },
@@ -549,21 +679,24 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		render,
 		handleInput,
 		hints,
-		inputActive: () => filterEditing,
+		inputActive: () => filterEditing || input !== null,
 		help: () => ({
 			keys: [
 				"Tab/Shift+Tab panel",
 				"←/→/h/l panel",
 				"↑/↓/k/j move",
 				"PgUp/PgDn/b/f page",
-				"Space/Enter flip model, open provider or new group",
+				"Space/Enter flip model, edit pattern, open provider or new group",
+				"i add include pattern",
+				"x add exclude pattern",
 				"d delete pattern or custom group (confirmed)",
 				"Delete/Backspace remove custom group",
 				"/ filter models (Enter apply, Esc clear)",
+				"Enter/Esc commit or cancel a pattern (live preview)",
 				"o on only",
 			],
 			legend:
-				"▶/▸ cursor · B/C built-in/custom · ●/○ on/off · pinned · + include · − exclude · latest family · in <group> · ⚠ API mismatch",
+				"▶/▸ cursor · B/C built-in/custom · ●/○ on/off · pinned · + include · − exclude · latest family · in <group> · ⚠ API mismatch · newly on / turning off preview",
 		}),
 		rebuild,
 	};

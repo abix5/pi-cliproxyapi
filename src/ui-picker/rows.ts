@@ -138,9 +138,11 @@ export function renderPatternInput(
 				: status.matches === 0
 					? theme.fg("warning", "0 match")
 					: theme.fg("accent", `${status.matches} match`);
-	const room = Math.max(1, width - 4 - visibleWidth(right) - 2);
+	// "› " + sign + " " + text + "█" + at least one space before `right`.
+	const room = Math.max(1, width - 6 - visibleWidth(right));
 	let shown = text;
-	while (shown.length > 0 && visibleWidth(shown) > room) shown = shown.slice(1);
+	if (visibleWidth(shown) > room)
+		while (shown.length > 0 && visibleWidth(shown) > room - 1) shown = shown.slice(1);
 	const typed = `${shown !== text ? "…" : ""}${shown}`;
 	return spread(
 		`${theme.fg("accent", "› ")}${sign} ${theme.fg("accent", typed)}${theme.fg("accent", "█")}`,

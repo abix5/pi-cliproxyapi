@@ -312,4 +312,103 @@ await test("Preview agrees with registration for every provider", async () => {
 	assert.equal(fetchCalls, 0);
 });
 
+// ---- 5.3 the inline pattern input and its live preview ---------------------
+
+const typeText = async (t: ReturnType<typeof view>, text: string) => {
+	for (const ch of text) await t.key(ch);
+};
+const inputLine = (lines: string[]) => lines.find((l) => l.includes("█")) ?? "";
+
+await test("Preview narrows as the user types", async () => {
+	const f = fixture();
+	f.discovery.builtinProviders[0]!.models = [
+		"claude-haiku-5-5",
+		"claude-opus-5-4",
+		"claude-opus-5-6",
+		"claude-opus-5-7",
+		"claude-sonnet-5-5",
+	].map(entry);
+	f.cfg.builtinProviders.anthropic = { enabled: true, models: ["claude-haiku-5-5"] };
+	const t = view(f);
+	const before = fetchCalls;
+	await t.key("i");
+	assert.equal(t.v.inputActive?.(), true);
+	assert.deepEqual(
+		t.v.hints().map((h) => h.label),
+		["commit", "cancel"],
+	);
+	await typeText(t, "claude-o");
+	assert.match(inputLine(t.lines()), /\+ claude-o█ +0 match/);
+	assert.ok(modelRows(t.lines()).every((r) => r.reason !== "newly on"));
+	await typeText(t, "pus-*");
+	const lines = t.lines();
+	assert.match(inputLine(lines), /\+ claude-opus-\*█ +3 match/);
+	assert.deepEqual(
+		modelRows(lines).filter((r) => r.reason === "newly on").map((r) => r.id),
+		["claude-opus-5-4", "claude-opus-5-6", "claude-opus-5-7"],
+	);
+	assert.equal(fetchCalls, before, "typing never fetches");
+	assert.equal(t.changes(), 0, "typing never changes the draft");
+	assert.equal(f.cfg.builtinProviders.anthropic!.include, undefined);
+	await t.key("\r");
+	const after = t.lines().join("\n");
+	assert.match(after, /\+ claude-opus-\* +3 match/);
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.include, ["claude-opus-*"]);
+	assert.equal(f.cfg.builtinProviders.anthropic!.enabled, true);
+	assert.equal(t.changes(), 1);
+	assert.equal(t.v.inputActive?.(), false);
+	assert.equal(fetchCalls, before);
+});
+
+await test("Preview of an exclude pattern", async () => {
+	const f = fixture();
+	f.cfg.builtinProviders.anthropic!.exclude = [];
+	const t = view(f);
+	assert.equal(
+		modelRows(t.lines()).find((r) => r.id === "claude-opus-5-7-preview")!.reason,
+		"+ claude-opus-*",
+	);
+	await t.key("x");
+	await typeText(t, "*-preview");
+	const lines = t.lines();
+	assert.match(inputLine(lines), /− \*-preview█ +1 match/);
+	const marked = modelRows(lines).filter((r) => r.reason === "turning off");
+	assert.deepEqual(marked.map((r) => `${r.id} ${r.on}`), ["claude-opus-5-7-preview false"]);
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.exclude, []);
+});
+
+await test("Cancel restores the list and leaves the draft unchanged", async () => {
+	const f = fixture();
+	const t = view(f);
+	const draft = JSON.stringify(f.cfg);
+	const before = t.lines();
+	await t.key("i");
+	await typeText(t, "claude-*");
+	assert.notDeepEqual(t.lines(), before);
+	await t.key("\x1b");
+	assert.equal(JSON.stringify(f.cfg), draft);
+	assert.equal(t.changes(), 0);
+	// Focus moved to the rules panel; the model list itself is as before.
+	assert.deepEqual(modelRows(t.lines()), modelRows(before));
+});
+
+await test("Edit a rule in place; an over-long pattern keeps the input open", async () => {
+	const t = view();
+	await t.key("\t", "\r"); // rules panel, edit `+ claude-opus-*`
+	assert.match(inputLine(t.lines()), /\+ claude-opus-\*█ +2 match/);
+	await t.key("\x7f", "\x7f");
+	await typeText(t, "*");
+	assert.match(inputLine(t.lines()), /\+ claude-opus\*█ +2 match/);
+	await typeText(t, "x".repeat(130));
+	await t.key("\r");
+	assert.equal(t.v.inputActive?.(), true);
+	assert.match(inputLine(t.lines()), /128/);
+	for (const w of [58, 80, 120])
+		assert.ok(t.lines(w).every((l) => visibleWidth(l) === w), `input at ${w}`);
+	assert.deepEqual(t.f.cfg.builtinProviders.anthropic!.include, ["claude-opus-*"]);
+	await t.key("\x1b", "d"); // delete the focused rule
+	assert.deepEqual(t.f.cfg.builtinProviders.anthropic!.include, []);
+	assert.equal(t.changes(), 1);
+});
+
 done("models-view");
