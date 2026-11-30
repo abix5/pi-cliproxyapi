@@ -15,6 +15,7 @@ import { loadConfig, type ProxyConfig } from "../src/config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "../src/fetch-models.ts";
 import { buildHub } from "../src/ui-hub/hub.ts";
 import { buildModelsView } from "../src/ui-hub/view-models.ts";
+import { renderModelRow } from "../src/ui-picker/rows.ts";
 
 let fetchCalls = 0;
 globalThis.fetch = async () => {
@@ -202,6 +203,30 @@ await test("80 columns: focused row shows full id and reason inside the hub", as
 	hub.handleInput(" ");
 	await new Promise((r) => setImmediate(r));
 	assert.match(plain(hub.render(80).at(-1)!), /␣ flip.*s save.*\? keys.*q close/);
+});
+
+await test("80 columns with a long group slug: a 40-cell id keeps its reason, with and without ⚠", async () => {
+	const f = fixture();
+	const id = `claude-opus-${"x".repeat(28)}`;
+	assert.equal(id.length, 40);
+	f.discovery.builtinProviders[0]!.models.unshift(entry(id));
+	f.cfg.builtinProviders.anthropic!.models.unshift(id);
+	f.cfg.customProviders["corp-with-a-very-long-slug-name"] = { api: "openai-completions", models: [] };
+	const t = view(f);
+	await t.key("\t", "\t");
+	const lines = t.lines(78); // the Models body of an 80-column hub
+	assert.ok(lines.every((l) => visibleWidth(l) === 78));
+	const focused = modelRows(lines).find((r) => r.cursor)!;
+	assert.equal(focused.id, id);
+	assert.match(focused.reason, /^p.*/, `reason kept: ${JSON.stringify(focused.reason)}`);
+	// The same model-pane width with the API-mismatch warning still fits the id.
+	const pane = lines.find((l) => l.includes(id))!;
+	const paneW = 78 - visibleWidth(pane.slice(0, pane.indexOf("│"))) - 1;
+	const warned = plain(
+		renderModelRow({ id, on: true, reason: "pinned" }, { warn: true }, { theme, width: paneW, isCursor: true, isFocused: true }),
+	);
+	assert.ok(warned.includes(id), warned);
+	assert.match(warned, /⚠ +p/, warned);
 });
 
 await test("Long reason is cut before a 36-character id", async () => {

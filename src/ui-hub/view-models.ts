@@ -38,6 +38,7 @@ import { confirmRemoveProvider } from "../ui-picker/prompt-confirm.ts";
 import { promptNewProviderName } from "../ui-picker/prompt-name.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import {
+	MODEL_ID_CELLS,
 	type PreviewMark,
 	renderEmpty,
 	renderModelRow,
@@ -350,7 +351,11 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		const discovery = deps.getDiscovery();
 		const sel = resolveSelection(cfg, discovery);
 		const longest = Math.max(0, ...providers.map((p) => p.name.length));
-		const leftW = Math.max(24, Math.min(32, longest + 9));
+		// The model pane always keeps room for a focused row: cursor and state
+		// (4), a full 40-cell id, the ⚠ (2), a space and a shortened reason
+		// (4). A long group slug is cut in the provider pane instead.
+		const modelMin = 4 + MODEL_ID_CELLS + 2 + 1 + 4;
+		const leftW = Math.max(24, Math.min(32, longest + 9, width - 1 - modelMin));
 		const rightW = width - leftW - 1;
 		const bodyH = Math.max(6, height);
 		const prov = selectedProvider();
