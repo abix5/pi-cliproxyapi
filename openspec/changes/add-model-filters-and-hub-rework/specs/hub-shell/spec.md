@@ -2,126 +2,84 @@
 
 ## Purpose
 
-Define the frame of the /cliproxy hub that every tab shares: a layout that fits an 80-column terminal, a status header that always shows the save state, a key-hint footer, a key reference, uniform empty and error states, and a hub that still opens when discovery fails.
+Give all five hub tabs a shared keyboard, draft and frame so that setup, discovery, changes and recovery work in one compact overlay.
 
 ## ADDED Requirements
 
-### Requirement: The hub never renders wider than its frame
-Every line the hub renders, including the top and bottom borders, SHALL be exactly as wide as the width Pi gives the overlay, for any width of 60 columns or more. Below 60 columns the hub SHALL render a notice that the terminal is too narrow, naming the 60-column minimum and the key that closes the hub, and that notice SHALL also stay inside the given width. On a terminal of 80 columns by 24 rows the whole hub, with its borders, SHALL fit the screen.
+### Requirement: Five tabs share one frame
+The hub SHALL show Models (1), Aliases (2), Usage (3), Settings (4), Diag (5), with the active tab bracketed independently of colour. Tab/Shift+Tab cycle and 1–5 jump in browse mode. At 80×24 the overlay SHALL use 18 lines: top border, tabs and right-aligned picker total, divider, 14 body lines, bottom border. Every line SHALL be exactly the supplied width at 60 columns or more. At 60–79 shorten details before controls; below 60 show a bounded `Need 60 columns` notice and a close key.
 
-#### Scenario: 80 columns
-- **WHEN** the hub is rendered at a width of 80 with any tab active
-- **THEN** every rendered line is exactly 80 columns wide
+#### Scenario: Navigation at 80 columns
+- **WHEN** the user cycles from Diag back to Models and presses 4
+- **THEN** Settings is bracketed; tab names fit on one line without clipping and no draft is lost
 
-#### Scenario: Wide terminal
-- **WHEN** the hub is rendered at a width of 120 or 170
-- **THEN** every rendered line is exactly that wide
+#### Scenario: Narrow render
+- **WHEN** the width changes from 120 to 60 then 50
+- **THEN** the first two frames fit exactly; at 50 the notice fits
 
-#### Scenario: Too narrow
-- **WHEN** the hub is rendered at a width of 50
-- **THEN** it shows the too-narrow notice with the 60-column minimum and the close key, and no line is wider than 50 columns
+### Requirement: The frame explains state and available actions
+The upper border SHALL show save state, counted unsaved changes or actionable failure/cache age. The tab line SHALL distinguish current `/model` totals from projected after-save changes in model and alias counts. Endpoint and credentials SHALL NOT occupy the header. The bottom border SHALL show keys applicable to the cursor, with `? keys` and `q close` at right in browse mode; during input only form controls apply. `?` SHALL show the common mental model (selection, rule precedence, aliases, session pinning and save boundary) plus current/global keys, fitting at 80×24. Any return key SHALL dismiss help without acting on the underlying tab.
 
-#### Scenario: 80 by 24
-- **WHEN** the terminal is 80 columns by 24 rows
-- **THEN** the hub's frame, tab bar, body and footer are all visible without overflowing the screen
+#### Scenario: Dirty draft
+- **WHEN** adding a rule would enable three models
+- **THEN** the frame shows the counted unsaved state and after-save projection; a successful save shows the actual picker delta
 
-### Requirement: The status header always shows the save state
-The hub's status header SHALL show, in this order: the save state (`● unsaved`, `✓ saved`, or the result of the last save, refresh or setup action), the number of providers and models the draft would register, the proxy endpoint, and whether the API key resolves. When the header does not fit the width, the endpoint SHALL be shortened first, then dropped, then the key check, then the counts; the save state SHALL never be dropped and SHALL be the first item.
+#### Scenario: Input owns keys
+- **WHEN** q, s, ?, a digit and Tab are typed in a form
+- **THEN** printable keys enter text, Tab advances field, and no global close, save, help or tab switch occurs
 
-#### Scenario: Unsaved draft at 80 columns
-- **WHEN** the draft has unsaved changes, the endpoint is 40 characters long and the hub is 80 columns wide
-- **THEN** the header starts with `● unsaved` and shows it in full
+#### Scenario: Contextual keys
+- **WHEN** a user opens help on Usage and presses q
+- **THEN** the help shows Usage and global keys and the unchanged Usage tab returns
 
-#### Scenario: Action result
-- **WHEN** a save registers 3 providers and skips 1
-- **THEN** the header's first item reports the save with `3 registered, 1 skipped` until the next edit or action
+### Requirement: Only explicit discard abandons the shared draft
+Models, rules, aliases, Settings and group changes SHALL share one draft. Only global `s` persists and applies it. Closing a dirty draft with q or Esc SHALL list up to five concrete changes, an overflow count, and `s save and close`, `d discard and close`, `esc keep editing`. A second q SHALL NOT discard; failed validation or apply SHALL NOT be reported as success. Refresh uses saved settings and preserves all pending edits.
 
-#### Scenario: Counts follow the patterns
-- **WHEN** the draft's patterns select 9 models across 2 providers and 1 model is pinned
-- **THEN** the header shows 2 providers and 10 models
+#### Scenario: Close with six edits
+- **WHEN** a user presses q then q on six pending edits
+- **THEN** the modal still shows five redacted changes and one more; Esc returns to editing, d discards, s saves and closes on success
 
-### Requirement: A key-hint footer that fits the frame
-The hub SHALL show, in its footer, key hints for the active tab in its current mode and for the global actions, each as a key followed by a short action name. The footer SHALL never be wider than the frame: when the hints do not fit, the hints with the lowest priority SHALL be left out first. The hints for the key reference and for closing the hub SHALL always be present, and the hint for saving SHALL always be present while the draft is unsaved. While a text input is active (text filter, pattern, group name) the footer SHALL show only the keys of that input.
+#### Scenario: Clean close
+- **WHEN** the saved draft is unchanged
+- **THEN** q closes immediately
 
-#### Scenario: Models tab at 80 columns
-- **WHEN** the Models tab is active with an unsaved draft at a width of 80
-- **THEN** the footer is exactly 80 columns wide and contains the hints for saving, the key reference and closing
+### Requirement: Settings owns connection setup
+First run without usable config SHALL open Settings inside the hub without requiring a successful discovery call. The existing setup slash command SHALL enter this same tab, not a wizard; there SHALL be no global `c` flow. Settings SHALL edit endpoint (URL ending in /v1), API key, custom provider prefix (slug), refresh interval in minutes (0 disables automatic refresh) and optional legacy usage key. Preserve existing key expression/path semantics and unrelated config. `e`/Enter opens a field in-place; Enter keeps a valid value in the draft, Esc cancels. Required/invalid values SHALL explain the correction without saving. Secret values SHALL be masked during editing and never included in summaries, errors or logs.
 
-#### Scenario: Wide terminal shows more
-- **WHEN** the same tab is rendered at a width of 120
-- **THEN** the footer additionally shows the lower-priority hints, including refresh and setup
+#### Scenario: First connection
+- **WHEN** there is no config and /cliproxy opens
+- **THEN** Settings names the required endpoint, API key and prefix, explains testing and saving and points to Models or Aliases as the next step; cancel does not create a config
 
-#### Scenario: Typing a pattern
-- **WHEN** the user is typing an include pattern
-- **THEN** the footer shows only the keys that apply and cancel the input
+#### Scenario: Invalid endpoint
+- **WHEN** editing a literal endpoint without /v1 and pressing Enter
+- **THEN** the field stays open with a /v1 hint; the saved value is unchanged
 
-#### Scenario: Hints follow the focus
-- **WHEN** the focus moves from the model list to the rules panel
-- **THEN** the footer's hints change to the rules panel's keys
+#### Scenario: Shared draft
+- **WHEN** a user edits a rule, changes a valid field, then switches tabs
+- **THEN** both edits remain unsaved; s persists them together and uses the saved connection, not stale discovery from the old one
 
-### Requirement: A key reference lists every key
-Pressing `?` in any tab SHALL replace the tab body with a reference that lists every key of the active tab, every global key, and the meaning of the markers the tab uses. Any key SHALL close the reference and restore the tab as it was, without performing that key's action, except that when the reference does not fit the body the arrow and page keys SHALL scroll it; its first line and the footer SHALL then say that the arrows scroll and any other key returns.
+### Requirement: Connection tests are non-mutating
+On Settings `t` SHALL test the draft endpoint and key and show a redacted success, failure or validation message in the same tab. A test SHALL NOT save settings, register models, change session state or substitute a draft catalogue for the active saved connection.
 
-#### Scenario: Open and close
-- **WHEN** the user presses `?` on the Usage tab and then presses `q`
-- **THEN** the reference with the Usage keys, the global keys and the marker legend is shown, then the Usage tab is restored and the hub stays open
+#### Scenario: Test before saving
+- **WHEN** a draft key works at a new endpoint
+- **THEN** the result says the catalogue answered; existing registrations and on-disk config remain unchanged
 
-#### Scenario: Reference taller than the body
-- **WHEN** the user presses `?` on the Models tab of a 60×24 hub, whose reference does not fit, and then presses `↓`
-- **THEN** the reference scrolls, its first line reads `Models keys · ↑↓ scroll · any other key returns`, and the next other key restores the tab
+#### Scenario: Failed test
+- **WHEN** a test returns 401
+- **THEN** the result advises checking the key without echoing it and the user can edit and retry
 
-#### Scenario: Hint omitted from the footer
-- **WHEN** a hint was left out of an 80-column footer
-- **THEN** its key is listed in the key reference
+### Requirement: Offline and diagnostic states explain recovery
+On discovery failure the hub SHALL use a matching cached catalogue with its age, or replace the bodies of Models and Aliases with the failure, saved configuration counts and `r` retry, `4` Settings, `5` Diag. Settings, Usage and Diag SHALL remain accessible. Diag SHALL list proxy, API/usage key status, catalogue source and counts, picker registrations, rule matches, alias resolution failures, ownership conflicts, discovery excludes and extension version/config path. Each check SHALL carry a status (fine, warning, broken, unused, or informational), and Selected SHALL explain its significance and remedy. Refresh SHALL retry without applying the draft. Ages/countdowns use `h:mm` below a day, `NдNч` thereafter.
 
-### Requirement: Empty and error states are explicit
-Wherever a tab or panel has nothing to show, the hub SHALL show one line that says why, in dim text, instead of a blank area. An error SHALL be shown as one line with the failure message cut to the width, followed by the key that retries or fixes it. Loading SHALL be shown as a single dim line. No state SHALL leave a tab body empty.
+#### Scenario: No catalogue
+- **WHEN** the proxy refuses a connection and no matching cache exists
+- **THEN** Models and Aliases say the saved setup is untouched rather than reporting zero registered models; Diag identifies the failed check
 
-#### Scenario: Error with recovery key
-- **WHEN** a refresh fails with `connect ECONNREFUSED 127.0.0.1:8317`
-- **THEN** the header's first item shows the failure message and the affected tab names the refresh key
+#### Scenario: Cache then recovery
+- **WHEN** only a cache aged 4h40m exists, then retry succeeds
+- **THEN** the warning shows 4:40 while browsing the cached data and clears for the live catalogue
 
-#### Scenario: Nothing to show
-- **WHEN** the Diagnostics tab has no conflicts and no patterns to report
-- **THEN** each of those sections shows a one-line "none" instead of being omitted or blank
-
-### Requirement: The hub opens when discovery fails
-When `/cliproxy` cannot fetch the catalogue, the hub SHALL still open. If a cached catalogue exists for the configured proxy and key, the hub SHALL use it and the status header SHALL say the catalogue comes from the cache and how old it is. Without a cached catalogue the Models tab SHALL show the discovery error and the key that retries, and the Usage and Diagnostics tabs SHALL remain usable. A successful refresh from inside the hub SHALL replace the cached or empty catalogue.
-
-#### Scenario: Discovery down, cache present
-- **WHEN** discovery fails and a catalogue cached 4 hours 40 minutes ago exists
-- **THEN** the hub opens with that catalogue and the header reports the cache age as `4:40`
-
-#### Scenario: Discovery down, no cache
-- **WHEN** discovery fails and no catalogue is cached
-- **THEN** the hub opens, the Models tab shows the discovery error with the refresh key, and the Diagnostics tab shows the endpoint and key checks
-
-#### Scenario: Recovery
-- **WHEN** the user presses the refresh key and discovery succeeds
-- **THEN** the Models tab shows the fresh catalogue and the cache notice disappears
-
-### Requirement: Unsaved changes are not discarded silently
-When the user closes the hub while the draft has unsaved changes, the hub SHALL stay open and show that there are unsaved changes together with the keys that save or discard them. Pressing the close key a second time SHALL discard the draft and close; saving SHALL clear the warning. A hub without unsaved changes SHALL close on the first key press.
-
-#### Scenario: First close with unsaved edits
-- **WHEN** the user added a pattern and presses `q`
-- **THEN** the hub stays open and shows that unsaved changes would be lost, with the save and discard keys
-
-#### Scenario: Confirmed discard
-- **WHEN** the user presses `q` again
-- **THEN** the hub closes and the config file is unchanged
-
-#### Scenario: Nothing to lose
-- **WHEN** the draft has no unsaved changes and the user presses `q`
-- **THEN** the hub closes at once
-
-### Requirement: Durations in the hub use the established formats
-Every duration the hub shows (countdowns and ages) SHALL be written as `h:mm` when it is under 24 hours and as `NдNч` from 24 hours up, rounded down to the minute.
-
-#### Scenario: Under a day
-- **WHEN** a duration of 4 hours 40 minutes is shown
-- **THEN** it reads `4:40`
-
-#### Scenario: A day or more
-- **WHEN** a duration of 2 days 4 hours is shown
-- **THEN** it reads `2д4ч`
+#### Scenario: Diagnostic warning
+- **WHEN** latest/gemini has no matches
+- **THEN** the Aliases check identifies the definition, explains why it is hidden and points to tab 2

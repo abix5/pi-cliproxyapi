@@ -3,43 +3,55 @@
 ## MODIFIED Requirements
 
 ### Requirement: Aliases are registered as selectable models
-For every alias in the bridge catalogue whose resolved model this extension registers (an explicitly listed model, a model selected by an `include` pattern, or a version of an allowed family, see below) the extension SHALL register a model `latest/<alias>` whose metadata (context window, max tokens, reasoning, input, cost) is copied from the resolved model, with a name that shows the current resolution, e.g. `Opus (latest: claude-opus-5-5)`. An alias whose resolved model is not registered — including one removed by an `exclude` pattern — SHALL NOT be registered.
+The extension SHALL register a selectable model for each resolved local alias, grouped under one Pi provider per alias prefix. The picker name SHALL be `<id> · now <target>` and metadata (context window, max tokens, reasoning, input and cost) SHALL be copied from the concrete target. Suggestions and unresolved aliases SHALL NOT be registered or forwarded to the server.
 
 #### Scenario: Alias listed
-- **WHEN** the catalogue resolves `opus` to `claude-opus-5-5`
-- **THEN** `/model` lists `latest/opus` named `Opus (latest: claude-opus-5-5)` with that model's context window
+- **WHEN** local `latest/opus` resolves to `claude-opus-5-5`
+- **THEN** `/model` lists `latest/opus` named `opus · now claude-opus-5-5` with the target metadata
 
 #### Scenario: No aliases from the bridge
-- **WHEN** the bridge publishes no `aliases`
-- **THEN** no `latest/*` models are registered
+- **WHEN** the bridge publishes no aliases and local `my/cheap` resolves
+- **THEN** `my/cheap` is registered; with no local definitions there are no alias providers
 
-#### Scenario: Alias target selected by a pattern
-- **WHEN** `anthropic` has no listed models and `include: ["claude-opus-*"]`, and the catalogue resolves `opus` to `claude-opus-5-6`
-- **THEN** `claude-opus-5-6` is registered and `/model` lists `latest/opus` named `Opus (latest: claude-opus-5-6)`
+### Requirement: Selecting an alias pins the concrete model for the session
+Starting on or selecting any registered local alias SHALL switch to its concrete provider and id and persist that selection in the session. When the catalogue is older than 30 minutes, the extension SHALL attempt revalidation before binding, waiting at most eight seconds. A resumed session SHALL keep its concrete model rather than re-resolve the alias. No failure SHALL result in sending a local alias id to the proxy.
 
-#### Scenario: Alias target excluded
-- **WHEN** `anthropic` has `include: ["claude-opus-*"]` and `exclude: ["claude-opus-5-6"]`, and the catalogue resolves `opus` to `claude-opus-5-6`
-- **THEN** `claude-opus-5-6` is not registered and `latest/opus` is not listed
+#### Scenario: New session with alias default
+- **WHEN** the default is `latest/opus` resolving to `claude-opus-5-5`
+- **THEN** the session runs on that concrete id and stays there when 5-6 appears
+
+#### Scenario: Next session gets the newest
+- **WHEN** 5-6 is now the eligible latest
+- **THEN** a new session starting on latest/opus binds 5-6
+
+#### Scenario: Resume after the alias advanced
+- **WHEN** a session bound gpt-6.2-sol and the proxy still serves it after restart
+- **THEN** the resumed session uses 6.2 while a new session using the alias binds the newer eligible target
+
+#### Scenario: Bridge catalogue down, model listing up
+- **WHEN** a fallback catalogue still provides eligible concrete candidates for a local rule
+- **THEN** selection resolves locally from available evidence, without using the bridge alias resolution as a routing fallback
+
+#### Scenario: Alias cannot resolve
+- **WHEN** a requested alias is unresolved and the request is visible to the extension
+- **THEN** warn with its name and `/cliproxy → Aliases`; do not select it or dispatch a request by its local name
+
+## REMOVED Requirements
 
 ### Requirement: New versions of an allowed family are allowed automatically
-When the models a built-in provider selects — its explicit model list together with the models its `include` patterns select — contain at least one model matching an alias's published `pattern`, the alias target and every other version of that family the proxy serves that is not older than the oldest selected one SHALL be registered and selectable even if they are neither listed nor matched by an `include` pattern, unless they match one of the provider's `exclude` patterns. Aliases whose family has no selected model SHALL NOT be registered. A `pattern` SHALL be used only when it is inside a safe grammar (anchored `^…$`, literals, `\d+`, `(\d+)`, flat optional groups `(?:…)?`); any other pattern SHALL be ignored with a single warning, and its family is then not auto-allowed.
+**Reason**: A server family or suggestion is not user consent to register every later version.
 
-#### Scenario: New Opus version appears
-- **WHEN** the whitelist contains `claude-opus-5-5` and the bridge resolves `opus` to `claude-opus-5-6`
-- **THEN** `latest/opus` is listed and pins `claude-opus-5-6`, which is registered even though it is not whitelisted
+**Migration**: Import effective legacy aliases once. Current targets and actually bound versions remain selectable, not every intermediate family member. Users who want the whole family can add an include rule.
 
-#### Scenario: Family not allowed
-- **WHEN** no whitelisted model matches the `fable` pattern
-- **THEN** `latest/fable` is not registered
+## ADDED Requirements
 
-#### Scenario: Unsafe pattern
-- **WHEN** the catalogue publishes `^(a+)+$` as an alias pattern
-- **THEN** the pattern is rejected without being run, one warning is logged, and only whitelisted models are registered
+### Requirement: Bound targets stay available after the alias moves
+A successful alias binding SHALL record its concrete target and originating alias in durable local state separate from the configuration. If the target later loses to a newer version, keep it registered while served unless the user turns it off. Where retention is the only reason the row SHALL say `kept · was <alias>`. Refresh alone SHALL NOT create bindings or move a running session.
 
-#### Scenario: Family allowed by an include pattern
-- **WHEN** `openai` has no listed models and `include: ["gpt-6.1-sol"]`, the proxy serves `gpt-6.1-sol` and `gpt-6.2-sol`, and the bridge resolves `gpt-sol` to `gpt-6.2-sol` with a family pattern both match
-- **THEN** `gpt-6.2-sol` is registered and `latest/gpt-sol` pins it
+#### Scenario: Bound versus merely observed
+- **WHEN** an alias binds 5-5, advances past unused 5-6 and now points at 5-7
+- **THEN** 5-5 is kept across restart, 5-7 is current, and 5-6 is not enabled by this alias
 
-#### Scenario: Excluded version is not auto-allowed
-- **WHEN** the whitelist contains `claude-opus-5-5`, `exclude` is `["claude-opus-5-6"]`, and the proxy serves `claude-opus-5-6` and `claude-opus-5-7`, with `opus` resolved to `claude-opus-5-7`
-- **THEN** `claude-opus-5-7` is registered, `claude-opus-5-6` is not, and `latest/opus` pins `claude-opus-5-7`
+#### Scenario: Opt out of retention
+- **WHEN** the user turns off a kept-only model after seeing the resume warning and saves
+- **THEN** it is not reintroduced by retention on the next refresh or restart
