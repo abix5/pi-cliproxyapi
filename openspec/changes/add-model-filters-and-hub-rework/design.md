@@ -187,6 +187,13 @@ the bridge path. The only code change is that `isExcluded` delegates to the D2 m
 same grammar, same results (regression test on `*:*`), no regexp. Diagnostics shows the
 configured list and whether it was applied to the current catalogue.
 
+*Owner decision (2026-11-30): the glob grammar wins over byte-for-byte 0.5.0 results.*
+Outside the `*`-only patterns real configs use (`*:*`, `lproxy/*`), the 0.5.0 RegExp and
+the D2 matcher disagree in three edge cases: `?` was an unescaped regexp quantifier and is
+now a literal; ids longer than 256 characters and patterns longer than 128 characters were
+applied and now never match (so an over-long id is kept in the fallback catalogue). These
+follow the D2 grammar and are accepted; known user configs are unaffected.
+
 *Alternatives.* Deprecate it in favour of a global `exclude` — a breaking rename for no
 gain. Apply it on the bridge path too — a behaviour change for existing users (ids with
 `:` that the bridge lists would disappear).
