@@ -506,9 +506,4 @@ function keepLastKnownAliases(d: Discovery, namespace: string): Discovery {
 }
 
 /** Convenience: flat set of all upstream ids (after server-applied excludes). */
-export function discoveryToIdSet(d: Discovery): Set<string> {
-	const out = new Set<string>();
-	for (const p of d.builtinProviders) for (const m of p.models) out.add(m.id);
-	for (const m of d.customPool) out.add(m.id);
-	return out;
-}
+export { catalogueIds as discoveryToIdSet } from "./model-filter.ts";

@@ -184,11 +184,11 @@ export interface ResolveOptions {
 }
 
 /**
- * Every id the catalogue lists. Same as fetch-models' discoveryToIdSet, kept
- * local: config.ts imports this module, and a runtime import of fetch-models
- * here would close the cycle config → model-filter → fetch-models → cache → config.
+ * Every id the catalogue lists. The single walker: fetch-models re-exports it
+ * as discoveryToIdSet (fetch-models already depends on this module through
+ * compat.ts, so that direction adds no cycle).
  */
-function catalogueIds(d: Discovery): Set<string> {
+export function catalogueIds(d: Discovery): Set<string> {
 	const out = new Set<string>();
 	for (const p of d.builtinProviders) for (const m of p.models) out.add(m.id);
 	for (const m of d.customPool) out.add(m.id);
