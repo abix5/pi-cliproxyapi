@@ -180,6 +180,38 @@ await test("last model retired or excluded: the provider is no longer registered
 	assert.equal(f.setModelCalls.length, 0);
 });
 
+await test("a configured `latest` group whose models retire is unregistered; generated aliases replace it", async () => {
+	const f = fakePi();
+	const cfg = loaded();
+	cfg.customProviders = {
+		latest: { api: "openai-completions", models: [], include: ["glm-*"] },
+	};
+	const glm = [pool("glm-4.7", 200_000), pool("glm-5", 200_000)];
+	await applyAll(f.pi as never, cfg, catalogue([], [], glm));
+	assert.deepEqual(f.ids("latest"), ["glm-4.7", "glm-5"]);
+	// configured → empty pool: the retired models must not stay selectable.
+	await applyAll(f.pi as never, cfg, catalogue([], []));
+	assert.equal(f.registered.has("latest"), false, "configured latest with nothing left is unregistered");
+
+	// configured → generated aliases: the alias provider replaces the group.
+	await applyAll(f.pi as never, cfg, catalogue([], [], glm));
+	assert.deepEqual(f.ids("latest"), ["glm-4.7", "glm-5"]);
+	const withAliases = catalogue([], ["gpt-6.2-sol"], glm);
+	withAliases.aliases = [{ alias: "gpt-sol", model: "gpt-6.2-sol", provider: "codex" }];
+	const plain = loaded();
+	plain.builtinProviders = { openai: { enabled: true, models: ["gpt-6.2-sol"] } };
+	plain.customProviders = {};
+	await applyAll(f.pi as never, plain, withAliases);
+	const aliasIds = f.ids("latest");
+	assert.ok(aliasIds.length > 0, "alias provider registered");
+	assert.ok(!aliasIds.some((id) => id.startsWith("glm-")), `group models gone: ${aliasIds.join(",")}`);
+	// aliases → configured again → empty: still reconciled.
+	await applyAll(f.pi as never, cfg, catalogue([], [], glm));
+	assert.deepEqual(f.ids("latest"), ["glm-4.7", "glm-5"]);
+	await applyAll(f.pi as never, cfg, catalogue([], []));
+	assert.equal(f.registered.has("latest"), false);
+});
+
 await test("pattern-selected models take catalogue metadata and overrides", async () => {
 	const f = fakePi();
 	await applyAll(

@@ -33,8 +33,10 @@ let lastPatternSelected = new Map<string, Set<string>>();
  * Providers the previous apply registered, per extension handle. Pi replaces
  * a provider's models only when it is registered again, so a provider that
  * now selects nothing (last model retired or excluded, group removed) is
- * unregistered explicitly. Only names this extension registered are touched;
- * `latest` is reconciled by the alias code.
+ * unregistered explicitly. Only names this extension registered are touched.
+ * `now` holds configured providers only, so `latest` is tracked here exactly
+ * when a configured group of that name was registered; the generated alias
+ * provider is reconciled by the alias code.
  */
 const lastRegistered = new WeakMap<object, Set<string>>();
 
@@ -44,9 +46,7 @@ function unregisterStale(pi: ExtensionAPI, now: ReadonlySet<string>): void {
 		pi.unregisterProvider(name);
 		log.info(`${name}: unregistered — it no longer selects any model`);
 	}
-	const kept = new Set(now);
-	kept.delete(ALIAS_PROVIDER);
-	lastRegistered.set(pi, kept);
+	lastRegistered.set(pi, new Set(now));
 }
 
 function hasPatterns(list: readonly string[] | undefined): boolean {
