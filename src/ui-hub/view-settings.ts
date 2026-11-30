@@ -90,7 +90,9 @@ export function settingsView(
 	const edit = () => {
 		input = new Input();
 		input.focused = true;
-		input.setValue(values(cfg)[row]!);
+		const existing = values(cfg)[row]!;
+		// Invalid legacy URLs can contain credentials. Replace, never echo them.
+		input.setValue(row === 0 && fieldError(0, existing) ? "" : existing);
 		error = "";
 	};
 	const keep = () => {
@@ -142,7 +144,7 @@ export function settingsView(
 			const first = firstRun(),
 				label = fields[row]!;
 			if (input) {
-				const secret = row === 1 || row === 4;
+				const secret = row === 1 || row === 4 || (row === 0 && !!fieldError(0, input.getValue()));
 				const val = secret
 					? (input.getValue() ? "••••••••" : "") + "█"
 					: input.render(Math.max(8, w - 24))[0]!.replace(/^> /, "");
@@ -171,7 +173,9 @@ export function settingsView(
 				...fields.map((f, i) => {
 					const raw = v[i];
 					const value =
-						i === 1 || i === 4
+						i === 0 && raw && fieldError(0, raw)
+							? "invalid endpoint · e replaces it"
+						: i === 1 || i === 4
 							? raw
 								? "configured · masked"
 								: i === 4

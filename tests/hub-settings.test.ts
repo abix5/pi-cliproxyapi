@@ -335,4 +335,15 @@ await test("pending offline alias adoption cannot erase or preempt a live import
 		assert.deepEqual(loadConfig().aliases?.map(a=>a.name),["latest/opus","latest/private-family"]);
 	});
 });
+await test("Settings never paints credentials in loaded or pasted endpoint text",async()=>{
+	const raw=legacyCfg();
+	raw.proxy.endpoint=`https://user:${secret}@example.test/v1?token=${secret}#${secret}`;
+	writeFileSync(CONFIG_PATH,JSON.stringify(raw));
+	await open("cliproxy-setup",async h=>{
+		render(h); keys(h,"e"); render(h);
+		keys(h,"\x15",`https://fixture.test/v1?token=${secret}`); render(h);
+		keys(h,enter); render(h); keys(h,esc); render(h);
+		assert.ok(loadConfig().proxy.endpoint === raw.proxy.endpoint);
+	});
+});
 done("hub-settings");
