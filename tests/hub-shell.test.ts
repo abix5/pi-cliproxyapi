@@ -56,4 +56,35 @@ await test("long error keeps recovery key and oversized footer stays within bord
 	assert.equal(visibleWidth(bottom), 60);
 	assert.ok(bottom.endsWith("╯"));
 });
+await test("a multi-line status message stays on one header line", () => {
+	for (const width of [60, 80, 120, 170]) {
+		const header = statusHeader(
+			theme,
+			{
+				state: "refresh failed: Unexpected token '<', \"<html>\n<head>\" is not valid JSON\r\n\tend",
+				counts: "2 providers\n· 10 models",
+				endpoint: "http://proxy\n.test",
+				key: "key ✓",
+			},
+			width,
+		);
+		assert.doesNotMatch(header, /[\r\n\t]/, `width ${width}`);
+		assert.equal(visibleWidth(header), width);
+	}
+});
+await test("state survives when state plus counts overflow the width", () => {
+	const header = statusHeader(
+		theme,
+		{
+			state: `● unsaved · ${"refresh failed ".repeat(3)}`,
+			counts: "12 providers · 340 models",
+			endpoint: "http://proxy.test",
+			key: "key ✓",
+		},
+		60,
+	);
+	assert.match(header.trimStart(), /^● unsaved · refresh failed/);
+	assert.doesNotMatch(header, /providers/);
+	assert.equal(visibleWidth(header), 60);
+});
 done("hub-shell");

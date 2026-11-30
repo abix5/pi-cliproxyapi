@@ -55,7 +55,13 @@ export function statusHeader(
 	items: HeaderItems,
 	width: number,
 ): string {
-	const { state, counts, endpoint, key } = items;
+	// Messages (refresh errors especially) may carry line breaks or tabs; the
+	// header is one terminal line, so fold them into spaces.
+	const oneLine = (s: string) => s.replace(/[\r\n\t]+/g, " ");
+	const state = oneLine(items.state);
+	const counts = oneLine(items.counts);
+	const endpoint = oneLine(items.endpoint);
+	const key = oneLine(items.key);
 	const gap = theme.fg("dim", " · ");
 	const join = (...parts: string[]) => ` ${parts.filter(Boolean).join(gap)}`;
 	let line = join(state, counts, endpoint, key);
