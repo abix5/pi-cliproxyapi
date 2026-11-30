@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Input, matchesKey } from "@earendil-works/pi-tui";
-import { resolveConfigValue, type ProxyConfig } from "../config.ts";
+import { CONFIG_PATH, resolveConfigValue, type ProxyConfig } from "../config.ts";
 import { testCatalogue } from "../fetch-models.ts";
 import { takeSlice } from "./shell.ts";
 import type { HubView } from "./types.ts";
@@ -31,6 +31,7 @@ function values(cfg: ProxyConfig) {
 	];
 }
 function fieldError(i: number, s: string) {
+	if (i === 2 && !s && existsSync(CONFIG_PATH)) return ""; // Existing groups default to bare names.
 	if (!s && i !== 4) return `${fields[i]} is required.`;
 	if (i === 0) {
 		try {
@@ -183,6 +184,8 @@ export function settingsView(
 									: "not set · required"
 							: i === 3 && raw === "0"
 								? "0 · automatic refresh off"
+								: i === 2 && !raw && existsSync(CONFIG_PATH)
+								? "no prefix · default"
 								: raw || "not set · required";
 					return ` ${i === row ? "▶" : " "} ${f.padEnd(15)}  ${value}`;
 				}),

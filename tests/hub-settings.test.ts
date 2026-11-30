@@ -373,4 +373,16 @@ await test("fresh hub previews the real binding journal without registering prov
 		assert.equal(registrations.length,before);
 	});
 });
+await test("established prefixless connection opens Models and saves without inventing a prefix",async()=>{
+	const cfg=legacyCfg(); delete (cfg.proxy as {providerPrefix?:string}).providerPrefix;
+	writeFileSync(CONFIG_PATH,JSON.stringify({...cfg,aliases:[]}));
+	globalThis.fetch=async()=>Response.json(liveDoc("claude-opus-5-5"));
+	await open("cliproxy",async h=>{
+		assert.match(render(h),/\[1 Models\]/);
+		keys(h,"4"); assert.match(render(h),/no prefix/i);
+		keys(h,down,down,down); type(h,"11"); keys(h,"s"); await pause();
+		assert.equal(loadConfig().refreshIntervalMinutes,11);
+		assert.equal(loadConfig().proxy.providerPrefix,undefined);
+	});
+});
 done("hub-settings");
