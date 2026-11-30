@@ -155,6 +155,8 @@ installing it into CliProxyAPI.
 - **Custom provider groups** — create named groups (e.g. `corp-glm`, `corp-gemini`) for proxy-only models with automatic metadata from [models.dev](https://models.dev)
 - **Exclusive model pool** — a model assigned to one group automatically disappears from others, grouped by `owned_by` with type-to-filter (`/`)
 - **Live save state** — the header shows `● unsaved` while you edit and `✓ settings saved` after `s`, no console noise
+- **Model filters** — `include` / `exclude` glob patterns per provider register every served model that matches (e.g. `claude-opus-*`), with a live match preview in the hub
+- **Reworked hub** — Models tab with providers, rules and models panels (flip a model on or off with one key), grouped Usage tab whose summary equals the footer, per-tab `?` key reference, and a footer that refits narrow terminals
 - **Setup wizard** — `/cliproxy-setup` configures endpoint, API key, and provider prefix interactively
 
 ## Commands
@@ -317,6 +319,11 @@ stage and is not deprecated: it removes ids from the catalogue only when the
 extension builds it from the plain `/v1/models` listing (fallback path; the
 bridge catalogue applies its own server-side excludes). It uses the same glob
 grammar. An id it removed is not a candidate, so no `include` can bring it back.
+
+> **Also changed since 0.5.0.** `discoveryExcludes` uses the same glob grammar:
+> `*` is the only wildcard and `?` is a literal character (0.5.0 treated it as a
+> regular-expression quantifier). The default `*:*` and patterns such as
+> `lproxy/*` behave as before.
 
 > **Mixed versions.** Release 0.5.0 does not know these keys. If a 0.5.0
 > instance shares this config file and saves it (for example from its hub), it

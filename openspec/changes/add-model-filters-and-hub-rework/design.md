@@ -223,6 +223,8 @@ precedes an alias pin when the catalogue is older than 30 minutes. Headless chil
 evaluate the patterns against the cached catalogue, off the network, as they do for
 explicit lists. Newly selected ids are logged at info level; there is no UI notification.
 
+*Decision (R5, 2026-11-30).* When the proxy endpoint or key change while a refresh is in flight, its result is not applied (the catalogue belongs to the old credentials); the next refresh picks it up.
+
 ### D8. Sessions are not touched
 
 No filter code path calls `pi.setModel`. `registerAliasPin` and the resume behaviour are
@@ -311,6 +313,8 @@ exactly as it was (not marked unsaved) and the hub status line shows `no pattern
 this id · disable the provider or unpin it`. Unpinning such an id that nothing else selects
 still works. No grammar change (no `\*` escape, no literal list).
 
+*Decision (R6, 2026-11-30).* The refusal also covers ids with leading or trailing spaces, not only ids containing `*` or over-long ones.
+
 *Unsupported API in the hub (owner decision 2026-11-30).* A custom group whose `api`, or an
 enabled built-in whose effective API, is outside the allowlist registers nothing and owns
 no pool model. The resolver reports it (`builtinUnsupportedApi`, `customUnsupportedApi`)
@@ -321,6 +325,8 @@ Activating a row of such a provider is refused before the draft is touched (`fli
 returns `refused`, status line `unsupported API · nothing here can be registered`): a pin
 there would register nothing and, in a custom group, would take the model away from the
 group where it works.
+
+*Decision (R7, 2026-11-30).* The `unsupported API` reason may be truncated in a narrow row like any other reason; the `⚠` on the provider row carries the signal.
 
 Pattern input: an inline editor in the rules panel. While it is open the model list shows
 the D4 diff — `newly on` rows highlighted for an include draft, `turning off` rows for an
