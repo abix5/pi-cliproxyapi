@@ -12,7 +12,6 @@ import type {
 import {
 	ALIAS_PROVIDER,
 	applyAliases,
-	autoAllowedModels,
 	forgetAliases,
 	buildAliasProvider,
 	type RegisteredProvider,
@@ -25,6 +24,36 @@ import { resolveConfigValue } from "./config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "./fetch-models.ts";
 import { discoveryToIdSet } from "./fetch-models.ts";
 import { log } from "./log.ts";
+import { resolveSelection, type SelectionRow } from "./model-filter.ts";
+
+/** Pattern-selected ids of the previous apply, per provider, to log new ones. */
+let lastPatternSelected = new Map<string, Set<string>>();
+
+function hasPatterns(list: readonly string[] | undefined): boolean {
+	return Array.isArray(list) && list.length > 0;
+}
+
+/** Why a provider that has candidates still registers nothing. */
+function nothingSelectedReason(legacy: string, include: readonly string[] | undefined): string {
+	return hasPatterns(include)
+		? `no listed model and no model matching include ${JSON.stringify(include)} is present on proxy`
+		: legacy;
+}
+
+/** Log ids a pattern selects now that it did not select on the previous apply. */
+function logNewlySelected(
+	key: string,
+	provider: string,
+	rows: readonly SelectionRow[],
+	next: Map<string, Set<string>>,
+): void {
+	const ids = rows.filter((r) => r.on && r.reason === "include").map((r) => r.id);
+	if (ids.length === 0) return;
+	const before = lastPatternSelected.get(key);
+	const fresh = ids.filter((id) => !before?.has(id));
+	if (fresh.length > 0) log.info(`${provider}: selected by pattern ${fresh.join(", ")}`);
+	next.set(key, new Set(ids));
+}
 
 export interface ApplyReport {
 	registered: Array<{ provider: string; modelCount: number; api: Api }>;
@@ -49,6 +78,10 @@ export async function applyAll(
 		);
 		return report;
 	}
+	// Explicit lists, include / exclude patterns and alias families, resolved
+	// once; the hub preview and Diagnostics read the same rows.
+	const selection = resolveSelection(cfg, discovery);
+	const patternSelected = new Map<string, Set<string>>();
 
 	// -------- builtin providers (anthropic, openai, etc.)
 	const builtinByName = new Map<
@@ -88,7 +121,10 @@ export async function applyAll(
 			report.skipped.push({ provider: name, reason: "disabled" });
 			continue;
 		}
-		if (!Array.isArray(p.models) || p.models.length === 0) {
+		if (
+			(!Array.isArray(p.models) || p.models.length === 0) &&
+			!hasPatterns(p.include)
+		) {
 			report.skipped.push({ provider: name, reason: "empty whitelist" });
 			continue;
 		}
@@ -125,17 +161,15 @@ export async function applyAll(
 			thinkingLevelMap?: any;
 		}
 		const selected: MergedModel[] = [];
-		// New versions of a whitelisted family, so `latest/*` can pin them.
-		const autoAllowed = autoAllowedModels(
-			discovery.aliases,
-			name,
-			p.models,
-			Array.from(proxyById.keys()),
-		);
+		// Listed ids in config order, then pattern matches in catalogue order,
+		// then new versions of a selected family (so `latest/*` can pin them).
+		const rows = selection.builtin.get(name) ?? [];
+		const autoAllowed = rows.filter((r) => r.on && r.reason === "family").map((r) => r.id);
 		if (autoAllowed.length > 0) {
 			log.info(`${name}: allowing new family versions ${autoAllowed.join(", ")}`);
 		}
-		for (const id of [...p.models, ...autoAllowed]) {
+		logNewlySelected(`builtin:${name}`, name, rows, patternSelected);
+		for (const { id } of rows.filter((r) => r.on)) {
 			if (!proxyIds.has(id)) continue;
 			const c = catalogById.get(id);
 			const px = proxyById.get(id);
@@ -173,7 +207,7 @@ export async function applyAll(
 		if (selected.length === 0) {
 			report.skipped.push({
 				provider: name,
-				reason: "no whitelisted models present on proxy",
+				reason: nothingSelectedReason("no whitelisted models present on proxy", p.include),
 			});
 			continue;
 		}
@@ -240,13 +274,22 @@ export async function applyAll(
 			});
 			continue;
 		}
-		const present: CustomProviderModelConfig[] = c.models.filter((m) =>
-			proxyIds.has(m.id),
-		);
+		// Listed models in config order, then pattern matches in pool order. A
+		// pattern-selected model has no config entry: pool metadata applies.
+		const rows = selection.custom.get(name) ?? [];
+		logNewlySelected(`custom:${name}`, name, rows, patternSelected);
+		const present: CustomProviderModelConfig[] = rows
+			.filter((r) => r.on && proxyIds.has(r.id))
+			.map(
+				(r) =>
+					(r.reason === "pinned" ? c.models.find((m) => m.id === r.id) : undefined) ?? {
+						id: r.id,
+					},
+			);
 		if (present.length === 0) {
 			report.skipped.push({
 				provider: name,
-				reason: "no configured models present on proxy",
+				reason: nothingSelectedReason("no configured models present on proxy", c.include),
 			});
 			continue;
 		}
@@ -345,6 +388,7 @@ export async function applyAll(
 		}
 	}
 
+	lastPatternSelected = patternSelected;
 	log.info(
 		`applyAll: registered ${report.registered.length} providers, skipped ${report.skipped.length}`,
 	);
