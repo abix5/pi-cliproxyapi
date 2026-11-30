@@ -247,6 +247,48 @@ await test("extension model_select handler returns while the bridge never answer
 	assert.ok(statuses.at(-1)?.includes("5h"), "painted from cache");
 });
 
+await test("extension: session_start refits the footer on terminal resize, shutdown stops it", async () => {
+	// Reuses the config and caches written by the previous test.
+	const { default: cliproxyapi } = await import("../index.ts");
+	const handlers: Record<string, Array<(e: unknown, c: unknown) => unknown>> = {};
+	await cliproxyapi({
+		on(name: string, h: (e: unknown, c: unknown) => unknown) {
+			(handlers[name] ??= []).push(h);
+		},
+		registerProvider() {},
+		unregisterProvider() {},
+		registerCommand() {},
+		setModel: async () => true,
+	} as unknown as Parameters<typeof cliproxyapi>[0]);
+	const stdout = process.stdout as unknown as { columns?: number };
+	const saved = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+	Object.defineProperty(process.stdout, "columns", { value: 120, writable: true, configurable: true });
+	try {
+		const baseline = process.stdout.listenerCount("resize");
+		const { ui, statuses } = fakeUi();
+		const ctx = {
+			hasUI: true,
+			ui,
+			model: ANTHROPIC,
+			sessionManager: { getSessionId: () => "s2" },
+			modelRegistry: { find: () => undefined },
+		};
+		for (const h of handlers.session_start ?? []) await h({ reason: "startup" }, ctx);
+		assert.equal(process.stdout.listenerCount("resize"), baseline + 1, "listener installed");
+		const wide = statuses.at(-1);
+		assert.ok(wide?.includes("↻"), `full segment at 120 columns: ${wide}`);
+		stdout.columns = 20;
+		process.stdout.emit("resize");
+		const narrow = statuses.at(-1);
+		assert.ok(narrow?.includes("5h") && !narrow.includes("↻"), `refit at 20 columns: ${narrow}`);
+		for (const h of handlers.session_shutdown ?? []) await h({}, ctx);
+		assert.equal(process.stdout.listenerCount("resize"), baseline, "listener removed");
+	} finally {
+		if (saved) Object.defineProperty(process.stdout, "columns", saved);
+		else delete (process.stdout as unknown as { columns?: number }).columns;
+	}
+});
+
 done("quota-footer.test.ts");
 // The never-answering fetches leave abort timers behind; do not wait for them.
 process.exit();
