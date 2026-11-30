@@ -61,7 +61,9 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 				if (!collapsed && d.accounts.length) {
 					const current = providerToUsageKey(deps.provider?.() ?? "");
 					const groups = providers();
-					collapsed = new Set(current && groups.size > 1 && groups.has(current)
+					// Focus the session's provider only when it has quota windows to show.
+					const hasWindows = d.accounts.some(a => a.provider === current && (a.groups?.length ?? 0) > 0);
+					collapsed = new Set(current && groups.size > 1 && hasWindows
 						? [...groups].filter(p => p !== current) : []);
 				}
 				status = "ready";

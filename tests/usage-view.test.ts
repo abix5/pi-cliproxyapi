@@ -6,7 +6,7 @@ import type { UsageDocument } from "../src/fetch-usage.ts";
 import { buildUsageView } from "../src/ui-hub/view-usage.ts";
 
 const doc: UsageDocument = { schemaVersion: 1, generatedAt: new Date().toISOString(), unsupportedProviders: [],
-	accounts: ["claude", "codex"].map(provider => ({ provider, account: provider, label: `${provider}@test`,
+	accounts: ["claude", "codex"].map(provider => ({ provider, account: provider, authIndex: provider, label: `${provider}@test`,
 		status: "active", disabled: false, unavailable: false, supported: true, success: 1, failed: 0, lastRequestAt: null,
 		groups: [{ id: "five-hour", label: "Session", remainingFraction: 0.5, resetTime: "" }],
 	})),
@@ -57,6 +57,11 @@ await test("No accounts: single line with recovery", async () => {
 await test("Legend moved: only key reference explains markers and pace", async () => {
 	const { text, view } = setup(); await loaded(); assert.doesNotMatch(text(), /legend:|routes new requests/);
 	for (const marker of ["●", "⚠", "⊘", "▶", "◆", "↻", "pace", "%/h"]) assert.ok(view.help().legend.includes(marker), marker);
+});
+await test("Session provider whose accounts report no windows: expand all", async () => {
+	const noCodexWindows = async () => ({ ...doc, accounts: doc.accounts.map(a => a.provider === "codex" ? { ...a, groups: [] } : a) });
+	const { text } = setup("openai", noCodexWindows); await loaded();
+	assert.match(text(), /claude@test/); assert.match(text(), /codex@test/);
 });
 await test("A tall account scrolls to its last window with Down, PgDn and End, and back up", async () => {
 	const windows = Array.from({ length: 20 }, (_, i) => ({
