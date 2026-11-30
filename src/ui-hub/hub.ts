@@ -233,6 +233,9 @@ export function buildHub(
 		const request = ++generation;
 		if (activeIdx === 4) diagnostics.onActivate?.();
 		const cfgAtFetch = loadConfig();
+		// Usage can retry through the legacy sidecar with no discovery API key.
+		Object.assign(usageConfig, cfgAtFetch);
+		usage.reload();
 		const key = resolveConfigValue(cfgAtFetch.proxy.apiKey);
 		if (!key || !cfgAtFetch.proxy.endpoint) {
 			catalogueStatus = {
@@ -245,8 +248,6 @@ export function buildHub(
 			flash = "Configure and save the connection first";
 			return;
 		}
-		Object.assign(usageConfig, cfgAtFetch);
-		usage.reload();
 		refreshError = "";
 		flash = "refreshing…";
 		let answered = false;

@@ -109,7 +109,7 @@ await test("bridge response: malformed entries are dropped, renders do not throw
 	assert.ok(footer, "aggregate shown: the bound account has no groups");
 	assert.equal(footer!.includes("NaN"), false, footer!);
 	assert.equal(tab.includes("NaN"), false);
-	assert.ok(tab.includes("pace: collecting"));
+	assert.doesNotMatch(tab, /pace: collecting/);
 });
 
 await test("non-finite numbers count as absent", () => {

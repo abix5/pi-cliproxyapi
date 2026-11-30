@@ -1,7 +1,7 @@
 // Usage view owns selection, scrolling and expansion across refreshes.
 // The /api/usage document is fetched lazily the first time the tab is opened.
 
-import { matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 import type { ProxyConfig } from "../config.ts";
 import { resolveConfigValue } from "../config.ts";
@@ -14,7 +14,7 @@ import {
 import { pad } from "../ui-picker/render-text.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
 import { providerToUsageKey } from "../status-quota.ts";
-import { accountDetails, renderUsage, type UsageRow } from "../ui-usage.ts";
+import { accountDetails, renderUsage, selectedWarning, type UsageRow } from "../ui-usage.ts";
 import { clampOffset, stateLine, takeSlice } from "./shell.ts";
 import { heading } from "./models-rows.ts";
 import { formatClock } from "../quota-format.ts";
@@ -33,6 +33,20 @@ export interface UsageViewDeps {
 export interface UsageView extends HubView {
 	/** Drop the cache and refetch (called by the hub's global refresh). */
 	reload(): void;
+}
+
+// Only known causes reach the screen: a thrown message may contain an endpoint,
+// key, shell command or server response. Never print it verbatim.
+function fetchFailure(e: unknown): string {
+	const msg = e instanceof Error ? e.message : "";
+	const http = msg.match(/\breturned ([1-5]\d\d)\b/);
+	if (http) return `HTTP ${http[1]}`;
+	if (/timeout|timed out/i.test(msg)) return "request timed out";
+	if (/ECONNREFUSED/i.test(msg)) return "connection refused";
+	if (msg.includes("not a valid URL")) return "invalid endpoint";
+	if (msg.includes("no usage source")) return "usage source not configured";
+	if (msg.includes("unexpected payload")) return "unexpected response";
+	return "could not reach usage endpoint";
 }
 
 export function buildUsageView(deps: UsageViewDeps): UsageView {
@@ -72,7 +86,7 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 			})
 			.catch((e: unknown) => {
 				if (request !== generation) return;
-				errMsg = e instanceof Error ? e.message : String(e);
+				errMsg = fetchFailure(e);
 				status = "error";
 				tui.requestRender();
 			});
@@ -82,8 +96,8 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		const width = Math.max(1, lastWidth - 2); // cursor gutter
 		const state = (kind: "loading" | "error" | "empty", msg: string, recovery?: string): UsageRow[] =>
 			[{ kind: "note", text: stateLine(theme, kind, msg, width, recovery) }];
-		if (status === "error") return state("error", errMsg, "r retry · 4 Settings");
-		if (status !== "ready" || !doc) return state("loading", "loading usage…");
+		if (status === "error") return state("error", `Usage fetch failed: ${errMsg}`, "r retry · 4 Settings");
+		if (status !== "ready" || !doc) return state("loading", "Fetching usage…");
 		if (!doc.accounts.length) return state("empty", "proxy reports no accounts", "r refresh · 4 Settings");
 		return renderUsage(doc, { collapsed, sessionProvider: sessionProvider(), verbose, width });
 	}
@@ -105,10 +119,13 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		const now = Date.now();
 		const title = heading(theme, `Usage ── as of ${formatClock(doc.generatedAt, now) ?? "—"} · ◆ the account serving this session`, width);
 		const a = row.account;
+		const label = a && truncateToWidth(a.label, 26, "…");
 		const info = row.kind === "account" && a
-			? `${a.label} · ${row.provider} · ${accountDetails(a, doc.routing?.strategy, now)}`
-			: `${row.provider} · ${a ? `lowest remaining: ${a.label}` : "no active quota windows"}`;
-		const selected = [heading(theme, "Selected", width), ...wrapTextWithAnsi(info, width - 2).map(l => ` ${l}`)];
+			? `${label} · ${row.provider} · ${accountDetails(a, doc.routing?.strategy, now)}`
+			: `${row.provider} · ${a ? `lowest remaining: ${label}` : row.emptyReason}`;
+		const warning = a && selectedWarning(a, now);
+		const selected = [heading(theme, "Selected", width), ...[info, warning].flatMap(text =>
+			text ? wrapTextWithAnsi(text, width - 2).map(l => ` ${l}`) : [])];
 		// Leave the cursor a viewport even on a tiny terminal or with a very long label.
 		const footer = height >= 5 ? selected.slice(0, Math.min(4, height - 3)) : [];
 		const header = height >= 5 ? [title] : [];

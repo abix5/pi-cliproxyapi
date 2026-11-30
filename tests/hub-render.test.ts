@@ -442,7 +442,7 @@ await test("command rejects another key's cache; Models shows retry, other tabs 
 				assert.ok(page.includes(text), text);
 		}
 		h.handleInput("3");
-		assert.match(lines(), /loading usage/);
+		assert.match(lines(), /Fetching usage/);
 		h.handleInput("5");
 		const diag = diagRender(h, "unreachable");
 		assert.match(diag, /✗ Proxy/);

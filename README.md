@@ -65,18 +65,17 @@ Green ≥ 70%, yellow 30–69%, red < 30%. The **Usage** tab breaks the same dat
 down per account and answers "how fast and until when":
 
 ```text
-▌ claude
-  ● daniil@example.com  ✓12 ✗0  ◆ this session
-    [██████░░░░░░░░░░░░]  31%  5h Session       ↻4:40    2.1x  20%/h  out 14:20
-    [███████████████░░░]  81%  7d Weekly        ↻2д4ч    0.4x   2%/h  lasts
-    [███████████████░░░]  81%  7d Fable         ↻2д4ч    pace: collecting
+▾ claude  1 account  5h 31% ↻4:40 ⚠ 2.1x
+  ● ◆ daniil@example.com  serves new requests
+    5h Session  [███░░░░░░░]  31%  ↻4:40 ⚠ 2.1x · out 14:20
+    7d Weekly   [████████░░]  81%  ↻2д4ч
+    7d Fable    [████████░░]  81%  ↻2д4ч
 ```
 
-Per window: remaining, reset countdown, pace multiplier, burn per hour (percent
-of the window) and the clock time it runs out — or `lasts` when the pace is
-sustainable. `pace: collecting` means the bridge does not have enough history
-yet (about 15 minutes). `◆ this session` marks the account serving the
-current session.
+Each window shows its remaining quota and reset countdown. A warning appears
+only at or above the sustainable pace (1.0x): yellow below 1.5x, red from 1.5x.
+When available, `out` gives the projected exhaustion time. `◆` marks the
+account serving this session, not necessarily the one serving new requests.
 
 ## `latest/*` models
 
@@ -148,7 +147,7 @@ installing it into CliProxyAPI.
 
 ## Features
 
-- **Live quota** — status-line windows for the model in use with reset countdown and a pace warning, per-account bars with burn rate and forecast in the **Usage** tab, no LLM call
+- **Live quota** — status-line windows for the model in use with reset countdown and a pace warning, per-account bars with shortage forecasts in the **Usage** tab, no LLM call
 - **`latest/*` aliases** — pick a model family; each session pins the newest concrete model
 - **Unified hub** — Models, Aliases, Usage, Settings and Diag share one overlay and draft.
 - **Built-in provider routing** — whitelist which Anthropic / OpenAI / etc. models are available through the proxy
@@ -182,7 +181,7 @@ If discovery fails, the hub opens with the last catalogue cached for the same pr
 
 A missing manual choice is marked `✕ not on proxy`: it never counts, and Space removes it. Includes and excludes never override a manual choice. A kept model supports earlier sessions; turning it off can prevent them resuming.
 
-**Usage tab** — each folded provider shows its account count and the windows of the one account with the least quota left. The footer separately follows routing. The session’s provider comes first and starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown, pace, burn per hour and exhaustion forecast; `◆` marks the bound account.
+**Usage tab** — each folded provider shows its account count and the windows of the one account with the least quota left. The footer separately follows routing. The session’s provider comes first and starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown and (only for a shortage) pace and exhaustion forecast; `◆` marks the bound account.
 
 Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `f`. Page with `PgUp`/`PgDn` (`b` also pages up); jump to the first or last header with `Home`/`End` or `g`/`G`. Selected shows priority, weight when relevant, request counts and last request time. Use `v` to show these details, full errors and disabled accounts in the list, or `?` for keys. If usage fails to load, `r` retries and `4` opens Settings.
 

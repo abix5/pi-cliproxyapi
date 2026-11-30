@@ -1,4 +1,4 @@
-// Usage tab rows: running out, lasts, collecting, session marker; widths 80/120.
+// Usage rows: only shortages get a forecast; widths 80/120.
 import { DAY, done, HOUR, MIN, plain, test } from "./_env.ts";
 
 import assert from "node:assert/strict";
@@ -100,23 +100,22 @@ for (const width of [80, 120]) {
 		assert.match(row, /\[█+░+\]\s+31%/);
 		assert.ok(row.includes("↻4:40"), row);
 		assert.ok(row.includes("2.1x"), row);
-		assert.ok(row.includes("20%/h"), row);
+		assert.ok(!row.includes("%/h"), row);
 		assert.ok(row.includes("out 14:20"), row);
-		assert.ok(/\x1b\[38;5;167m\s*2\.1x/.test(rowOf(lines, "5h Session")), "2.1x red");
+		assert.ok(/\x1b\[38;5;167m⚠ 2\.1x/.test(rowOf(lines, "5h Session")), "2.1x red");
 	});
 
 	await test(`[${width}] window that lasts`, () => {
 		const row = plain(rowOf(lines, "7d Weekly"));
 		assert.ok(row.includes("↻2д4ч"), row);
-		assert.ok(row.includes("0.4x"), row);
-		assert.ok(row.includes("lasts"), row);
+		assert.doesNotMatch(row, /[0-9]x|lasts|collecting/);
 		assert.ok(!row.includes("out "), row);
 	});
 
 	await test(`[${width}] not enough history`, () => {
 		const raw = rowOf(lines, "7d Fable");
-		assert.ok(plain(raw).includes("pace: collecting"), plain(raw));
-		assert.ok(raw.includes("\x1b[38;5;240mpace: collecting"), "dim");
+		assert.doesNotMatch(plain(raw), /[0-9]x|lasts|collecting/);
+		assert.match(plain(raw), /81%.*↻2д4ч/);
 	});
 
 	await test(`[${width}] session account marked, other not`, () => {
@@ -182,5 +181,15 @@ await test("Verbose error at 80 columns wraps the entire message", () => {
 	assert.ok(parts.length > 2);
 	assert.equal(parts.map(r => plain(r.text)).join("").replace(/\s/g, ""), error.replace("dont-leak", "[redacted]").replace(/\s/g, ""));
 	for (const r of rows) assert.ok(visibleWidth(r.text) <= budget);
+});
+await test("Shortage boundaries use unrounded multiplier for both color and visibility", () => {
+	const base = DOC.accounts[0]!.groups![0]!;
+	for (const [multiplier, expect] of [[0.9999, null], [1, "179m⚠ 1.0x"], [1.4999, "179m⚠ 1.4x"], [1.5, "167m⚠ 1.5x"]] as const) {
+		const g = { ...base, pace: { ...base.pace!, multiplier, exhaustAt: undefined } };
+		const rows = usageRows({ ...DOC, accounts: [account("d1", "user", [g])] }, { width: 76, now: NOW });
+		const window = rows.find(r => r.kind === "window")!.text;
+		if (expect) assert.ok(window.includes(expect), window); else assert.doesNotMatch(window, /⚠|[0-9]x/);
+		assert.doesNotMatch(window, /out /, "no invented exhaustion time");
+	}
 });
 done("ui-usage.test.ts");

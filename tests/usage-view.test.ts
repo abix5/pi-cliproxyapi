@@ -24,7 +24,7 @@ function setup(provider = "anthropic", fetchUsage = async () => doc) {
 const loaded = () => new Promise<void>(resolve => setImmediate(resolve));
 await test("Session on Anthropic; loading, then only claude expanded", async () => {
 	const { text } = setup();
-	assert.match(text(), /^.*loading usage…$/);
+	assert.match(text(), /^.*Fetching usage…$/);
 	await loaded();
 	assert.match(text(), /claude@test/); assert.match(text(), /▸ codex/); assert.doesNotMatch(text(), /● codex@test/);
 });
@@ -45,9 +45,9 @@ await test("Collapse and expand from account; cursor follows and windows scroll 
 });
 await test("Fetch failed: single line preserves retry and setup; retry recovers", async () => {
 	let calls = 0; const { view, text } = setup("openai", async () => {
-		if (!calls++) throw new Error("usage endpoint returned 401\n" + "x".repeat(110)); return doc;
+		if (!calls++) throw new Error("usage endpoint returned 401\nAuthorization: Bearer private"); return doc;
 	});
-	await loaded(); assert.match(text(), /^.*usage endpoint returned 401.*….*r retry.*4 Settings$/);
+	await loaded(); assert.match(text(), /^.*Usage fetch failed: HTTP 401.*r retry.*4 Settings$/);
 	view.reload(); await loaded(); assert.match(text(), /codex@test/);
 });
 await test("No accounts: single line with recovery", async () => {
