@@ -29,6 +29,7 @@
 // The renderer accepts a structural theme type (anything with fg()) so it
 // stays decoupled from Pi's internal Theme class.
 
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type {
 	UsageAccount,
 	UsageDocument,
@@ -293,6 +294,7 @@ export function providerAggregates(doc: UsageDocument, provider: string) {
  *   provider reports a weekly window scoped to that model, it is shown as its
  *   own segment and excluded from the account-wide figure.
  * @param now     - clock for the reset countdown (tests pass a fixed one)
+ * @param columns - terminal width at paint time; undefined keeps the full segment
  */
 export function renderQuotaSegment(
 	doc: UsageDocument,
@@ -303,6 +305,7 @@ export function renderQuotaSegment(
 	},
 	modelID?: string,
 	now: number = Date.now(),
+	columns?: number,
 ): string | null {
 	const usageKey = providerToUsageKey(piProvider);
 	if (!usageKey) return null;
@@ -330,7 +333,7 @@ export function renderQuotaSegment(
 	// Nothing to show → hide the segment entirely
 	if (!w5 && !w7 && !wModel) return null;
 
-	const windows: string[] = [];
+	const windows: WindowPart[] = [];
 	if (w5) windows.push(renderWindow(theme, "5h", w5, now));
 	if (w7) windows.push(renderWindow(theme, "7d", w7, now));
 	if (wModel) {
@@ -338,7 +341,40 @@ export function renderQuotaSegment(
 		windows.push(renderWindow(theme, label, wModel, now));
 	}
 
-	return `${theme.fg("dim", GAUGE_ICON)} ${windows.join("  ")}`;
+	return fitSegment({ icon: theme.fg("dim", GAUGE_ICON), windows },
+		columns === undefined ? undefined : Math.floor(columns / 2));
+}
+
+interface WindowPart {
+	base: string; // label, braille and percentage, already styled
+	fraction: number;
+	reset?: string;
+	pace?: { text: string; multiplier: number };
+}
+
+export interface SegmentParts {
+	icon: string;
+	windows: readonly WindowPart[];
+}
+
+/** Shed whole fields only: preserve the warning until its window is removed. */
+export function fitSegment({ icon, windows }: SegmentParts, budget?: number): string | null {
+	if (!windows.length) return null;
+	const render = (reset: "all" | "warning" | "none", withIcon: boolean, list = windows) => {
+		const labels = list.map(w => [w.base, (reset === "all" || (reset === "warning" && w.pace)) && w.reset,
+			w.pace?.text].filter(Boolean).join(" "));
+		return (withIcon ? `${icon} ` : "") + labels.join("  ");
+	};
+	for (const [reset, withIcon] of [["all", true], ["warning", true], ["none", true], ["none", false]] as const) {
+		const text = render(reset, withIcon);
+		if (budget === undefined || visibleWidth(text) <= budget) return text;
+	}
+	const urgent = windows.reduce((best, w) => {
+		if (best.pace || w.pace) return (w.pace?.multiplier ?? 0) > (best.pace?.multiplier ?? 0) ? w : best;
+		return w.fraction < best.fraction ? w : best;
+	});
+	const text = render("none", false, [urgent]);
+	return visibleWidth(text) <= budget! ? text : null;
 }
 
 /** One window: `5h ⣶69 ↻4:40`, plus the multiplier when it will not last. */
@@ -349,14 +385,14 @@ function renderWindow(
 	label: string,
 	w: WindowAggregate,
 	now: number,
-): string {
+): WindowPart {
 	const color = colorForFraction(w.fraction);
-	let text = `${theme.fg("dim", label)} ${theme.fg(color, brailleFor(w.fraction))}${theme.fg(color, String(pct(w.fraction)))}`;
+	const base = `${theme.fg("dim", label)} ${theme.fg(color, brailleFor(w.fraction))}${theme.fg(color, String(pct(w.fraction)))}`;
 	const reset = formatCountdown(w.group.resetTime, now);
-	if (reset) text += ` ${theme.fg("dim", `↻${reset}`)}`;
 	const pace = paceWarning(w.group);
-	if (pace) text += ` ${theme.fg(pace.color, pace.text)}`;
-	return text;
+	return { base, fraction: w.fraction, reset: reset ? theme.fg("dim", `↻${reset}`) : undefined,
+		pace: pace ? { text: theme.fg(pace.color, pace.text), multiplier: w.group.pace!.multiplier } : undefined };
+
 }
 
 /**
