@@ -1,0 +1,173 @@
+# Spec Delta
+
+## Purpose
+
+Let each provider describe the models it registers with include and exclude glob patterns over the discovered catalogue, so a model enabled in CLIProxyAPI appears in Pi without being whitelisted a second time, while explicit model lists keep working unchanged.
+
+## ADDED Requirements
+
+### Requirement: Providers accept include and exclude pattern lists
+Every entry of `builtinProviders` and `customProviders` in the user config SHALL accept two optional keys, `include` and `exclude`, each an array of glob patterns. An absent or empty list SHALL mean "no patterns". Surrounding whitespace of a pattern SHALL be trimmed and duplicate patterns within a list SHALL count once. An entry that is not a string, is empty after trimming, or is longer than 128 characters SHALL be ignored with one warning that names the provider, the key and the entry; the remaining patterns of the list SHALL still apply.
+
+#### Scenario: Patterns on a built-in provider
+- **WHEN** the config has `"anthropic": { "enabled": true, "models": [], "include": ["claude-opus-*"], "exclude": ["*-preview"] }`
+- **THEN** the config loads without warnings and `anthropic` has one include pattern and one exclude pattern
+
+#### Scenario: Patterns on a custom group
+- **WHEN** the config has `"corp-glm": { "api": "openai-completions", "models": [], "include": ["glm-*"] }`
+- **THEN** the config loads without warnings and `corp-glm` has one include pattern and no exclude patterns
+
+#### Scenario: Invalid entry ignored
+- **WHEN** a provider's `include` is `["gpt-*", 42, "  "]`
+- **THEN** the pattern `gpt-*` applies, and one warning each is reported for `42` and for the blank entry
+
+### Requirement: Patterns use a single-wildcard glob grammar
+A pattern SHALL match a model id only when it matches the whole id. The character `*` SHALL match any run of characters, including an empty run and including `/`, `:`, `.` and `-`. Every other character SHALL match only itself, case-sensitively; there SHALL be no other wildcard, no negation prefix and no regular-expression syntax. A pattern without `*` SHALL match exactly one id. Matching MUST NOT evaluate the pattern as a regular expression and MUST complete in a number of steps bounded by the pattern length multiplied by the id length. A model id longer than 256 characters SHALL never match.
+
+#### Scenario: Prefix pattern
+- **WHEN** the pattern is `claude-opus-*`
+- **THEN** it matches `claude-opus-5-5` and `claude-opus-5-6` and does not match `claude-sonnet-5-5`
+
+#### Scenario: Suffix and middle wildcards
+- **WHEN** the patterns are `*-preview` and `gpt-*-sol`
+- **THEN** `*-preview` matches `claude-opus-5-6-preview`, and `gpt-*-sol` matches `gpt-6.1-sol` but not `gpt-6.1-terra`
+
+#### Scenario: Wildcard alone
+- **WHEN** the pattern is `*`
+- **THEN** it matches every model id, including `openrouter/deepseek-chat` and `gemini-3:free`
+
+#### Scenario: Other characters are literal
+- **WHEN** the patterns are `gpt-5.2` and `glm-4.?`
+- **THEN** `gpt-5.2` matches `gpt-5.2` but not `gpt-5x2`, and `glm-4.?` matches only the id `glm-4.?`
+
+#### Scenario: Case matters
+- **WHEN** the pattern is `minimax-*`
+- **THEN** it does not match `MiniMax-M2`
+
+#### Scenario: Pathological pattern
+- **WHEN** the pattern `*a*a*a*a*a*a*b` is matched against an id of 256 `a` characters
+- **THEN** the result is "no match", reached within the bounded number of steps and without running a regular expression
+
+### Requirement: A provider registers explicit models plus pattern matches
+For each provider the extension SHALL register the union of (a) the models of its explicit `models` list that the proxy serves, exactly as before, and (b) every candidate model that matches at least one `include` pattern and no `exclude` pattern. The candidates of a built-in provider SHALL be the models the catalogue lists for that provider; the candidates of a custom group SHALL be the models of the catalogue's custom pool whose API is compatible with the group's API. An explicitly listed model SHALL be registered even when it matches an `exclude` pattern. `exclude` patterns without any `include` pattern SHALL NOT remove explicitly listed models. A model SHALL be registered at most once per provider, and a pattern-selected model SHALL get the same metadata sources and `overrides` as a listed one.
+
+#### Scenario: Include adds matching models
+- **WHEN** `anthropic` has `models: ["claude-haiku-5-5"]`, `include: ["claude-opus-*"]`, and the catalogue lists `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5-6` and `claude-sonnet-5-5` for it
+- **THEN** `anthropic` is registered with `claude-haiku-5-5`, `claude-opus-5-5` and `claude-opus-5-6`
+
+#### Scenario: Exclude removes pattern matches
+- **WHEN** `anthropic` has `include: ["claude-opus-*"]`, `exclude: ["*-preview"]`, and the catalogue lists `claude-opus-5-6` and `claude-opus-5-7-preview`
+- **THEN** `claude-opus-5-6` is registered and `claude-opus-5-7-preview` is not
+
+#### Scenario: Explicit model survives an exclude
+- **WHEN** `openai` has `models: ["gpt-6.1-sol"]`, `include: ["gpt-*"]`, `exclude: ["gpt-6.1-*"]`, and the catalogue lists `gpt-6.1-sol`, `gpt-6.1-terra` and `gpt-6.2-sol`
+- **THEN** `gpt-6.1-sol` and `gpt-6.2-sol` are registered and `gpt-6.1-terra` is not
+
+#### Scenario: Pattern cannot reach outside the provider's candidates
+- **WHEN** `anthropic` has `include: ["*"]` and the catalogue lists `glm-4.7` only in the custom pool
+- **THEN** `glm-4.7` is not registered under `anthropic`
+
+#### Scenario: Incompatible API is not selected by a pattern
+- **WHEN** the custom group `corp-claude` has `api: "anthropic-messages"`, `include: ["*"]`, and the custom pool lists `glm-4.7` with API `openai-completions`
+- **THEN** `glm-4.7` is not registered under `corp-claude`
+
+#### Scenario: Pattern-selected custom model takes catalogue metadata
+- **WHEN** the custom group `corp-glm` has `include: ["glm-*"]` and the custom pool lists `glm-4.7` with a 200000-token context window
+- **THEN** `corp-glm` registers `glm-4.7` with a 200000-token context window
+
+### Requirement: Configurations without patterns behave as before
+When no provider has `include` or `exclude` patterns, the registered providers, their models, the model order and the model metadata SHALL be identical to those of release 0.5.0 for the same config and catalogue. The extension SHALL NOT introduce a default pattern: not when loading a config, not when creating one in the setup wizard, and not when saving from the hub. Saving the config SHALL NOT add `include` or `exclude` keys to a provider that has no patterns.
+
+#### Scenario: Existing config
+- **WHEN** a 0.5.0 config with `"anthropic": { "enabled": true, "models": ["claude-opus-5-5"] }` is loaded and applied against a catalogue that also lists `claude-opus-5-4` and `claude-sonnet-5-5`
+- **THEN** exactly the models 0.5.0 registered for that config and catalogue are registered, in the same order
+
+#### Scenario: Save does not add keys
+- **WHEN** that config is opened in the hub, a model is pinned, and the config is saved
+- **THEN** the saved file contains no `include` and no `exclude` key
+
+#### Scenario: Fresh setup
+- **WHEN** the setup wizard creates a new config
+- **THEN** no provider has any pattern and nothing is registered until the user lists a model or adds a pattern
+
+### Requirement: Newly served models that match a pattern appear without a config edit
+Patterns SHALL be evaluated against the catalogue every time a catalogue is applied: at startup from the cached catalogue, after the background revalidation, on a hub refresh, on the periodic refresh, and on the revalidation that precedes an alias pin. A model that newly appears in the catalogue and is selected by a pattern SHALL be registered by that apply; a pattern-selected model the catalogue no longer lists SHALL no longer be registered. Evaluation SHALL NOT need network access beyond the catalogue fetch itself and SHALL NOT modify the config file.
+
+#### Scenario: New version appears
+- **WHEN** `anthropic` has `include: ["claude-opus-*"]`, `claude-opus-5-5` is registered, and a refreshed catalogue additionally lists `claude-opus-5-6`
+- **THEN** `claude-opus-5-6` is registered after that refresh and the config file is byte-for-byte unchanged
+
+#### Scenario: Model retired
+- **WHEN** a refreshed catalogue no longer lists `claude-opus-5-4`, which was selected only by `claude-opus-*`
+- **THEN** `claude-opus-5-4` is no longer registered
+
+#### Scenario: Headless run
+- **WHEN** a JSON-mode child starts with a fresh discovery cache and `openai` has `include: ["gpt-*-sol"]`
+- **THEN** the cached catalogue's matching models are registered without a network request
+
+### Requirement: Filters never move a session to another model
+Adding, removing or re-evaluating patterns SHALL only change which models are registered. The extension SHALL NOT switch the model of any session because a pattern selected a newer model. A session running on a concrete model SHALL keep it for as long as that model stays selected and the proxy serves it.
+
+#### Scenario: Newer version registered mid-session
+- **WHEN** a session runs on `claude-opus-5-5`, `anthropic` has `include: ["claude-opus-*"]`, and a refresh registers `claude-opus-5-6`
+- **THEN** the session keeps running on `claude-opus-5-5`
+
+#### Scenario: Resume keeps the pinned version
+- **WHEN** a session pinned to `gpt-6.2-sol` is resumed after `gpt-6.3-sol` appeared, and `openai` has `include: ["gpt-*-sol"]` while the proxy still serves both
+- **THEN** the resumed session runs on `gpt-6.2-sol`
+
+### Requirement: A built-in provider is registered when its list or its patterns select a model
+A built-in provider with `enabled: true` SHALL be registered when its explicit list or its `include` patterns select at least one model the proxy serves, even when `models` is empty. A provider with `enabled: false` SHALL NOT be registered regardless of its patterns. A provider with neither listed models nor `include` patterns SHALL be skipped as before. A provider whose list and patterns select no served model SHALL be skipped, and the skip SHALL be reported with a reason that names the provider.
+
+#### Scenario: Patterns only
+- **WHEN** `openai` has `enabled: true`, `models: []`, `include: ["gpt-*"]`, and the catalogue lists `gpt-6.1-sol` for it
+- **THEN** `openai` is registered with `gpt-6.1-sol`
+
+#### Scenario: Disabled provider
+- **WHEN** `openai` has `enabled: false` and `include: ["*"]`
+- **THEN** `openai` is not registered
+
+#### Scenario: Nothing selected
+- **WHEN** `openai` has `enabled: true`, `include: ["o9-*"]`, and no catalogue model matches
+- **THEN** `openai` is not registered and the apply report lists it as skipped with a reason
+
+### Requirement: A custom-pool model belongs to at most one custom group
+A model of the custom pool SHALL be registered under at most one custom group. A group that lists the model explicitly SHALL win over any group that only matches it by pattern. When several groups match it by pattern only, the group whose name sorts first in ordinal string order SHALL register it, and the others SHALL NOT.
+
+#### Scenario: Explicit listing beats a pattern
+- **WHEN** `corp-a` has `include: ["*"]` and `corp-glm` lists `glm-4.7` explicitly
+- **THEN** `glm-4.7` is registered under `corp-glm` only
+
+#### Scenario: Two patterns match
+- **WHEN** `corp-a` has `include: ["glm-*"]`, `corp-b` has `include: ["*"]`, and the custom pool lists `glm-4.7`
+- **THEN** `glm-4.7` is registered under `corp-a` only
+
+### Requirement: discoveryExcludes keeps its meaning and precedes provider filters
+The top-level `discoveryExcludes` list SHALL keep its 0.5.0 behaviour and default (`["*:*"]`): it removes matching ids from the catalogue the extension builds itself from the proxy's plain model listing, and it uses the same glob grammar as provider patterns. Provider `include` and `exclude` patterns SHALL select only from the resulting catalogue, so an id removed by `discoveryExcludes`, or omitted by the bridge's own catalogue, SHALL NOT be registered by any `include` pattern. A provider's `exclude` list SHALL affect that provider only and SHALL NOT change the catalogue. The extension SHALL NOT deprecate, rewrite or merge `discoveryExcludes`.
+
+#### Scenario: Fallback listing
+- **WHEN** only the plain model listing answers, `discoveryExcludes` is `["*:*"]`, the listing contains `gemini-3:free` and `gemini-3`, and the group `corp-gemini` has `include: ["gemini-*"]`
+- **THEN** `gemini-3` is registered and `gemini-3:free` is not
+
+#### Scenario: Same result as before for the default exclude
+- **WHEN** the plain model listing contains `a:b`, `ab` and `x:y:z` and `discoveryExcludes` is `["*:*"]`
+- **THEN** `a:b` and `x:y:z` are removed from the catalogue and `ab` is kept, as in 0.5.0
+
+#### Scenario: Provider exclude is local
+- **WHEN** `corp-a` has `exclude: ["glm-*"]` and `corp-glm` has `include: ["glm-*"]`
+- **THEN** `glm-4.7` is registered under `corp-glm`
+
+### Requirement: Filter results can be inspected
+The hub's Diagnostics tab SHALL list, for every provider that has patterns, each `include` and `exclude` pattern with the number of that provider's candidates it matches in the current catalogue, SHALL mark a pattern that matches nothing as a warning, and SHALL name every custom-pool model a group matched by pattern but did not register because another group owns it. It SHALL also show the configured `discoveryExcludes` and whether they were applied to the current catalogue.
+
+#### Scenario: Dead pattern
+- **WHEN** `openai` has `include: ["gpt-*", "o9-*"]` and the catalogue lists three `gpt-` models and no `o9-` model
+- **THEN** Diagnostics shows `gpt-*` with 3 matches and `o9-*` with 0 matches marked as a warning
+
+#### Scenario: Model owned by another group
+- **WHEN** `corp-b` matches `glm-4.7` by pattern but `corp-a` registers it
+- **THEN** Diagnostics names `glm-4.7` under `corp-b` as owned by `corp-a`
+
+#### Scenario: Bridge catalogue
+- **WHEN** the catalogue came from the bridge
+- **THEN** Diagnostics shows the configured `discoveryExcludes` as not applied to this catalogue
