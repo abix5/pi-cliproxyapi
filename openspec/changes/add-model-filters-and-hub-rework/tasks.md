@@ -46,7 +46,7 @@
 ## 7. Footer segment width
 
 - [x] 7.1 Build the footer segment from structured window parts in `src/status-quota.ts` and add the pure `fitSegment(parts, budget)` with the four-step reduction and hide-as-last-step. Verify: new `tests/quota-fit.test.ts` asserts the exact output of the "Wide terminal", "80 columns with a pace warning", "80 columns, all well", "50 columns", "30 columns with a pace warning" and "Unknown width" scenarios, and that no output is ever wider than `floor(columns / 2)`; existing footer tests pass unchanged with the width undefined.
-- [ ] 7.2 Pass the terminal width from `process.stdout.columns` at paint time and repaint on the stdout `resize` event, installing the listener on `session_start` and removing it on `session_shutdown` (`index.ts`, `src/quota-footer.ts`). Verify: `tests/quota-footer.test.ts` gains the "Terminal resized" scenario with an injected width source and event emitter — the status text changes after the event, the source's `load` is not called, and no listener remains after shutdown.
+- [x] 7.2 Pass the terminal width from `process.stdout.columns` at paint time and repaint on the stdout `resize` event, installing the listener on `session_start` and removing it on `session_shutdown` (`index.ts`, `src/quota-footer.ts`). Verify: `tests/quota-footer.test.ts` gains the "Terminal resized" scenario with an injected width source and event emitter — the status text changes after the event, the source's `load` is not called, and no listener remains after shutdown.
 - [ ] 7.3 Add the narrow-terminal behaviour to the README "Quota in the status line" section. Verify: `tests/quota-fit.test.ts` asserts that `README.md` contains the 80-column and 50-column example strings it checks.
 
 ## 8. Release and integration

@@ -2,6 +2,7 @@
 // and never repainted by a result that belongs to a superseded model/session.
 import { done, test } from "./_env.ts";
 
+import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -145,6 +146,29 @@ await test("a throwing UI or source never escapes", async () => {
 	};
 	await footer.update({ ui, model: ANTHROPIC, sessionId: "s1" }, { fetch: true });
 	footer.repaint();
+});
+
+await test("Terminal resized: refit from cache without loading, stop on shutdown", async () => {
+	const cached = doc(0.69);
+	cached.accounts[0]!.groups!.push({ id: "seven-day", label: "7d Weekly", remainingFraction: 0.81,
+		resetTime: "2026-12-02T14:00:00Z" });
+	const { source, pending } = controlledSource(cached);
+	const terminal = Object.assign(new EventEmitter(), { columns: 120 });
+	const { ui, statuses } = fakeUi();
+	const footer = createQuotaFooter(source, () => NOW, terminal);
+	footer.watchResize(true);
+	footer.watchResize(true); // repeated session_start
+	assert.equal(terminal.listenerCount("resize"), 1);
+	await footer.update({ ui, model: ANTHROPIC });
+	assert.equal(statuses.at(-1), "\u{F0627} 5h ⣶69 ↻4:40  7d ⣷81 ↻2д4ч");
+	terminal.columns = 50;
+	terminal.emit("resize");
+	assert.equal(statuses.at(-1), "\u{F0627} 5h ⣶69  7d ⣷81");
+	assert.equal(pending.length, 0);
+	footer.reset();
+	assert.equal(terminal.listenerCount("resize"), 0);
+	terminal.emit("resize");
+	assert.equal(statuses.length, 2);
 });
 
 // ------------------------------------------------------------ through the extension

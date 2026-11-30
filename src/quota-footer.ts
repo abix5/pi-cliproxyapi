@@ -139,7 +139,15 @@ function targetKey(t: QuotaTarget): string {
 	return `${t.sessionId ?? ""}\u0000${t.model?.provider ?? ""}\u0000${t.model?.id ?? ""}`;
 }
 
+interface ResizeTerminal {
+	readonly columns?: number;
+	on(event: "resize", listener: () => void): unknown;
+	off(event: "resize", listener: () => void): unknown;
+}
+
 export interface QuotaFooter {
+	/** Subscribe for UI sessions only; repeated starts replace the listener. */
+	watchResize(enabled: boolean): void;
 	/**
 	 * Paint the footer for the target from the cache now and, with `fetch`,
 	 * refresh it in the background. Returns the background work so tests can
@@ -163,6 +171,7 @@ export interface QuotaFooter {
 export function createQuotaFooter(
 	source: QuotaSource,
 	clock: () => number = () => Date.now(),
+	terminal?: ResizeTerminal,
 ): QuotaFooter {
 	let current: QuotaTarget | null = null;
 	let currentKey = "";
@@ -179,7 +188,7 @@ export function createQuotaFooter(
 		try {
 			text =
 				doc && t.model
-					? (renderQuotaSegment(doc, t.model.provider, t.ui.theme, t.model.id, clock()) ??
+					? (renderQuotaSegment(doc, t.model.provider, t.ui.theme, t.model.id, clock(), terminal?.columns) ??
 						undefined)
 					: undefined;
 		} catch (err) {
@@ -207,7 +216,12 @@ export function createQuotaFooter(
 	const isCurrent = (t: QuotaTarget, key: string) =>
 		current !== null && current.ui === t.ui && currentKey === key;
 
+	const repaint = () => { if (current) paintFromCache(current); };
 	return {
+		watchResize(enabled) {
+			terminal?.off("resize", repaint);
+			if (enabled) terminal?.on("resize", repaint);
+		},
 		update(target, opts = {}) {
 			// Copy the model: ctx.model is a live getter.
 			const t: QuotaTarget = {
@@ -244,10 +258,9 @@ export function createQuotaFooter(
 					},
 				);
 		},
-		repaint() {
-			if (current) paintFromCache(current);
-		},
+		repaint,
 		reset() {
+			terminal?.off("resize", repaint);
 			current = null;
 			currentKey = "";
 		},

@@ -335,7 +335,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		log.debug("headless run — quota status segment disabled");
 	} else if (resolvedUsageKey || cfg.proxy.apiKey) {
 		let lastTurnFetchMs = 0;
-		const footer = createQuotaFooter(sharedCacheSource(cfg, resolvedUsageKey));
+		const footer = createQuotaFooter(sharedCacheSource(cfg, resolvedUsageKey), Date.now, process.stdout);
 		// Pi awaits these handlers, and an alias pin runs inside model_select:
 		// each one paints from the cache and leaves the network to the
 		// background (see quota-footer.ts). None of them may throw.
@@ -373,6 +373,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 
 		pi.on("session_start", (_event, ctx) => {
 			stopTicker();
+			footer.watchResize(ctx.hasUI);
 			if (ctx.hasUI) {
 				ticker = setInterval(() => {
 					try {
