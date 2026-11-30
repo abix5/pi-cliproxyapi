@@ -77,41 +77,13 @@ only at or above the sustainable pace (1.0x): yellow below 1.5x, red from 1.5x.
 When available, `out` gives the projected exhaustion time. `◆` marks the
 account serving this session, not necessarily the one serving new requests.
 
-## `latest/*` models
+## Local model aliases
 
-Model ids carry versions, so sessions and agent definitions keep pointing at
-retired models. With pi-bridge 0.11.0 or newer, `/model` also lists aliases
-that always mean the newest model of a family:
+Use an alias such as `latest/opus` in `/model`, as a default, or in an agent definition. Define it on **Aliases**: choose a provider and a pattern such as `claude-opus-*`. The star captures a numeric version (`5-10` outranks `5-9`); an exact id pins a fixed target. A bare alias name gets the `latest/` prefix. Other prefixes work too, e.g. `my/cheap`.
 
-| Alias | Resolves to (example) |
-| --- | --- |
-| `latest/opus`, `latest/sonnet`, `latest/haiku`, `latest/fable` | `claude-opus-5-5`, … |
-| `latest/gpt-astra`, `latest/gpt-sol`, `latest/gpt-terra`, `latest/gpt-luna` | `gpt-6.1-sol`, … |
+The picker shows the newest eligible target, not every matching version. An exclude can disqualify an alias target even if that model remains selectable by hand. Unresolved aliases stay in the hub with a reason, not in the picker. Suggested aliases are examples, not registrations.
 
-Each is named after its current resolution, e.g. `Opus (latest: claude-opus-5-5)`,
-and carries that model's context window, limits and cost. Only aliases whose
-family is enabled in this extension are listed: when one model of a family is
-in your whitelist (say `gpt-6.1-sol`), newer versions the proxy serves are
-registered too, so the alias can point at them. A family pattern from the
-bridge is only used if it is a plain version pattern like
-`^claude-opus-(\d+)(?:-(\d+))?$`; anything else is ignored with a warning.
-
-Selecting an alias — with `/model`, as the default model, or with
-`model: latest/opus` in an agent definition — switches the session to the
-concrete model straight away. The session records that model, so it keeps its
-version for its whole lifetime: a resumed session stays on it after the alias
-moves on, as long as the proxy still serves it, and the prompt cache is never
-broken by a silent upgrade. The next new session picks up whatever is newest
-then.
-
-Resolutions are refreshed before a pin when they are older than 30 minutes,
-waiting at most 8 seconds; if the bridge cannot answer (also when only
-`/v1/models` does), the last known resolution is used. If an alias cannot be
-resolved at all, a warning names it and the session stays on the alias
-itself, unpinned: while `latest/<alias>` is still registered, requests go out
-under the alias and the bridge resolves it per request, so the version can
-change between turns; if it is no longer registered, Pi has no model to send
-to.
+Selecting an alias switches to the concrete model before use. A new session can pick a newer winner; an existing session records its concrete provider/id. Previously bound versions remain selectable while served unless excluded or disabled. Refresh never switches a concrete session or sends an unresolved local alias to the proxy.
 
 ## How the numbers get here
 
@@ -152,10 +124,10 @@ installing it into CliProxyAPI.
 - **Unified hub** — Models, Aliases, Usage, Settings and Diag share one overlay and draft.
 - **Built-in provider routing** — whitelist which Anthropic / OpenAI / etc. models are available through the proxy
 - **Custom provider groups** — create named groups (e.g. `corp-glm`, `corp-gemini`) for proxy-only models with automatic metadata from [models.dev](https://models.dev)
-- **Exclusive model pool** — a model assigned to one group automatically disappears from others, grouped by `owned_by` with type-to-filter (`/`)
-- **Live save state** — the header shows `● unsaved` while you edit and `✓ settings saved` after `s`, no console noise
+- **Exclusive model pool** — each model has at most one custom group owner; other groups show which one owns it
+- **Live save state** — edit across tabs, then save the shared draft with `s` or discard on close
 - **Model filters** — `include` / `exclude` glob patterns per provider register every served model that matches (e.g. `claude-opus-*`), with a live match preview in the hub
-- **Reworked hub** — Models tab with a provider strip, selection reasons and live rule previews, grouped Usage tab whose summary equals the footer, per-tab `?` key reference, and a footer that refits narrow terminals
+- **Reworked hub** — Models tab with a provider strip, selection reasons and live rule previews, grouped Usage tab with per-account quota, per-tab `?` key reference, and a footer that refits narrow terminals
 - **Settings** — `/cliproxy-setup` opens the connection tab in that same hub.
 
 ## Commands
@@ -164,7 +136,7 @@ Two commands; everything else lives inside the hub as tabs and actions.
 
 | Command | Description |
 | --- | --- |
-| `/cliproxy` | Hub overlay — **Models** / **Usage** / **Diagnostics** tabs plus global actions |
+| `/cliproxy` | Hub overlay — **Models**, **Aliases**, **Usage**, **Settings**, **Diag** |
 | `/cliproxy-setup` | Configure endpoint, API key, provider prefix |
 
 ### The `/cliproxy` hub
@@ -181,11 +153,15 @@ If discovery fails, the hub opens with the last catalogue cached for the same pr
 
 A missing manual choice is marked `✕ not on proxy`: it never counts, and Space removes it. Includes and excludes never override a manual choice. A kept model supports earlier sessions; turning it off can prevent them resuming.
 
+**Aliases tab** — use `n` to create a local alias, `e` to edit or `d` to delete it. In Suggested, `a` adopts one suggestion and `A` adopts all. Review the provider, pattern and winning concrete id, then save with `s` to update `/model`.
+
 **Usage tab** — each folded provider shows its account count and the windows of the one account with the least quota left. The footer separately follows routing. The session’s provider comes first and starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown and (only for a shortage) pace and exhaustion forecast; `◆` marks the bound account.
 
 Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `f`. Page with `PgUp`/`PgDn` (`b` also pages up); jump to the first or last header with `Home`/`End` or `g`/`G`. Selected shows priority, weight when relevant, request counts and last request time. Use `v` to show these details, full errors and disabled accounts in the list, or `?` for keys. If usage fails to load, `r` retries and `4` opens Settings.
 
-**Diagnostics tab** — endpoint and key checks, discovery source, and conflicts. The filter report shows matches per pattern, warns on zero matches, names models owned by another group, and shows whether `discoveryExcludes` applied.
+**Settings tab** — move between fields with `↑` / `↓`, press `e` or `Enter` to edit, and `t` to test without saving. `s` saves the shared draft. See [Setup](#setup) for the fields.
+
+**Diagnostics tab** — select a check with `↑` / `↓`, inspect details with `←` / `→`, use `Enter` to open the tab that can fix it, or `r` to re-check. Reports include endpoint and key checks, discovery source, and conflicts. The filter report shows matches per pattern, warns on zero matches, names models owned by another group, and shows whether `discoveryExcludes` applied.
 
 ## Prerequisites
 
@@ -239,6 +215,7 @@ cache.
     "apiKey": "!cat ~/.pi/agent/pi-cliproxyapi/key",
     "providerPrefix": "corp"
   },
+  "aliases": [{ "name": "latest/opus", "provider": "anthropic", "pattern": "claude-opus-*" }],
   "builtinProviders": {
     "anthropic": {
       "enabled": true,
@@ -339,6 +316,13 @@ Open `/cliproxy-setup` (or press `4` in `/cliproxy`). First run opens Settings a
 
 `Enter` keeps the field in the draft; `Esc` cancels the field edit. `t` tests the draft connection without changing Pi. `s` saves and applies the whole draft, including model edits.
 
+## 0.6.0 release notes (unreleased)
+
+- **Fresh install:** `/cliproxy` starts on Settings. Test and save your connection, then choose Models and Aliases. The first save starts with `"aliases": []` unless you add your own. Suggested entries never change the picker until adopted and saved.
+- **Upgrade from 0.5.0:** back up the config. Leave `aliases` absent (not `[]`): the first usable live bridge catalogue imports the old selectable aliases under their existing names and retains the previously registered concrete provider/ids. For example, `latest/opus` becomes a local definition like the one in [Config](#config). Offline startup defers import; once imported, deleting an alias does not re-import it.
+- **Family compatibility:** one explicit family member no longer enables every future version. The current alias winner and retained versions are registered; use an `include` rule if you want every served version in `/model`. A model listed in two custom groups now registers once; sessions that used the second group's name must pick the model again.
+- Models previews include/exclude rules before save. The five-tab hub shares one draft, Usage groups accounts, and the quota footer adapts to narrow terminals. See [the hub walkthrough](#the-cliproxy-hub) for keys.
+
 ## Migrating from the wellknown sidecar
 
 Earlier versions read `/.well-known/pi` and `/api/usage` from a separate
@@ -374,8 +358,10 @@ src/
     hub.ts          tabs, status header, global actions
     types.ts        HubView contract
     shell.ts        tab bar, status header, scroll/slice helpers
-    view-models.ts  three-panel picker (single pool ordering + filter)
-    view-usage.ts   usage tab (lazy fetch + d/v toggles)
+    view-models.ts  provider strip, rules and model selection
+    view-aliases.ts local definitions and suggestions
+    view-settings.ts connection draft and test
+    view-usage.ts   grouped quota windows and account detail
     view-diagnostics.ts  diagnostics tab
   ui-picker/        picker building blocks reused by the Models view
     types.ts        shared TS types
