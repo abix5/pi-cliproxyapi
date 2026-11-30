@@ -346,4 +346,17 @@ await test("Settings never paints credentials in loaded or pasted endpoint text"
 		assert.ok(loadConfig().proxy.endpoint === raw.proxy.endpoint);
 	});
 });
+await test("two refreshes on one saved connection publish only the newer catalogue",async()=>{
+	writeFileSync(CONFIG_PATH,JSON.stringify({...legacyCfg(), aliases:[]}));
+	globalThis.fetch = async()=>Response.json(liveDoc("initial"));
+	await open("cliproxy",async h=>{
+		const releases: Array<(r:Response)=>void> = [];
+		globalThis.fetch = ()=>new Promise(r=>releases.push(r));
+		keys(h,"r","r");
+		releases[1]!(Response.json(liveDoc("newer-fixture"))); await pause();
+		releases[0]!(Response.json(liveDoc("older-fixture"))); await pause();
+		assert.match(render(h), /newer-fixture/);
+		assert.match(readFileSync(DISCOVERY_CACHE_PATH,"utf8"),/newer-fixture/);
+	});
+});
 done("hub-settings");
