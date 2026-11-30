@@ -13,6 +13,7 @@ import {
 	resolveSelection,
 	type SelectionRow,
 } from "../model-filter.ts";
+import { previewBindings } from "../alias-history.ts";
 import { buildCatalog } from "./catalog.ts";
 import type { CatalogIndex, ModelEntry, ProviderEntry } from "./types.ts";
 
@@ -197,19 +198,28 @@ export function flipModel(
 		providerRows(draft, prov, discovery).find((r) => r.id === row.id)?.on === true;
 	const pin = () => attachModel(cfg, prov, modelEntryFor(row.id, discovery));
 
+	const unpin = (draft: ProxyConfig) => {
+		detachModel(draft, prov, row.id);
+		// Removing the last manual choice must not disable aliases or retained sessions.
+		if (prov.kind === "builtin" && (draft.aliases?.some(a => a.provider === prov.name) ||
+			previewBindings(discovery, draft).some(k => k.provider === prov.name)))
+			draft.builtinProviders[prov.name]!.enabled = true;
+	};
+
 	if (row.reason === "unsupported-api")
 		return { kind: "refused", message: UNSUPPORTED_API_HINT };
 
 	if (row.on) {
 		if (!nameableById(row.id)) {
 			const trial = structuredClone(cfg);
-			if (row.reason === "pinned") detachModel(trial, prov, row.id);
+			if (row.reason === "pinned") unpin(trial);
 			if (isOn(trial)) return { kind: "refused", message: UNNAMEABLE_ID_HINT };
 		}
-		if (row.reason === "pinned") detachModel(cfg, prov, row.id);
+		if (row.reason === "pinned") unpin(cfg);
 		if (isOn()) {
-			const entry = filterEntry(cfg, prov);
-			if (entry && !entry.exclude?.includes(row.id))
+			const entry = ensureEntry(cfg, prov);
+			if (prov.kind === "builtin") cfg.builtinProviders[prov.name]!.enabled = true;
+			if (!entry.exclude?.includes(row.id))
 				entry.exclude = [...(entry.exclude ?? []), row.id];
 		}
 		return { kind: "flipped" };

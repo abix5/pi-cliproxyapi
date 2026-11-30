@@ -323,7 +323,7 @@ await test("Models view: a refused flip leaves the draft clean and reports the h
 		onNotice: (m: string) => notices.push(m),
 	});
 	const before = structuredClone(f.cfg);
-	await v.handleInput("\r"); // providers → models
+	
 	await v.handleInput(" ");
 	assert.equal(changes, 0, "draft not marked unsaved");
 	assert.deepEqual(f.cfg, before);
@@ -449,11 +449,11 @@ await test("No patterns yet", () => {
 		cfg: f.cfg,
 		getDiscovery: () => f.discovery,
 	});
-	v.handleInput("j"); // anthropic → corp-a, which has no patterns
+	v.handleInput("l"); // anthropic → corp-a, which has no patterns
 	const lines = v.render(80, 12);
-	const rules = lines.filter((l) => l.includes("no patterns"));
+	const rules = lines.filter((l) => l.includes("none yet"));
 	assert.equal(rules.length, 1);
-	assert.match(rules[0]!, /no patterns · i include · x exclude/);
+	assert.match(rules[0]!, /none yet/);
 	assert.ok(!lines.some((l) => /match$/.test(l.trimEnd())));
 });
 

@@ -5,9 +5,9 @@ import { takeSlice } from "./shell.ts";
 const keys: Record<string, string[]> = {
 	Models: [
 		"↑↓      move",
-		"←→      panel",
+		"←→      select provider",
 		"space   turn model on/off",
-		"i x d   include / exclude / delete",
+		"i x d   include / exclude / delete · N/D create/delete group",
 		"/  o    filter by name / only on",
 	],
 	Aliases: [],

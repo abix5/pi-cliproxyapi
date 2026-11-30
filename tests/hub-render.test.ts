@@ -176,7 +176,7 @@ await test("a refused flip shows its hint in the 80-column status line and leave
 	};
 	data.discovery.customPool = [model("glm*literal")];
 	const h = hub(data);
-	h.key("\r"); // providers → models
+	
 	h.key(" ");
 	const header = h.render(80)[0]!;
 	assert.match(
@@ -219,7 +219,7 @@ await test("refresh registers the saved config, never the unsaved draft, and kee
 			theme,
 			done: () => closes++,
 		});
-		h.handleInput("\r"); // providers → rules → models
+		for (const k of ["/", "pin", "\r"]) h.handleInput(k);
 		h.handleInput(" "); // unpin `pin` in the draft only
 		h.handleInput("r");
 		for (let i = 0; i < 200 && !/refreshed/.test(plain(h.render(80)[0]!)); i++)

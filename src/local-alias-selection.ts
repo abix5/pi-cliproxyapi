@@ -74,7 +74,12 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 			}
 		}
 		if ((!custom && cfg.builtinProviders[provider]?.enabled===false) || (custom ? s.customUnsupportedApi : s.builtinUnsupportedApi).has(provider)) return;
-		for (const k of kept) if (k.provider===provider && candidates.includes(k.id) && available(k.id) && !excludes.some(p=>globMatch(p,k.id))) claim(k.id,'kept',k.alias);
+		for (const k of kept) if (k.provider===provider && candidates.includes(k.id) && available(k.id)) {
+			const by = excludes.find(p=>globMatch(p,k.id));
+			const row = indexed.get(k.id);
+			if (!by) claim(k.id,'kept',k.alias);
+			else if (row?.reason==='none') Object.assign(row,{reason:'exclude',by});
+		}
 	}
 	for (const [provider,rows] of s.builtin) visit(provider,rows,[...new Set(d.builtinProviders.filter(p=>p.name===provider).flatMap(p=>p.models.map(m=>m.id)))],false);
 	for (const group of [...s.custom.keys()].sort()) visit(group,s.custom.get(group)!,[...pool].filter(([,api])=>apiCompatible(cfg.customProviders[group]!.api,api)).map(([id])=>id),true);
