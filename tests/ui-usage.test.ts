@@ -184,7 +184,7 @@ await test("Verbose error at 80 columns wraps the entire message", () => {
 });
 await test("Shortage boundaries use unrounded multiplier for both color and visibility", () => {
 	const base = DOC.accounts[0]!.groups![0]!;
-	for (const [multiplier, expect] of [[0.9999, null], [1, "179m⚠ 1.0x"], [1.4999, "179m⚠ 1.4x"], [1.5, "167m⚠ 1.5x"]] as const) {
+	for (const [multiplier, expect] of [[0.9999, null], [1, null], [1.0001, "179m⚠ 1.0x"], [1.4999, "179m⚠ 1.4x"], [1.5, "167m⚠ 1.5x"]] as const) {
 		const g = { ...base, pace: { ...base.pace!, multiplier, exhaustAt: undefined } };
 		const rows = usageRows({ ...DOC, accounts: [account("d1", "user", [g])] }, { width: 76, now: NOW });
 		const window = rows.find(r => r.kind === "window")!.text;
