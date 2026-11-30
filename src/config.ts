@@ -45,6 +45,7 @@ import { fileURLToPath } from "node:url";
 import type { Api } from "@earendil-works/pi-ai";
 
 import { log } from "./log.ts";
+import { normalizePatterns } from "./model-filter.ts";
 
 export const CONFIG_DIR = join(homedir(), ".pi", "agent", "pi-cliproxyapi");
 export const CONFIG_PATH = join(CONFIG_DIR, "config.json");
@@ -92,7 +93,15 @@ export function migrateLegacyConfig(
 	}
 }
 
-export interface BuiltinProviderConfig {
+/** Optional glob filters over the discovered catalogue (see src/model-filter.ts). */
+export interface ModelFilterConfig {
+	/** Register catalogue models matching any of these patterns. */
+	include?: string[];
+	/** Never register a pattern-selected model matching any of these. */
+	exclude?: string[];
+}
+
+export interface BuiltinProviderConfig extends ModelFilterConfig {
 	enabled: boolean;
 	apiOverride?: Api | null;
 	models: string[];
@@ -114,7 +123,7 @@ export interface CustomProviderModelConfig {
 	};
 }
 
-export interface CustomProviderConfig {
+export interface CustomProviderConfig extends ModelFilterConfig {
 	api: Api;
 	models: CustomProviderModelConfig[];
 }
@@ -194,12 +203,14 @@ function normalizeConfig(raw: unknown): ProxyConfig {
 			string,
 			BuiltinProviderConfig
 		>;
+		normalizeFilters(merged.builtinProviders);
 	}
 	if (r.customProviders && typeof r.customProviders === "object") {
 		merged.customProviders = r.customProviders as Record<
 			string,
 			CustomProviderConfig
 		>;
+		normalizeFilters(merged.customProviders);
 	}
 	if (Array.isArray(r.discoveryExcludes)) {
 		merged.discoveryExcludes = r.discoveryExcludes.filter(
@@ -217,6 +228,20 @@ function normalizeConfig(raw: unknown): ProxyConfig {
 	if (typeof r.usageCacheTtlMs === "number")
 		merged.usageCacheTtlMs = r.usageCacheTtlMs;
 	return merged;
+}
+
+/**
+ * Normalise `include` / `exclude` on every provider entry that has the key;
+ * an entry without the key is left exactly as loaded.
+ */
+function normalizeFilters(providers: Record<string, ModelFilterConfig>): void {
+	for (const [provider, entry] of Object.entries(providers)) {
+		if (!entry || typeof entry !== "object") continue;
+		for (const key of ["include", "exclude"] as const) {
+			if (!Object.hasOwn(entry, key)) continue;
+			entry[key] = normalizePatterns(entry[key], { provider, key });
+		}
+	}
 }
 
 /**
