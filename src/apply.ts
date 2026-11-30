@@ -53,6 +53,13 @@ function hasPatterns(list: readonly string[] | undefined): boolean {
 	return Array.isArray(list) && list.length > 0;
 }
 
+/** True when no provider of the config has an include or exclude pattern. */
+function withoutPatterns(cfg: ProxyConfig): boolean {
+	return [...Object.values(cfg.builtinProviders), ...Object.values(cfg.customProviders)].every(
+		(p) => !p || (!hasPatterns(p.include) && !hasPatterns(p.exclude)),
+	);
+}
+
 /** Why a provider that has candidates still registers nothing. */
 function nothingSelectedReason(legacy: string, include: readonly string[] | undefined): string {
 	return hasPatterns(include)
@@ -101,6 +108,10 @@ export async function applyAll(
 	// Explicit lists, include / exclude patterns and alias families, resolved
 	// once; the hub preview and Diagnostics read the same rows.
 	const selection = resolveSelection(cfg, discovery);
+	// Without any pattern the payload is 0.5.0's exactly: a model listed twice
+	// in one explicit list is sent twice, each entry with its own metadata.
+	// With patterns a model is registered at most once per provider.
+	const legacy = withoutPatterns(cfg);
 	const patternSelected = new Map<string, Set<string>>();
 
 	// -------- builtin providers (anthropic, openai, etc.)
@@ -197,7 +208,15 @@ export async function applyAll(
 			log.info(`${name}: allowing new family versions ${autoAllowed.join(", ")}`);
 		}
 		logNewlySelected(`builtin:${name}`, name, rows, patternSelected);
-		for (const { id } of rows.filter((r) => r.on)) {
+		const onRows = rows.filter((r) => r.on);
+		const pinnedOn = new Set(onRows.filter((r) => r.reason === "pinned").map((r) => r.id));
+		const ids = legacy
+			? [
+					...(Array.isArray(p.models) ? p.models : []).filter((id) => pinnedOn.has(id)),
+					...onRows.filter((r) => r.reason !== "pinned").map((r) => r.id),
+				]
+			: onRows.map((r) => r.id);
+		for (const id of ids) {
 			if (!proxyIds.has(id)) continue;
 			const c = catalogById.get(id);
 			const px = proxyById.get(id);
@@ -306,14 +325,17 @@ export async function applyAll(
 		// pattern-selected model has no config entry: pool metadata applies.
 		const rows = selection.custom.get(name) ?? [];
 		logNewlySelected(`custom:${name}`, name, rows, patternSelected);
-		const present: CustomProviderModelConfig[] = rows
-			.filter((r) => r.on && proxyIds.has(r.id))
-			.map(
-				(r) =>
-					(r.reason === "pinned" ? c.models.find((m) => m.id === r.id) : undefined) ?? {
-						id: r.id,
-					},
-			);
+		const pinnedOn = new Set(rows.filter((r) => r.on && r.reason === "pinned").map((r) => r.id));
+		const present: CustomProviderModelConfig[] = legacy
+			? c.models.filter((m) => pinnedOn.has(m.id) && proxyIds.has(m.id))
+			: rows
+					.filter((r) => r.on && proxyIds.has(r.id))
+					.map(
+						(r) =>
+							(r.reason === "pinned" ? c.models.find((m) => m.id === r.id) : undefined) ?? {
+								id: r.id,
+							},
+					);
 		if (present.length === 0) {
 			report.skipped.push({
 				provider: name,
