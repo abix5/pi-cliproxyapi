@@ -220,7 +220,7 @@ await test("80 columns: focused row shows full id and reason inside the hub", as
 		theme,
 		done() {},
 	});
-	for (const k of ["\t", "\t", "j", "j"]) hub.handleInput(k);
+	for (const k of ["\r", "j", "j"]) hub.handleInput(k);
 	await new Promise((r) => setImmediate(r));
 	const lines = hub.render(80).map(plain);
 	assert.ok(lines.every((l) => visibleWidth(l) === 80));
@@ -528,44 +528,10 @@ await test("Delete a custom group only after confirmation", async () => {
 	assert.ok(t.f.cfg.builtinProviders.anthropic);
 });
 
-await test("Setup from the hub keeps the draft", async () => {
-	const f = fixture();
-	const { ctx, asked } = makeCtx([
-		"http://proxy2.test/v1",
-		"new-key",
-		"corp",
-	]);
-	const hub = buildHub({
-		...f,
-		ctx,
-		pi: { registerProvider() {}, unregisterProvider() {} } as unknown as ExtensionAPI,
-		tui: { rows: 24, requestRender() {} },
-		theme,
-		done() {},
-	});
-	const settle = () => new Promise((r) => setTimeout(r, 10));
-	for (const k of ["i", ..."gpt-*", "\r"]) hub.handleInput(k);
-	hub.handleInput("\t");
-	hub.handleInput(" "); // flip the pinned haiku off
-	await settle();
-	const draft = JSON.stringify({
-		builtin: f.cfg.builtinProviders,
-		custom: f.cfg.customProviders,
-	});
-	assert.deepEqual(f.cfg.builtinProviders.anthropic!.include, ["claude-opus-*", "gpt-*"]);
-	assert.deepEqual(f.cfg.builtinProviders.anthropic!.models, []);
-	hub.handleInput("e");
-	await settle();
-	assert.equal(asked.length, 3, "three setup steps");
-	assert.equal(f.cfg.proxy.endpoint, "http://proxy2.test/v1");
-	assert.equal(f.cfg.proxy.apiKey, "new-key");
-	assert.equal(
-		JSON.stringify({ builtin: f.cfg.builtinProviders, custom: f.cfg.customProviders }),
-		draft,
-	);
-	// Still unsaved: the footer keeps the save hint.
-	assert.match(plain(hub.render(80).at(-1)!), /s save/);
-	assert.ok(hub.render(80).every((l) => visibleWidth(plain(l)) === 80));
+await test("switching to Settings keeps pending model rules", () => {
+ const f=fixture(); const h=buildHub({...f,ctx:makeCtx().ctx,pi:{} as ExtensionAPI,tui:{rows:24,requestRender(){}},theme,done(){}});
+ for (const k of ["i","gpt-*","\r","4"]) h.handleInput(k);
+ assert.match(plain(h.render(80)[1]!),/\[4 Settings\]/);assert.match(plain(h.render(80)[0]!),/1 unsaved/);
+ assert.deepEqual(f.cfg.builtinProviders.anthropic!.include,["claude-opus-*","gpt-*"]);
 });
-
 done("models-view");

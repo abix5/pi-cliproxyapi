@@ -34,7 +34,11 @@ const model = (id: string): DiscoveryCustomEntry => ({
 });
 function fixture() {
 	const cfg = loadConfig();
-	cfg.proxy = { endpoint: "http://proxy.test", apiKey: "test" };
+	cfg.proxy = {
+		endpoint: "http://proxy.test/v1",
+		apiKey: "test",
+		providerPrefix: "proxy",
+	};
 	cfg.builtinProviders = {};
 	cfg.customProviders = {
 		alpha: {
@@ -66,7 +70,10 @@ function hub(data = fixture()) {
 	const component = buildHub({
 		...data,
 		ctx,
-		pi: {} as ExtensionAPI,
+		pi: {
+			registerProvider() {},
+			unregisterProvider() {},
+		} as unknown as ExtensionAPI,
 		tui: { rows: 24, requestRender() {} },
 		theme,
 		done: () => closes++,
@@ -79,7 +86,7 @@ function hub(data = fixture()) {
 }
 await test("each tab and both borders fit at 60/80/120/170; notice below 60", () => {
 	const h = hub();
-	for (const k of ["1", "2", "3"]) {
+	for (const k of ["1", "2", "3", "4", "5"]) {
 		h.key(k);
 		for (const w of [60, 80, 120, 170]) {
 			const lines = h.render(w);
@@ -87,69 +94,68 @@ await test("each tab and both borders fit at 60/80/120/170; notice below 60", ()
 				lines.every((l) => visibleWidth(l) === w),
 				`tab ${k} width ${w}`,
 			);
-			assert.ok(lines.length <= 24);
+			assert.equal(lines.length, 18);
+			assert.ok(lines[1]!.includes(`[${k} `));
 			assert.ok(lines.at(-1)!.endsWith("╯"));
 		}
 	}
 	assert.match(h.render(50).join(""), /60.*q/);
 	assert.ok(h.render(50).every((l) => visibleWidth(l) <= 50));
 });
-await test("reference lists usage, global keys and markers; q returns without closing", () => {
+await test("Tab cycles both ways and help returns without acting", () => {
 	const h = hub();
-	h.key("2");
+	h.key("\x1b[Z");
+	assert.match(h.render()[1]!, /\[5 Diag\]/);
+	h.key("\t");
+	assert.match(h.render()[1]!, /\[1 Models\]/);
+	h.key("3");
 	const before = h.render();
 	h.key("?");
 	const help = h.render().join("\n");
-	for (const key of ["verbose", "setup", "▶", "disabled"])
-		assert.ok(help.includes(key));
+	for (const part of [
+		"How it works",
+		"by hand beats",
+		"session",
+		"Keys on Usage",
+		"Everywhere",
+		"save and apply",
+	])
+		assert.ok(help.includes(part), part);
 	h.key("q");
-	assert.equal(h.closes(), 0);
 	assert.deepEqual(h.render(), before);
 	h.key("q");
 	assert.equal(h.closes(), 1);
 });
-await test("key reference scrolls on a 60×24 terminal; other keys still return", () => {
+await test("concrete bounded diff; only explicit discard closes a dirty draft", () => {
 	const h = hub();
-	h.key("?");
-	const first = h.render(60).join("\n");
-	assert.doesNotMatch(first, /turning off preview/, "fixture needs an overflowing reference");
-	assert.match(first, /scroll/);
-	assert.doesNotMatch(first, /any key returns/, "arrows scroll, so not any key returns");
-	assert.match(first, /Models keys · ↑↓ scroll · any other key returns/);
-	for (let i = 0; i < 30; i++) h.key("\x1b[B");
-	const end = h.render(60);
-	assert.match(end.join("\n"), /turning off preview/);
-	assert.ok(end.every((l) => visibleWidth(l) === 60));
-	h.key("\x1b[5~");
-	h.key("\x1b[5~");
-	assert.match(h.render(60).join("\n"), /Models keys/);
-	h.key("x");
-	assert.doesNotMatch(h.render(60).join("\n"), /Global:/, "reference closed");
-});
-await test("counts include nine pattern matches and one pin; unsaved close needs confirmation", async () => {
-	const h = hub();
-	assert.match(h.render()[1]!, /2 providers · 10 models/);
-	h.key("\t");
-	h.key("\t"); // providers → rules → models
-	h.key(" ");
-	await new Promise((r) => setImmediate(r)); // unpin the first row
-	assert.match(h.render()[1]!, /9 models/);
-	assert.match(h.render()[1]!, /● unsaved/);
-	assert.match(h.render().at(-1)!, /s save.*\? keys.*q close/);
+	assert.match(h.render()[1]!, /10 models/);
+	for (let i = 0; i < 6; i++) for (const k of ["i", `z${i}`, "\r"]) h.key(k);
+	assert.match(h.render()[0]!, /6 unsaved/);
+	assert.match(h.render()[1]!, /on save:/);
+	h.key("q");
 	h.key("q");
 	assert.equal(h.closes(), 0);
-	assert.match(h.render()[1]!, /unsaved.*s save.*q discard/i);
-	h.key("3");
+	const modal = h.render().join("\n");
+	assert.match(modal, /z0/);
+	assert.match(modal, /z4/);
+	assert.match(modal, /… 1 more/);
+	h.key("\x1b");
+	assert.doesNotMatch(h.render().join("\n"), /discard and close/);
 	h.key("q");
-	assert.equal(h.closes(), 0);
-	h.key("q");
+	h.key("d");
 	assert.equal(h.closes(), 1);
+});
+await test("dirty save and close applies once and persists the rule", async () => {
+	const h = hub();
+	for (const key of ["i", "z-*", "\r", "q", "s"]) h.key(key);
+	await new Promise((r) => setImmediate(r));
+	assert.equal(h.closes(), 1);
+	assert.ok(loadConfig().customProviders.alpha?.include?.includes("z-*"));
 });
 await test("text entry owns ? and q and has no global hints", () => {
 	const h = hub();
 	h.key("/");
-	h.key("?");
-	h.key("q");
+	for (const k of ["?", "q", "s", "4", "\t"]) h.key(k);
 	const lines = h.render();
 	assert.doesNotMatch(lines.at(-1)!, /q close|\? keys/);
 	assert.match(lines.at(-1)!, /apply.*clear/);
@@ -165,13 +171,18 @@ await test("too-narrow notice owns the keyboard even when resizing during text e
 });
 await test("a refused flip shows its hint in the 80-column status line and leaves the draft saved", () => {
 	const data = fixture();
-	data.cfg.customProviders = { alpha: { api: "openai-completions", models: [], include: ["*"] } };
+	data.cfg.customProviders = {
+		alpha: { api: "openai-completions", models: [], include: ["*"] },
+	};
 	data.discovery.customPool = [model("glm*literal")];
 	const h = hub(data);
 	h.key("\r"); // providers → models
 	h.key(" ");
-	const header = h.render(80)[1]!;
-	assert.match(header, /no pattern can name this id · disable the provider or unpin it/);
+	const header = h.render(80)[0]!;
+	assert.match(
+		header,
+		/no pattern can name this id · disable the provider or unpin it/,
+	);
 	assert.ok(!header.includes("unsaved"), header);
 	assert.deepEqual(data.cfg.customProviders.alpha!.exclude, undefined);
 });
@@ -182,7 +193,10 @@ await test("refresh registers the saved config, never the unsaved draft, and kee
 	const registered = new Map<string, string[]>();
 	const pi = {
 		registerProvider(name: string, c: { models?: Array<{ id: string }> }) {
-			registered.set(name, (c.models ?? []).map((m) => m.id));
+			registered.set(
+				name,
+				(c.models ?? []).map((m) => m.id),
+			);
 		},
 		unregisterProvider(name: string) {
 			registered.delete(name);
@@ -205,20 +219,26 @@ await test("refresh registers the saved config, never the unsaved draft, and kee
 			theme,
 			done: () => closes++,
 		});
-		h.handleInput("\t");
-		h.handleInput("\t"); // providers → rules → models
+		h.handleInput("\r"); // providers → rules → models
 		h.handleInput(" "); // unpin `pin` in the draft only
 		h.handleInput("r");
-		for (let i = 0; i < 200 && !/refreshed/.test(plain(h.render(80)[1]!)); i++)
+		for (let i = 0; i < 200 && !/refreshed/.test(plain(h.render(80)[0]!)); i++)
 			await new Promise((r) => setImmediate(r));
-		assert.deepEqual(registered.get("alpha"), ["pin", "a-0"], "saved pin stays registered");
-		const header = plain(h.render(80)[1]!);
-		assert.match(header, /● unsaved.*refreshed/, header);
+		assert.deepEqual(
+			registered.get("alpha"),
+			["pin", "a-0"],
+			"saved pin stays registered",
+		);
+		const header = plain(h.render(80)[0]!);
+		assert.match(header, /1 unsaved.*refreshed/, header);
 		// Discarding the draft leaves the registry matching the file on disk.
 		h.handleInput("q");
-		h.handleInput("q");
+		h.handleInput("d");
 		assert.equal(closes, 1);
-		assert.deepEqual(loadConfig().customProviders.alpha?.models.map((m) => m.id), ["pin"]);
+		assert.deepEqual(
+			loadConfig().customProviders.alpha?.models.map((m) => m.id),
+			["pin"],
+		);
 		assert.deepEqual(registered.get("alpha"), ["pin", "a-0"]);
 	} finally {
 		globalThis.fetch = before;
@@ -231,13 +251,23 @@ await test("refresh in a clean hub registers what is saved now, not the copy loa
 	const registered = new Map<string, string[]>();
 	const pi = {
 		registerProvider(name: string, c: { models?: Array<{ id: string }> }) {
-			registered.set(name, (c.models ?? []).map((m) => m.id));
+			registered.set(
+				name,
+				(c.models ?? []).map((m) => m.id),
+			);
 		},
 		unregisterProvider(name: string) {
 			registered.delete(name);
 		},
 	} as unknown as ExtensionAPI;
-	const h = buildHub({ ...data, ctx, pi, tui: { rows: 24, requestRender() {} }, theme, done() {} });
+	const h = buildHub({
+		...data,
+		ctx,
+		pi,
+		tui: { rows: 24, requestRender() {} },
+		theme,
+		done() {},
+	});
 	// Another session saves a config without alpha's pin while this hub is open.
 	const saved = loadConfig();
 	saved.customProviders.alpha!.models = [];
@@ -245,13 +275,19 @@ await test("refresh in a clean hub registers what is saved now, not the copy loa
 	const before = globalThis.fetch;
 	globalThis.fetch = async (url) =>
 		String(url).endsWith("/v1/models")
-			? Response.json({ data: ["pin", "a-0"].map((id) => ({ id, owned_by: "test" })) })
+			? Response.json({
+					data: ["pin", "a-0"].map((id) => ({ id, owned_by: "test" })),
+				})
 			: new Response(null, { status: 404 });
 	try {
 		h.handleInput("r");
-		for (let i = 0; i < 200 && !/refreshed/.test(plain(h.render(80)[1]!)); i++)
+		for (let i = 0; i < 200 && !/refreshed/.test(plain(h.render(80)[0]!)); i++)
 			await new Promise((r) => setImmediate(r));
-		assert.deepEqual(registered.get("alpha"), ["a-0"], "the pin removed on disk is not registered");
+		assert.deepEqual(
+			registered.get("alpha"),
+			["a-0"],
+			"the pin removed on disk is not registered",
+		);
 	} finally {
 		globalThis.fetch = before;
 	}
@@ -263,28 +299,49 @@ await test("refresh does not apply when the saved proxy changed during the reque
 	const registered = new Map<string, string[]>();
 	const pi = {
 		registerProvider(name: string, c: { models?: Array<{ id: string }> }) {
-			registered.set(name, (c.models ?? []).map((m) => m.id));
+			registered.set(
+				name,
+				(c.models ?? []).map((m) => m.id),
+			);
 		},
 		unregisterProvider(name: string) {
 			registered.delete(name);
 		},
 	} as unknown as ExtensionAPI;
-	const h = buildHub({ ...data, ctx, pi, tui: { rows: 24, requestRender() {} }, theme, done() {} });
+	const h = buildHub({
+		...data,
+		ctx,
+		pi,
+		tui: { rows: 24, requestRender() {} },
+		theme,
+		done() {},
+	});
 	const before = globalThis.fetch;
 	globalThis.fetch = async (url) => {
-		if (!String(url).endsWith("/v1/models")) return new Response(null, { status: 404 });
+		if (!String(url).endsWith("/v1/models"))
+			return new Response(null, { status: 404 });
 		// Another session switches the key while this catalogue is in flight.
 		const saved = loadConfig();
 		saved.proxy.apiKey = "another-key";
 		saveConfig(saved);
-		return Response.json({ data: ["pin", "a-0"].map((id) => ({ id, owned_by: "test" })) });
+		return Response.json({
+			data: ["pin", "a-0"].map((id) => ({ id, owned_by: "test" })),
+		});
 	};
 	try {
 		h.handleInput("r");
-		for (let i = 0; i < 200 && !/refreshed|refresh failed/.test(plain(h.render(80)[1]!)); i++)
+		for (
+			let i = 0;
+			i < 200 && !/refreshed|refresh failed/.test(plain(h.render(80)[0]!));
+			i++
+		)
 			await new Promise((r) => setImmediate(r));
-		assert.equal(registered.size, 0, "a catalogue fetched with the old key is not registered");
-		assert.match(plain(h.render(80)[1]!), /refreshed.*not applied/);
+		assert.equal(
+			registered.size,
+			0,
+			"a catalogue fetched with the old key is not registered",
+		);
+		assert.match(plain(h.render(80)[0]!), /refreshed.*not applied/);
 	} finally {
 		globalThis.fetch = before;
 	}
@@ -333,7 +390,7 @@ async function openOffline(
 }
 await test("command opens matching 4:40 cache and refresh replaces cached catalogue", async () => {
 	await openOffline(true, async (h) => {
-		assert.match(plain(h.render(80)[1]!), /cache.*4:40/);
+		assert.match(plain(h.render(80)[0]!), /cache.*4:40/);
 		assert.match(plain(h.render(80)[1]!), /10 models/);
 		globalThis.fetch = async (url) =>
 			String(url).endsWith("/v1/models")
@@ -350,9 +407,9 @@ await test("command rejects another key's cache; Models shows retry, other tabs 
 	await openOffline(false, (h) => {
 		const lines = () => plain(h.render(80).join("\n"));
 		assert.match(lines(), /ECONNREFUSED[^\n]+r retry/);
-		h.handleInput("2");
-		assert.match(lines(), /loading usage/);
 		h.handleInput("3");
+		assert.match(lines(), /loading usage/);
+		h.handleInput("5");
 		assert.match(lines(), /endpoint.*proxy.test/);
 		assert.match(lines(), /apiKey.*resolves/);
 	});
@@ -360,7 +417,7 @@ await test("command rejects another key's cache; Models shows retry, other tabs 
 // Read the tab the way a user would, paging through one 80-cell frame at a time.
 function diagnostics(data: ReturnType<typeof fixture>): string {
 	const h = hub(data);
-	h.key("3");
+	h.key("5");
 	const lines = new Set<string>();
 	for (let page = 0; page < 25; page++) {
 		const frame = h.render(80);
@@ -420,4 +477,30 @@ await test("Diagnostics explains empty conflict and pattern sections", () => {
 	assert.match(text, /conflicts +none/);
 	assert.match(text, /patterns +none/);
 });
+if (process.env.HUB_RENDER_DIR) {
+	const h = hub();
+	const dump = (name: string) =>
+		writeFileSync(
+			`${process.env.HUB_RENDER_DIR}/5.1-${name}.txt`,
+			h.render().join("\n") + "\n",
+		);
+	for (const [i, name] of [
+		"models",
+		"aliases",
+		"usage",
+		"settings",
+		"diag",
+	].entries()) {
+		h.key(String(i + 1));
+		dump(name);
+	}
+	h.key("1");
+	h.key("?");
+	dump("help");
+	h.key("q");
+	for (let i = 0; i < 6; i++)
+		for (const k of ["i", `demo-${i}`, "\r"]) h.key(k);
+	h.key("q");
+	dump("close");
+}
 done("hub-render");

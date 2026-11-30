@@ -38,6 +38,8 @@ export interface FrameFooter {
 export interface FrameOpts {
 	width: number;
 	title?: string;
+	status?: string;
+	dividerAfter?: number;
 	titleColor?: "accent" | "error" | "success" | "warning";
 	lines: string[];
 	footer?: FrameFooter;
@@ -53,8 +55,13 @@ const HR = "\u2500";
 export function frame(theme: Theme, opts: FrameOpts): string[] {
 	const w = Math.max(4, opts.width);
 	return [
-		drawTop(theme, opts.title, opts.titleColor ?? "accent", w),
-		...opts.lines.map((line) => drawBody(theme, line, w)),
+		drawTop(theme, opts.title, opts.titleColor ?? "accent", w, opts.status),
+		...opts.lines.flatMap((line, i) => [
+			drawBody(theme, line, w),
+			...(opts.dividerAfter === i
+				? [theme.fg("borderAccent", `├${HR.repeat(w - 2)}┤`)]
+				: []),
+		]),
 		drawBottom(theme, opts.footer, w),
 	];
 }
@@ -64,6 +71,7 @@ function drawTop(
 	title: string | undefined,
 	color: "accent" | "error" | "success" | "warning",
 	width: number,
+	status = "",
 ): string {
 	// Layout: \u256d \u2500 <title> <fill> \u256e  \u2014 exactly `width` cells.
 	// Fixed cells = 2 (\u256d\u2500) + 1 (\u256e) = 3. The rest is title + fill.
@@ -71,7 +79,8 @@ function drawTop(
 	const titleVis = visibleWidth(t);
 	const rest = Math.max(0, width - 3 - titleVis);
 	const titleColoured = t ? theme.bold(theme.fg(color, t)) : "";
-	const body = `${TL}${HR}${titleColoured}${HR.repeat(rest)}${TR}`;
+	const badge = truncateToWidth(status ? ` ${status} ─` : "", rest, "…");
+	const body = `${TL}${HR}${titleColoured}${HR.repeat(rest - visibleWidth(badge))}${badge}${TR}`;
 	return theme.fg("borderAccent", body);
 }
 
@@ -98,7 +107,11 @@ function drawBottom(
 
 	const room = width - fixedCells;
 	const badge = truncateToWidth(footer.badge ?? "", room, "");
-	const hint = truncateToWidth(footer.hint ?? "", room - visibleWidth(badge), "");
+	const hint = truncateToWidth(
+		footer.hint ?? "",
+		room - visibleWidth(badge),
+		"",
+	);
 	const hintVis = visibleWidth(hint);
 	const badgeVis = visibleWidth(badge);
 	const rest = Math.max(0, width - fixedCells - hintVis - badgeVis);

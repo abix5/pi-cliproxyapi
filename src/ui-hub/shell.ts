@@ -25,15 +25,18 @@ export function tabBar(
 	tabs: TabSpec[],
 	activeIdx: number,
 	width: number,
+	summary = "",
 ): string {
-	const sep = theme.fg("borderAccent", "\u2502");
-	const cells = tabs.map((t, i) => {
-		const label = `${i + 1} ${t.label}`;
-		return i === activeIdx
-			? theme.bold(theme.fg("accent", ` ${label} `))
-			: theme.fg("dim", ` ${label} `);
-	});
-	return pad(` ${cells.join(sep)}`, width);
+	const labels = tabs
+		.map((tab, i) =>
+			i === activeIdx
+				? theme.bold(theme.fg("accent", `[${i + 1} ${tab.label}]`))
+				: `${i + 1} ${tab.label}`,
+		)
+		.join(" ");
+	const room = Math.max(0, width - visibleWidth(labels) - 3);
+	const right = truncateToWidth(summary, room, "…");
+	return pad(` ${labels}`, width - visibleWidth(right) - 1) + right + " ";
 }
 
 export interface KeyHint {
@@ -43,54 +46,11 @@ export interface KeyHint {
 	priority: number;
 }
 
-interface HeaderItems {
-	state: string;
-	counts: string;
-	endpoint: string;
-	key: string;
-}
-
-export function statusHeader(
-	theme: Theme,
-	items: HeaderItems,
-	width: number,
-): string {
-	// Messages (refresh errors especially) may carry line breaks or tabs; the
-	// header is one terminal line, so fold them into spaces.
-	const oneLine = (s: string) => s.replace(/[\r\n\t]+/g, " ");
-	const state = oneLine(items.state);
-	const counts = oneLine(items.counts);
-	const endpoint = oneLine(items.endpoint);
-	const key = oneLine(items.key);
-	const gap = theme.fg("dim", " · ");
-	const join = (...parts: string[]) => ` ${parts.filter(Boolean).join(gap)}`;
-	let line = join(state, counts, endpoint, key);
-	if (visibleWidth(line) > width) {
-		const room =
-			width - visibleWidth(join(state, counts, key)) - visibleWidth(gap);
-		let short = "";
-		if (room >= 4) {
-			let suffix = "";
-			for (const ch of Array.from(endpoint).reverse()) {
-				if (visibleWidth(ch + suffix) >= room) break;
-				suffix = ch + suffix;
-			}
-			short = `…${suffix}`;
-		}
-		line = join(state, counts, short, key);
-	}
-	if (visibleWidth(line) > width) line = join(state, counts);
-	if (visibleWidth(line) > width) line = join(state);
-	return truncateToWidth(line, width, "", true);
-}
-
 export const GLOBAL_KEYS = [
-	{ keys: ["[", "]", "1", "2", "3"], action: "switch tab" },
-	{ keys: ["tab", "shift+tab"], action: "cycle tabs outside Models" },
-	{ keys: ["r"], action: "refresh" },
-	{ keys: ["e"], action: "setup" },
-	{ keys: ["s"], action: "save" },
-	{ keys: ["?"], action: "keys" },
+	{ keys: ["1", "2", "3", "4", "5", "tab", "shift+tab"], action: "switch tab" },
+	{ keys: ["s"], action: "save and apply" },
+	{ keys: ["r"], action: "reload from proxy" },
+	{ keys: ["?"], action: "this help" },
 	{ keys: ["q", "esc", "ctrl+c"], action: "close" },
 ];
 
@@ -100,25 +60,20 @@ export function fitFooter(
 	dirty: boolean,
 	input: boolean,
 ): FrameFooter {
-	const badge = input ? "" : ` ${dirty ? "s save · " : ""}? keys · q close `;
-	const available = width - 3 - visibleWidth(badge);
+	const badge = input ? "" : " ? keys · q close ";
+	const save = dirty && !input ? "s save " : "";
+	const available =
+		width - 3 - visibleWidth(badge) - visibleWidth(save) - (save ? 2 : 0);
 	let hint = "";
 	const optional = [...hints]
 		.sort((a, b) => a.priority - b.priority)
 		.map((h) => `${h.key} ${h.label}`);
-	if (!input)
-		optional.push(
-			"r refresh",
-			"e setup",
-			"1-3 tab",
-			...(dirty ? [] : ["s save"]),
-		);
 	for (const text of optional) {
 		const next = `${hint}${hint ? "· " : " "}${text} `;
 		if (visibleWidth(next) > available) break;
 		hint = next;
 	}
-	return { hint, badge };
+	return { hint: hint + (save ? (hint ? "· " : " ") + save : ""), badge };
 }
 
 export function stateLine(

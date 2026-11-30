@@ -689,7 +689,6 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		out.push(
 			{ key: "/", label: "filter", priority: 5 },
 			{ key: "o", label: "on only", priority: 6 },
-			{ key: "tab", label: "panel", priority: 7 },
 		);
 		return out;
 	};

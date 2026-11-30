@@ -1,10 +1,3 @@
-// /cliproxy hub — one overlay with Models / Usage / Diagnostics tabs and a
-// shared action bar. Replaces the old per-command overlays (-refresh, -usage,
-// -doctor) with global keys inside a single surface.
-//
-//   global keys: [ ] / 1 2 3 switch tab \u00b7 r refresh \u00b7 e setup \u00b7 s save \u00b7 q close
-//   per-view keys: see each view's hints()
-
 import type {
 	ExtensionAPI,
 	ExtensionCommandContext,
@@ -14,7 +7,6 @@ import {
 	getKeybindings,
 	matchesKey,
 	truncateToWidth,
-	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
 import { applyAll } from "../apply.ts";
@@ -23,24 +15,13 @@ import { loadConfig, resolveConfigValue, saveConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { fetchDiscovery } from "../fetch-models.ts";
 import { formatDuration } from "../quota-format.ts";
-import { resolveSelection } from "../model-filter.ts";
+import { changes, noun, pickerCounts, signed } from "./draft.ts";
+import { closeHint, closeModal, helpBody } from "./chrome.ts";
 import { frame } from "../ui-frame.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
-import { runSetup } from "../ui-setup.ts";
-import {
-	fitFooter,
-	GLOBAL_KEYS,
-	ruleLine,
-	stateLine,
-	statusHeader,
-	tabBar,
-	takeSlice,
-} from "./shell.ts";
-import {
-	type CatalogueStatus,
-	type HubView,
-	unavailableCatalogue,
-} from "./types.ts";
+
+import { fitFooter, stateLine, tabBar, takeSlice } from "./shell.ts";
+import { type CatalogueStatus, type HubView } from "./types.ts";
 import { buildDiagnosticsView } from "./view-diagnostics.ts";
 import { buildModelsView, type ModelsView } from "./view-models.ts";
 import { buildUsageView, type UsageView } from "./view-usage.ts";
@@ -65,12 +46,11 @@ export function buildHub(
 		kind: "live",
 	};
 	let refreshError = "";
-	let dirty = false; // unsaved config changes
+	let saved = structuredClone(cfg);
+	let saving = false;
 	let confirmingClose = false;
 	let showingHelp = false;
-	let helpOffset = 0; // first reference line shown; ↑↓ PgUp PgDn scroll it
-	let helpOverflows = false;
-	let helpHeight = 1;
+
 	let tooNarrow = false;
 	let flash = ""; // transient status message (save/refresh/setup feedback)
 
@@ -81,7 +61,6 @@ export function buildHub(
 		cfg,
 		getDiscovery: () => discovery,
 		onChange: () => {
-			dirty = true;
 			flash = "";
 		},
 		onNotice: (message) => {
@@ -104,7 +83,22 @@ export function buildHub(
 		cfg,
 		getDiscovery: () => discovery,
 	});
-	const views: HubView[] = [models, usage, diagnostics];
+	const placeholder = (label: string): HubView => ({
+		id: label.toLowerCase(),
+		label,
+		render: (_w, h) => takeSlice([` ${label}`], 0, h),
+		handleInput: () => false,
+		hints: () => [],
+		help: () => ({ keys: [], legend: "" }),
+	});
+	diagnostics.label = "Diag";
+	const views: HubView[] = [
+		models,
+		placeholder("Aliases"),
+		usage,
+		placeholder("Settings"),
+		diagnostics,
+	];
 	let activeIdx = 0;
 	const active = (): HubView => views[activeIdx]!;
 
@@ -115,37 +109,47 @@ export function buildHub(
 		tui.requestRender();
 	};
 
-	const save = (): void => {
-		flash = theme.fg("dim", "saving\u2026");
-		saveConfig(cfg);
-		tui.requestRender();
-		if (catalogueStatus.kind === "error") {
-			dirty = false;
-			flash = theme.fg("warning", "✓ saved · no catalogue to apply");
-			return;
+	const save = async (close = false): Promise<void> => {
+		if (saving) return;
+		saving = true;
+		const before = pickerCounts(saved, discovery);
+		try {
+			const next = structuredClone(cfg);
+			saveConfig(next);
+			if (catalogueStatus.kind === "error") {
+				flash = "saved to disk · not applied: r retry";
+				confirmingClose = false;
+				return;
+			}
+			const report = await applyAll(
+				pi,
+				next,
+				discovery,
+				catalogueStatus.kind === "cache"
+					? { fetchedAt: catalogueStatus.fetchedAt }
+					: { live: true },
+			);
+			const actual = { models: 0, aliases: 0 };
+			for (const p of report.registered) {
+				const alias =
+					p.api.startsWith("pi-cliproxyapi-picker:") ||
+					(next.aliases === undefined &&
+						p.provider === "latest" &&
+						!next.customProviders.latest);
+				actual[alias ? "aliases" : "models"] += p.modelCount;
+			}
+			saved = next;
+			flash = `✓ saved · /model: ${noun(actual.models, "model")} (${signed(actual.models - before.models)}) · ${noun(actual.aliases, "alias")} (${signed(actual.aliases - before.aliases)})`;
+			confirmingClose = false;
+			if (close) done();
+		} catch {
+			confirmingClose = false;
+			flash = "Save or apply failed · check settings and retry";
+		} finally {
+			saving = false;
+			tui.requestRender();
 		}
-		void applyAll(
-			pi,
-			cfg,
-			discovery,
-			catalogueStatus.kind === "cache"
-				? { fetchedAt: catalogueStatus.fetchedAt }
-				: { live: true },
-		)
-			.then((rep) => {
-				dirty = false;
-				flash = theme.fg(
-					"success",
-					`\u2713 settings saved \u00b7 ${rep.registered.length} registered, ${rep.skipped.length} skipped`,
-				);
-				tui.requestRender();
-			})
-			.catch((e: unknown) => {
-				flash = theme.fg("error", `save failed: ${(e as Error).message}`);
-				tui.requestRender();
-			});
 	};
-
 	const refresh = async (): Promise<void> => {
 		usage.reload(); // Usage retry does not depend on catalogue availability.
 		refreshError = "";
@@ -185,249 +189,127 @@ export function buildHub(
 		tui.requestRender();
 	};
 
-	const setup = async (): Promise<void> => {
-		const ok = await runSetup(ctx, true);
-		if (!ok) {
-			tui.requestRender();
-			return;
-		}
-		// Pull fresh credentials but keep the user's in-hub model edits.
-		const reloaded = loadConfig();
-		cfg.proxy = { ...cfg.proxy, ...reloaded.proxy };
-		// Never retain the previous credential’s catalogue if this refresh fails.
-		discovery = unavailableCatalogue();
-		catalogueStatus = {
-			kind: "error",
-			message: "new credentials need discovery",
-		};
-		models.rebuild();
-		await refresh();
-	};
-
-	// ----- chrome ------------------------------------------------------------
-	const statusParts = () => {
-		const ep = cfg.proxy.endpoint || "(unset)";
-
-		const keyOk = Boolean(resolveConfigValue(cfg.proxy.apiKey));
-		let provCount = 0;
-		let modelCount = 0;
-		const selection = resolveSelection(cfg, discovery);
-		for (const rows of [
-			...selection.builtin.values(),
-			...selection.custom.values(),
-		]) {
-			const count = rows.filter((row) => row.on).length;
-			if (count) provCount++;
-			modelCount += count;
-		}
-		const state = confirmingClose
-			? theme.fg("warning", "● unsaved changes · s save · q discard")
-			: flash
-				? dirty
-					? `${theme.fg("warning", "● unsaved")}${theme.fg("dim", " · ")}${flash}`
-					: flash
-				: dirty
-					? theme.fg("warning", "● unsaved")
-					: theme.fg("dim", "\u2713 saved");
-		const notice =
-			catalogueStatus.kind === "cache"
-				? ` · cache ${formatDuration(Date.now() - catalogueStatus.fetchedAt)}`
-				: catalogueStatus.kind === "error" && !flash
-					? " · discovery failed"
-					: "";
-		return {
-			state: state + notice,
-			counts: `${provCount} providers · ${modelCount} models`,
-			endpoint: ep,
-			key: `key ${keyOk ? theme.fg("success", "✓") : theme.fg("error", "✗")}`,
-		};
-	};
-
+	const labels = views.map(({ id, label }) => ({ id, label }));
 	const render = (width: number): string[] => {
 		tooNarrow = width < 60;
 		if (tooNarrow)
 			return [
 				truncateToWidth(
 					confirmingClose
-						? "Need 60 columns · unsaved · s save · q discard"
+						? "Need 60 columns · s save · d discard · esc edit"
 						: "Need 60 columns · q close",
 					width,
 					"",
 				),
 			];
-		const totalRows = tui.rows ?? tui.terminal?.rows ?? 40;
-		// frame() adds a top + bottom border, so the lines we hand it must total
-		// `frameTotal - 2`. Keep frameTotal within the overlay's 94% budget
-		// (proven range 16\u201338) so the box never overflows and gets clipped
-		// \u2014 clipping is what made the top unreachable and shifted the window.
-		const frameTotal = Math.max(16, Math.min(totalRows - 6, 38));
-		const bodyRows = frameTotal - 2;
-		const inner = width - 2;
-		const viewBodyH = Math.max(6, bodyRows - 3); // minus status + tab + rule
-
-		const lines: string[] = [];
-		lines.push(statusHeader(theme, statusParts(), inner));
-		lines.push(
-			tabBar(
-				theme,
-				views.map((v) => ({ id: v.id, label: v.label })),
-				activeIdx,
-				inner,
-			),
-		);
-		lines.push(ruleLine(theme, inner));
-		if (showingHelp) {
-			const help = active().help();
-			const referenceLines = (returns: string) =>
-				[
-					`${active().label} keys · ${returns}`,
-					help.keys.join(" · "),
-					`Global: ${GLOBAL_KEYS.map((g) => `${g.keys.join("/")} ${g.action}`).join(" · ")}`,
-					`Markers: ${help.legend}`,
-				].flatMap((g) => wrapTextWithAnsi(g, inner));
-			// A short or narrow terminal cannot show the whole reference: let it
-			// scroll rather than hide the end of the legend. The arrows then
-			// scroll, so the first line no longer promises that any key returns.
-			let all = referenceLines("any key returns");
-			if (all.length > viewBodyH) all = referenceLines("↑↓ scroll · any other key returns");
-			helpOverflows = all.length > viewBodyH;
-			helpHeight = viewBodyH;
-			helpOffset = Math.max(0, Math.min(helpOffset, all.length - viewBodyH));
-			lines.push(...takeSlice(all, helpOffset, viewBodyH));
-		} else if (active() === models && catalogueStatus.kind === "error") {
-			const message = refreshError || catalogueStatus.message;
-			lines.push(
-				...takeSlice(
-					[stateLine(theme, "error", message, inner, "r retry")],
-					0,
-					viewBodyH,
-				),
+		const h =
+			Math.max(16, Math.min((tui.rows ?? tui.terminal?.rows ?? 40) - 6, 38)) -
+			4;
+		const w = width - 2,
+			diff = changes(saved, cfg),
+			dirty = diff.length > 0;
+		const current = pickerCounts(saved, discovery),
+			projected = dirty ? pickerCounts(cfg, discovery) : current;
+		const delta = (key: "models" | "aliases", label: string) =>
+			signed(projected[key] - current[key]).replace(/\d+$/, (n) =>
+				noun(Number(n), label),
 			);
-		} else if (active() === models && refreshError) {
-			lines.push(
-				stateLine(theme, "error", refreshError, inner, "r retry"),
-				...models.render(inner, viewBodyH - 1),
-			);
-		} else lines.push(...active().render(inner, viewBodyH));
-
+		const summary =
+			catalogueStatus.kind === "error"
+				? "/model: unavailable"
+				: dirty
+					? `on save: ${delta("models", "model")} ${delta("aliases", "alias")}`
+					: current.models || current.aliases
+						? `/model: ${noun(current.models, "model")} · ${noun(current.aliases, "alias")}`
+						: "/model: nothing yet";
+		const notice =
+			catalogueStatus.kind === "cache"
+				? `cache ${formatDuration(Date.now() - catalogueStatus.fetchedAt)}`
+				: catalogueStatus.kind === "error"
+					? "discovery failed · r retry"
+					: "";
+		const state =
+			[dirty ? `● ${diff.length} unsaved · s save` : "", flash, notice]
+				.filter(Boolean)
+				.join(" · ") || "✓ saved";
+		const unavailable =
+			(activeIdx === 0 || activeIdx === 1) && catalogueStatus.kind === "error";
+		let body = showingHelp
+			? helpBody(active().label, w, h)
+			: unavailable && catalogueStatus.kind === "error"
+				? takeSlice(
+						[
+							stateLine(
+								theme,
+								"error",
+								refreshError || catalogueStatus.message,
+								w,
+								"r retry",
+							),
+						],
+						0,
+						h,
+					)
+				: active().render(w, h);
+		if (confirmingClose) body = closeModal(body, diff, w);
 		return frame(theme, {
 			width,
 			title: " /cliproxy ",
-			lines,
-			footer: showingHelp
-				? {
-						hint: helpOverflows
-							? " ↑↓ PgUp PgDn scroll · any other key returns "
-							: " any key returns ",
-					}
-				: fitFooter(
-						width,
-						active() === models && catalogueStatus.kind === "error"
-							? []
-							: active().hints(),
-						dirty,
-						active().inputActive?.() ?? false,
-					),
+			status: state.replace(/[\r\n\t]/g, " "),
+			dividerAfter: 0,
+			lines: [tabBar(theme, labels, activeIdx, w, summary), ...body],
+			footer: confirmingClose
+				? { hint: ` ${closeHint} ` }
+				: showingHelp
+					? { hint: " any key returns " }
+					: fitFooter(
+							width,
+							unavailable ? [] : active().hints(),
+							dirty,
+							active().inputActive?.() ?? false,
+						),
 		});
 	};
-
-	// ----- input -------------------------------------------------------------
-	const isClose = (data: string) =>
-		matchesKey(data, "q") ||
-		matchesKey(data, "escape") ||
-		getKeybindings().matches(data, "tui.select.cancel");
-	const globalInput = (data: string): boolean | Promise<boolean> => {
-		if (isClose(data)) {
-			if (dirty && !confirmingClose) confirmingClose = true;
+	const isClose = (k: string) =>
+		matchesKey(k, "q") ||
+		matchesKey(k, "escape") ||
+		getKeybindings().matches(k, "tui.select.cancel");
+	const dispatch = (k: string) => {
+		if (saving) return;
+		if (confirmingClose) {
+			if (matchesKey(k, "d")) done();
+			else if (matchesKey(k, "escape")) confirmingClose = false;
+			else if (matchesKey(k, "s")) void save(true);
+			return;
+		}
+		if (showingHelp) {
+			showingHelp = false;
+			return;
+		}
+		if (!tooNarrow && active().inputActive?.()) return active().handleInput(k);
+		if (isClose(k)) {
+			if (changes(saved, cfg).length) confirmingClose = true;
 			else done();
-			return true;
+			return;
 		}
-		if (matchesKey(data, "?")) {
-			showingHelp = true;
-			helpOffset = 0;
-			return true;
-		}
-		if (matchesKey(data, "]") || matchesKey(data, "tab")) {
-			switchTab((activeIdx + 1) % views.length);
-			return true;
-		}
-		if (matchesKey(data, "[") || matchesKey(data, "shift+tab")) {
-			switchTab((activeIdx - 1 + views.length) % views.length);
-			return true;
-		}
-		if (matchesKey(data, "1")) {
-			switchTab(0);
-			return true;
-		}
-		if (matchesKey(data, "2")) {
-			switchTab(1);
-			return true;
-		}
-		if (matchesKey(data, "3")) {
-			switchTab(2);
-			return true;
-		}
-		if (matchesKey(data, "r")) return refresh().then(() => true);
-		if (matchesKey(data, "e")) return setup().then(() => true);
-		if (matchesKey(data, "s")) {
-			save();
-			return true;
-		}
-		return false;
+		if (tooNarrow) return;
+		if (matchesKey(k, "?")) showingHelp = true;
+		else if (matchesKey(k, "tab")) switchTab((activeIdx + 1) % 5);
+		else if (matchesKey(k, "shift+tab")) switchTab((activeIdx + 4) % 5);
+		else if (/^[1-5]$/.test(k)) switchTab(Number(k) - 1);
+		else if (matchesKey(k, "s")) void save();
+		else if (matchesKey(k, "r")) void refresh();
+		else if (!(catalogueStatus.kind === "error" && activeIdx < 2))
+			return active().handleInput(k);
 	};
-
 	return {
 		render,
-		invalidate(): void {
-			/* stateless */
-		},
-		handleInput(data: string): void {
-			if (tooNarrow) {
-				if (isClose(data)) globalInput(data);
-				else {
-					if (confirmingClose && matchesKey(data, "s")) save();
-					confirmingClose = false;
-				}
-				tui.requestRender();
-				return;
-			}
-			if (showingHelp) {
-				const step = matchesKey(data, "up")
-					? -1
-					: matchesKey(data, "down")
-						? 1
-						: matchesKey(data, "pageUp")
-							? -helpHeight
-							: matchesKey(data, "pageDown")
-								? helpHeight
-								: 0;
-				if (step !== 0 && helpOverflows) helpOffset = Math.max(0, helpOffset + step);
-				else showingHelp = false;
-				tui.requestRender();
-				return;
-			}
-			if (!isClose(data)) confirmingClose = false;
-			const modelsUnavailable =
-				active() === models && catalogueStatus.kind === "error";
-			const handled = !modelsUnavailable && active().handleInput(data);
-			if (handled instanceof Promise) {
-				void handled.then((h) => {
-					if (h) tui.requestRender();
-				});
-				return;
-			}
-			if (handled) {
-				tui.requestRender();
-				return;
-			}
-			const g = globalInput(data);
-			if (g instanceof Promise) {
-				void g.then((h) => {
-					if (h) tui.requestRender();
-				});
-			} else if (g) {
-				tui.requestRender();
-			}
+		invalidate() {},
+		handleInput(k) {
+			const result = dispatch(k);
+			if (result instanceof Promise)
+				void result.then(() => tui.requestRender());
+			else tui.requestRender();
 		},
 	};
 }
