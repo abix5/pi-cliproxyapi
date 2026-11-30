@@ -1,7 +1,7 @@
 // resolveSelection: one case per scenario of the model-filters requirements
 // "A provider registers explicit models plus pattern matches",
 // "A built-in provider is registered when its list or its patterns select a
-// model" and "A custom-pool model belongs to at most one custom group".
+// model" and "A model belongs to at most one custom group".
 import { done, test } from "./_env.ts";
 
 import assert from "node:assert/strict";
@@ -199,7 +199,7 @@ await test("nothing selected: no row is on", () => {
 	assert.deepEqual(onIds(sel, "builtin", "openai"), []);
 });
 
-// ---- A custom-pool model belongs to at most one custom group
+// ---- A model belongs to at most one custom group
 
 await test("explicit listing beats a pattern", () => {
 	const sel = resolve(
@@ -220,6 +220,37 @@ await test("explicit listing beats a pattern", () => {
 		reason: "other-group",
 		by: "corp-glm",
 	});
+});
+
+await test("listed in two groups but not in the custom pool: the first in config order owns it", () => {
+	const sel = resolve(
+		cfg(
+			{},
+			{
+				"corp-a": { api: "openai-completions", models: [{ id: "claude-opus-5-5" }] },
+				"corp-b": { api: "openai-completions", models: [{ id: "claude-opus-5-5" }] },
+			},
+		),
+		disc({ anthropic: ["claude-opus-5-5"] }),
+	);
+	assert.deepEqual(onIds(sel, "custom", "corp-a"), ["claude-opus-5-5"]);
+	assert.deepEqual(onIds(sel, "custom", "corp-b"), []);
+	assert.equal(row(sel, "custom", "corp-b", "claude-opus-5-5")?.by, "corp-a");
+});
+
+await test("the first listing group cannot register: the next one owns it, the first reads unsupported API", () => {
+	const sel = resolve(
+		cfg(
+			{},
+			{
+				"corp-a": { api: "google-generative-ai", models: [{ id: "glm-4.7" }] },
+				"corp-b": { api: "openai-completions", models: [{ id: "glm-4.7" }] },
+			},
+		),
+		disc({}, [poolEntry("glm-4.7")]),
+	);
+	assert.deepEqual(onIds(sel, "custom", "corp-b"), ["glm-4.7"]);
+	assert.equal(row(sel, "custom", "corp-a", "glm-4.7")?.reason, "unsupported-api");
 });
 
 await test("two patterns match: the group whose name sorts first owns it", () => {

@@ -161,9 +161,12 @@ precedence rules drift, and the spec requires preview and registration to agree.
   the group's API (`apiCompatible`, where the two OpenAI APIs count as compatible).
   Explicit attachment of a mismatching model stays possible with the existing `⚠`; a
   pattern must not register a model that would fail on first use.
-- A pool model has one owner: an explicit listing beats any pattern; among pattern-only
-  matches the group whose name sorts first wins. The loser shows `in <group>` in the hub
-  and is named in Diagnostics.
+- A model has one owner among the custom groups: an explicit listing beats any pattern;
+  among pattern-only matches of a pool model the group whose name sorts first wins. The
+  loser shows `in <group>` in the hub and is named in Diagnostics. Ownership covers every
+  id a custom group lists explicitly, not only custom-pool models (an id the catalogue
+  lists only under a built-in provider is owned the same way). A group whose API cannot be
+  registered owns nothing; its rows read `unsupported API` instead of `in <group>`.
 - Listed explicitly in two groups (owner decision 2026-11-30): the first group in config
   order that can register owns it; the other group's row is off `in <group>`, exactly like
   pattern ownership, and flipping it there moves the listing (the existing "take a model
@@ -171,10 +174,12 @@ precedence rules drift, and the spec requires preview and registration to agree.
   deliberate difference from 0.5.0, which registered such a model under both groups. Config
   order here, unlike the name order for pattern ties, keeps a hand-written duplicate where
   the user wrote it first; the hub never creates such duplicates (pinning is exclusive).
-  Within one group a duplicate entry is sent as 0.5.0 sent it when the config has no
-  pattern, and once when it has one.
+  Within one provider's explicit list a duplicate entry is sent as 0.5.0 sent it (each
+  entry with its own metadata) when the config has no pattern, and once when it has one;
+  the hub shows and counts it once. This is a narrow 0.5.0 compatibility exception to
+  "registered at most once per provider", stated as such in the model-filters delta.
 
-*Alternative.* Config order as tie-break — rejected: JSON object order is fragile under
+*Alternative.* Config order as the tie-break for pattern-only matches — rejected: JSON object order is fragile under
 hand edits and tools, and the hub already lists groups by name. Registering the model under
 every matching group — rejected: breaks the exclusive-pool invariant the hub and the alias
 target lookup rely on.

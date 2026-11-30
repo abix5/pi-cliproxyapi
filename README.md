@@ -298,11 +298,13 @@ There is no default pattern: a provider without `include` registers exactly its
 `exclude` keys. Patterns are re-evaluated whenever a catalogue is applied, so a
 new matching model appears after the next refresh without a config edit.
 
-A custom-pool model is registered under **one** custom group. A group that
-lists it in `models` beats groups that only match it by pattern; when several
-groups list it explicitly, the first one in config order registers it and the
-others show it off as `in <group>` in the hub. Among pattern-only matches the
-group whose name sorts first wins.
+A model is registered under **one** custom group — any id a group lists in
+`models`, whether or not it comes from the custom pool, and any pool model a
+pattern selects. A group that lists it in `models` beats groups that only match
+it by pattern; when several groups list it explicitly, the first one in config
+order registers it and the others show it off as `in <group>` in the hub. Among
+pattern-only matches the group whose name sorts first wins. A group whose API
+cannot be registered owns nothing (its rows read `unsupported API`).
 
 > **Changed since 0.5.0.** 0.5.0 registered a model listed explicitly in two
 > custom groups under both of them. From 0.6.0 only the first group in config
