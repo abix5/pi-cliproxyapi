@@ -156,25 +156,26 @@ export function renderPatternInput(
 /** Longest id a model row always shows in full. */
 export const MODEL_ID_CELLS = 40;
 
+/** How a typed pattern would leave a matching row: its state and a label. */
+export interface PreviewMark {
+	on: boolean;
+	label: "newly on" | "turning off" | "already on" | "stays off" | "stays on" | "already off";
+}
+
 export function renderModelRow(
 	row: SelectionRow,
-	opts: { preview?: "on" | "off"; warn?: boolean },
+	opts: { preview?: PreviewMark; warn?: boolean },
 	ctx: RowCtx,
 ): string {
 	const { theme, width, isCursor, isFocused } = ctx;
 	const mark = cursorMark(theme, isCursor, isFocused);
-	const on = opts.preview ? opts.preview === "on" : row.on;
+	const on = opts.preview ? opts.preview.on : row.on;
 	const dot = on ? theme.fg("success", "●") : theme.fg("dim", "○");
 	const warn = opts.warn ? " ⚠" : "";
 	const avail = width - 4 - warn.length;
 	const idCells = Math.min(visibleWidth(row.id), MODEL_ID_CELLS, Math.max(1, avail));
 	const idText = cut(row.id, idCells);
-	const reasonRaw =
-		opts.preview === "on"
-			? "newly on"
-			: opts.preview === "off"
-				? "turning off"
-				: reasonText(row);
+	const reasonRaw = opts.preview ? opts.preview.label : reasonText(row);
 	const reason = cut(reasonRaw, avail - visibleWidth(idText) - 1);
 	const id = isCursor && isFocused ? theme.fg("accent", idText) : idText;
 	const reasonStyled = opts.preview

@@ -360,6 +360,23 @@ await test("Preview narrows as the user types", async () => {
 	assert.equal(fetchCalls, before);
 });
 
+await test("Preview marks every match: newly on, already on, stays off", async () => {
+	const f = fixture();
+	f.discovery.builtinProviders[0]!.models = ["alpha-one", "alpha-preview", "alpha-two", "zeta"].map(entry);
+	f.cfg.builtinProviders.anthropic = { enabled: true, models: ["alpha-one"], exclude: ["*-preview"] };
+	const t = view(f);
+	await t.key("i");
+	await typeText(t, "alpha-*");
+	const lines = t.lines();
+	assert.match(inputLine(lines), /\+ alpha-\*█ +3 match/);
+	const rows = new Map(modelRows(lines).map((r) => [r.id, `${r.on ? "on" : "off"} ${r.reason}`]));
+	assert.equal(rows.get("alpha-two"), "on newly on");
+	assert.equal(rows.get("alpha-one"), "on already on");
+	assert.equal(rows.get("alpha-preview"), "off stays off");
+	assert.equal(rows.get("zeta"), "off ", "a non-match is not marked");
+	assert.equal(t.changes(), 0);
+});
+
 await test("Preview of an exclude pattern", async () => {
 	const f = fixture();
 	f.cfg.builtinProviders.anthropic!.exclude = [];

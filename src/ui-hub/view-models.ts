@@ -38,6 +38,7 @@ import { confirmRemoveProvider } from "../ui-picker/prompt-confirm.ts";
 import { promptNewProviderName } from "../ui-picker/prompt-name.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import {
+	type PreviewMark,
 	renderEmpty,
 	renderModelRow,
 	renderNewProviderRow,
@@ -234,26 +235,36 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 
 	/**
 	 * The D4 preview: the resolver run on a copy of the draft with the typed
-	 * pattern written in, diffed against the draft. No network access.
+	 * pattern written in, diffed against the draft. Every candidate the text
+	 * matches is marked — changed ones as newly on / turning off, unchanged
+	 * ones as already on / stays off (include) or stays on / already off
+	 * (exclude) — so the count and the marks agree. No network access.
 	 */
 	const previewOf = (
 		prov: ProviderEntry,
 		rows: SelectionRow[],
-	): { matches?: number; marks: Map<string, "on" | "off"> } => {
-		const marks = new Map<string, "on" | "off">();
+	): { matches?: number; marks: Map<string, PreviewMark> } => {
+		const marks = new Map<string, PreviewMark>();
 		const text = input?.text.trim() ?? "";
 		if (!input || !text) return { marks };
+		const kind = input.kind;
 		const copy = structuredClone(cfg);
 		writePattern(copy, prov);
 		const next = new Map(
 			rowsOf(resolveSelection(copy, deps.getDiscovery()), prov).map((r) => [r.id, r.on]),
 		);
+		const matched = new Set(candidatesOf(prov).filter((id) => globMatch(text, id)));
 		for (const r of rows) {
 			const on = next.get(r.id) ?? false;
-			if (on && !r.on) marks.set(r.id, "on");
-			else if (!on && r.on) marks.set(r.id, "off");
+			if (on && !r.on) marks.set(r.id, { on, label: "newly on" });
+			else if (!on && r.on) marks.set(r.id, { on, label: "turning off" });
+			else if (matched.has(r.id))
+				marks.set(r.id, {
+					on,
+					label: kind === "include" ? (on ? "already on" : "stays off") : on ? "stays on" : "already off",
+				});
 		}
-		return { matches: matchCount(prov, text), marks };
+		return { matches: matched.size, marks };
 	};
 
 	const changed = (): void => {
@@ -386,7 +397,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		// RIGHT TOP — rules
 		const rules = rulesOf(prov);
 		const rows = prov ? rowsOf(sel, prov) : [];
-		const preview: { matches?: number; marks: Map<string, "on" | "off"> } = prov
+		const preview: { matches?: number; marks: Map<string, PreviewMark> } = prov
 			? previewOf(prov, rows)
 			: { marks: new Map() };
 		const ruleLines: string[] = [];
