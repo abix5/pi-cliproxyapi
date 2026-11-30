@@ -145,6 +145,8 @@ export type SelectionReason =
 	| "api-mismatch"
 	/** Listed, but the proxy does not serve it for this provider. */
 	| "not-on-proxy"
+	/** The provider's API (`by`) cannot be registered, so nothing of it is. */
+	| "unsupported-api"
 	/** A candidate nothing selects. */
 	| "none";
 
@@ -172,6 +174,8 @@ export interface Selection {
 	 * allowlist: their rows are all off, and registration reports this API.
 	 */
 	builtinUnsupportedApi: Map<string, Api>;
+	/** Custom groups whose `api` is outside the allowlist: rows all off. */
+	customUnsupportedApi: Map<string, string>;
 }
 
 export interface ResolveOptions {
@@ -252,10 +256,12 @@ export function resolveSelection(
 ): Selection {
 	const proxyIds = catalogueIds(discovery);
 	const builtinUnsupportedApi = new Map<string, Api>();
+	const customUnsupportedApi = new Map<string, string>();
 	return {
 		builtin: resolveBuiltin(cfg, discovery, proxyIds, opts.knownIds, builtinUnsupportedApi),
-		custom: resolveCustom(cfg, discovery, proxyIds),
+		custom: resolveCustom(cfg, discovery, proxyIds, customUnsupportedApi),
 		builtinUnsupportedApi,
+		customUnsupportedApi,
 	};
 }
 
@@ -324,14 +330,16 @@ function resolveBuiltin(
 			excluded.delete(id);
 		}
 		rows.push(...excluded.values());
-		// A disabled provider, or one whose API cannot be registered, keeps the
-		// rows it would have, all off — registration skips it as a whole.
+		// A disabled provider keeps the rows it would have, all off; one whose
+		// API cannot be registered shows that as the reason of every row.
+		// Registration skips both as a whole.
 		const firstOn = rows.find((r) => r.on)?.id;
 		const api = builtinApi(name, p.apiOverride, firstOn, apis);
 		const supported = api === undefined || ALLOWED_APIS.has(api);
-		if (p.enabled && !supported) unsupported.set(name, api);
-		const registrable = p.enabled && supported;
-		out.set(name, registrable ? rows : rows.map((r) => ({ ...r, on: false })));
+		if (p.enabled && !supported) {
+			unsupported.set(name, api);
+			out.set(name, unsupportedRows(rows, api));
+		} else out.set(name, p.enabled ? rows : rows.map((r) => ({ ...r, on: false })));
 	}
 	return out;
 }
@@ -374,6 +382,10 @@ function poolOwners(
 	return { owner, explicit };
 }
 
+function unsupportedRows(rows: readonly SelectionRow[], api: string): SelectionRow[] {
+	return rows.map((r) => ({ id: r.id, on: false, reason: "unsupported-api", by: api }));
+}
+
 function canRegister(api: Api | undefined): boolean {
 	return api !== undefined && ALLOWED_APIS.has(api);
 }
@@ -388,6 +400,7 @@ function resolveCustom(
 	cfg: ProxyConfig,
 	discovery: Discovery,
 	proxyIds: ReadonlySet<string>,
+	unsupported: Map<string, string>,
 ): Map<string, SelectionRow[]> {
 	const out = new Map<string, SelectionRow[]>();
 	const { owner, explicit: listedSomewhere } = poolOwners(cfg, discovery);
@@ -424,7 +437,11 @@ function resolveCustom(
 			else rest.push({ id, on: false, reason: "none" });
 		}
 		rows.push(...rest);
-		out.set(slug, canRegister(g.api) ? rows : rows.map((r) => ({ ...r, on: false })));
+		if (canRegister(g.api)) out.set(slug, rows);
+		else {
+			unsupported.set(slug, String(g.api));
+			out.set(slug, unsupportedRows(rows, String(g.api)));
+		}
 	}
 	return out;
 }

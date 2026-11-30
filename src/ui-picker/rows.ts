@@ -53,6 +53,8 @@ export function reasonText(row: SelectionRow): string {
 			return "api mismatch";
 		case "not-on-proxy":
 			return "not on proxy";
+		case "unsupported-api":
+			return "unsupported API";
 		default:
 			return "";
 	}
@@ -60,17 +62,19 @@ export function reasonText(row: SelectionRow): string {
 
 // --------------------------------------------------------------------------- providers
 
+/** `warn`: the provider's API cannot be registered (shown as ⚠ before the count). */
 export function renderProviderRow(
 	p: ProviderEntry,
 	count: number,
-	ctx: RowCtx,
+	ctx: RowCtx & { warn?: boolean },
 ): string {
 	const { theme, width, isCursor, isFocused } = ctx;
 	const mark = cursorMark(theme, isCursor, isFocused);
 	const tag =
 		p.kind === "builtin" ? theme.fg("accent", "B") : theme.fg("warning", "C");
 	const countText = String(count).padStart(3);
-	const nameText = cut(p.name, width - 2 - 2 - countText.length - 1);
+	const warn = ctx.warn ? `${theme.fg("warning", "⚠")} ` : "";
+	const nameText = cut(p.name, width - 2 - 2 - countText.length - 1 - visibleWidth(warn));
 	const name =
 		count === 0
 			? theme.fg("dim", nameText)
@@ -78,7 +82,7 @@ export function renderProviderRow(
 				? theme.bold(theme.fg("accent", nameText))
 				: nameText;
 	const right =
-		count === 0 ? theme.fg("dim", countText) : theme.fg("success", countText);
+		warn + (count === 0 ? theme.fg("dim", countText) : theme.fg("success", countText));
 	return spread(`${mark}${tag} ${name}`, right, width);
 }
 

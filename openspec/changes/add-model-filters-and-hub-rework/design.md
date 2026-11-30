@@ -139,7 +139,8 @@ delete a pattern to get one model back (see Open Questions).
 ```text
 resolveSelection(cfg, discovery) → Map<providerKey, Row[]>
 Row = { id, on: boolean, reason: "pinned" | "include" | "family" | "exclude"
-        | "other-group" | "api-mismatch" | "not-on-proxy" | "none", by?: string }
+        | "other-group" | "api-mismatch" | "not-on-proxy" | "unsupported-api" | "none",
+        by?: string }
 ```
 
 `apply.ts` registers the `on` rows (explicit in config order, then pattern matches in
@@ -292,6 +293,13 @@ when that would need an exclude is refused — `flipModel` returns `refused`, th
 exactly as it was (not marked unsaved) and the hub status line shows `no pattern can name
 this id · disable the provider or unpin it`. Unpinning such an id that nothing else selects
 still works. No grammar change (no `\*` escape, no literal list).
+
+*Unsupported API in the hub (owner decision 2026-11-30).* A custom group whose `api`, or an
+enabled built-in whose effective API, is outside the allowlist registers nothing and owns
+no pool model. The resolver reports it (`builtinUnsupportedApi`, `customUnsupportedApi`)
+and gives every row of it `unsupported-api` (off); the providers panel shows `⚠` before
+the count (the name is cut first, so it fits 80 columns) and the rows read
+`unsupported API`. The apply report keeps its `api "…" not in allowlist` skip reason.
 
 Pattern input: an inline editor in the rules panel. While it is open the model list shows
 the D4 diff — `newly on` rows highlighted for an include draft, `turning off` rows for an

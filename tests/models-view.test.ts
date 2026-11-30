@@ -166,6 +166,34 @@ await test("Provider counts include pattern matches; nothing selected is 0", () 
 	assert.match(text, /＋ new group…/);
 });
 
+await test("Unsupported API: ⚠ on the provider row and `unsupported API` on its model rows at 80 columns", async () => {
+	// Owner decision 2026-11-30 (Sol #4): visible in the hub, not only in the apply report.
+	const f = fixture();
+	f.cfg.builtinProviders.anthropic!.apiOverride = "google-generative-ai" as never;
+	f.cfg.customProviders["corp-gemini-experimental-group"] = {
+		api: "google-generative-ai" as never,
+		models: [{ id: "glm-5" }],
+		include: ["*"],
+	};
+	const t = view(f);
+	const lines = t.lines();
+	for (const l of lines) assert.equal(visibleWidth(l), 80, l);
+	const left = lines.map((l) => l.split("│")[0] ?? "");
+	const providerLine = (name: string) => left.find((l) => / [BC] /.test(l) && l.includes(name.slice(0, 12))) ?? "";
+	assert.match(providerLine("anthropic"), /B anthropic +⚠ +0/);
+	assert.match(providerLine("corp-gemini-experimental-group"), /C corp-gemini.*⚠ +0/);
+	assert.doesNotMatch(providerLine("corp-a"), /⚠/);
+	const anthropicRows = modelRows(lines);
+	assert.equal(anthropicRows.length, ANTHROPIC.length);
+	for (const r of anthropicRows) assert.equal(`${r.on ? "on" : "off"} ${r.reason}`, "off unsupported API", r.id);
+
+	const steps = left.indexOf(providerLine("corp-gemini")) - left.indexOf(providerLine("anthropic"));
+	for (let i = 0; i < steps; i++) await t.key("j");
+	const groupRows = modelRows(t.lines());
+	assert.ok(groupRows.length > 0);
+	for (const r of groupRows) assert.equal(`${r.on ? "on" : "off"} ${r.reason}`, "off unsupported API", r.id);
+});
+
 await test("Model owned by another group; pool rows grouped by owner", async () => {
 	const t = view();
 	await t.key("j", "j"); // anthropic → corp-a → corp-b

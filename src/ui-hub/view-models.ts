@@ -378,12 +378,14 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			const isCursor = i === providerCursor;
 			if (isCursor) leftCursor = left.length;
 			const count = rowsOf(sel, p).filter((r) => r.on).length;
+			const warn = (p.kind === "builtin" ? sel.builtinUnsupportedApi : sel.customUnsupportedApi).has(p.name);
 			left.push(
 				renderProviderRow(p, count, {
 					theme,
 					width: leftW,
 					isCursor,
 					isFocused: focus === "providers",
+					warn,
 				}),
 			);
 		});
@@ -715,7 +717,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				"o on only",
 			],
 			legend:
-				"▶/▸ cursor · B/C built-in/custom · ●/○ on/off · pinned · + include · − exclude · latest family · in <group> · ⚠ API mismatch · newly on / turning off preview",
+				"▶/▸ cursor · B/C built-in/custom · ●/○ on/off · pinned · + include · − exclude · latest family · in <group> · ⚠ API mismatch (model) or unsupported API (provider) · newly on / turning off preview",
 		}),
 		rebuild,
 	};

@@ -17,6 +17,17 @@ The Models tab SHALL list every built-in provider the catalogue offers models fo
 - **WHEN** `openai` has no listed models and no patterns
 - **THEN** the `openai` row shows 0 and is displayed as inactive
 
+### Requirement: Models tab marks providers whose API cannot be registered
+A custom group whose `api`, or an enabled built-in provider whose effective API, is outside the set of APIs the extension can register SHALL be marked with `⚠` before its count in the providers panel, and every model row of that provider SHALL be off with the reason `unsupported API`, so the hub shows why nothing of it is registered without reading the apply report. The marker and the reason SHALL fit at a hub width of 80 columns, shortening the provider name before the marker and the count.
+
+#### Scenario: Unsupported API on a custom group
+- **WHEN** the custom group `corp-gemini` has `api: "google-generative-ai"`, lists `glm-5` and has `include: ["*"]`, and the hub is 80 columns wide
+- **THEN** the providers panel shows `corp-gemini` with `⚠` and `0`, every line is exactly 80 columns wide, and every row of `corp-gemini` is off with the reason `unsupported API`
+
+#### Scenario: Unsupported API override on a built-in provider
+- **WHEN** `anthropic` is enabled with `apiOverride: "google-generative-ai"`
+- **THEN** the `anthropic` row shows `⚠` and `0`, and every `anthropic` model row is off with the reason `unsupported API`
+
 ### Requirement: The model list shows every candidate with its state and the reason
 For the selected provider the Models tab SHALL show one list holding every candidate model of that provider (its catalogue models for a built-in provider, the custom pool for a custom group) plus any explicitly listed model the proxy does not serve. Each row SHALL show whether the model would be registered ("on") or not ("off") and the reason:
 
@@ -27,6 +38,7 @@ For the selected provider the Models tab SHALL show one list holding every candi
 - `in <group>` — owned by another custom group;
 - `api mismatch` — matched by a pattern but incompatible with the group's API;
 - `not on proxy` — listed explicitly but absent from the catalogue;
+- `unsupported API` — the provider's API cannot be registered, so none of its models is;
 - no reason — off and not matched by anything.
 
 The list header SHALL show how many rows are on and how many are off. The state and reason shown SHALL be the ones registration uses for the same draft and catalogue.
