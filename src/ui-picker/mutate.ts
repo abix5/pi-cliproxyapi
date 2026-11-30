@@ -50,11 +50,12 @@ export function attachModel(
 		};
 		return;
 	}
-	// custom \u2014 exclusive: remove from any other custom group first.
+	// custom \u2014 exclusive: remove from any other custom group first, every
+	// occurrence (a legacy file may list an id twice in one group).
 	for (const [slug, p] of Object.entries(cfg.customProviders)) {
 		if (slug === prov.name) continue;
-		const i = p.models.findIndex((mm) => mm.id === model.id);
-		if (i >= 0) p.models.splice(i, 1);
+		if (p.models.some((mm) => mm.id === model.id))
+			p.models = p.models.filter((mm) => mm.id !== model.id);
 	}
 	const cur = cfg.customProviders[prov.name] ?? { api: prov.api, models: [] };
 	if (!cur.models.some((mm) => mm.id === model.id)) {

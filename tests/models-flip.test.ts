@@ -158,6 +158,18 @@ await test("Take a model from another group", () => {
 	assert.deepEqual(f.cfg.customProviders["corp-a"]!.models, []);
 });
 
+await test("Take a model another group lists twice (legacy file): one action moves it", () => {
+	const f = fixture();
+	f.cfg.customProviders["corp-a"]!.models = [{ id: "glm-4.7" }, { id: "glm-5" }, { id: "glm-4.7" }];
+	assert.equal(state(row(f, corpB, "glm-4.7")), "off other-group corp-a");
+	assert.equal(state(flip(f, corpB, "glm-4.7")), "on pinned");
+	assert.deepEqual(
+		f.cfg.customProviders["corp-a"]!.models.map((m) => m.id),
+		["glm-5"],
+		"every occurrence leaves the losing group, its other models stay",
+	);
+});
+
 await test("Turn off and back on a pattern match another group could take", () => {
 	const f = fixture();
 	f.cfg.customProviders = {
