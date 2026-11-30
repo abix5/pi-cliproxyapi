@@ -162,13 +162,13 @@ Press `?` for all keys and markers on the current tab, including hints that did 
 
 If discovery fails, the hub opens with the last catalogue cached for the same proxy and API key. The header shows its age (for example, `4:40`). Without a matching cache, Models shows the error; Usage and Diagnostics still open. Press `r` to retry and replace the cached or missing catalogue.
 
-**Models tab** — three panels cycled with `Tab` / arrows:
+**Models tab** — three panels: providers on the left, the rules of the selected provider top right, its models below. `Tab` / `Shift+Tab` or `←` / `→` (`h` / `l`) move between panels; `↑` / `↓` (`k` / `j`) move inside one, `PgUp` / `PgDn` (`b` / `f`) page.
 
-- **left** — every provider (built-in + custom). `+ new custom group…` is the last row.
-- **right top** — models assigned to the focused provider. `Enter` / `Space` removes one.
-- **right bottom** — available pool, grouped by upstream `owned_by`. `Enter` / `Space` attaches. Press `/` to filter the pool by id/name. A `⚠` marks an API mismatch (attach still allowed).
+- **providers** — every built-in provider the proxy offers and every custom group, `B` / `C`, with the number of models it would register (pins, pattern matches and family versions counted alike; `0` is dimmed). `Enter` opens its models; on `＋ new group…` it creates a custom group. `d` (or `Delete` / `Backspace`) removes the focused custom group after confirmation.
+- **rules** — the provider's `include` (`+`) and `exclude` (`−`) patterns, each with how many of its candidates it matches; `0 match` is a warning. `i` adds an include and `x` an exclude pattern from any panel, `Enter` edits the focused one, `d` deletes it.
+- **models** — every candidate (catalogue models of a built-in provider, the API-compatible pool of a custom group grouped by upstream `owned_by`) with `●` on / `○` off and the reason: `pinned`, `+ <pattern>`, `latest family`, `− <pattern>`, `in <group>` (owned by another group), `api mismatch`, `not on proxy`. The header counts `N on · M off`. `Space` or `Enter` flips a model with the smallest edit: an unmatched or wildcard-excluded model is pinned, a pattern-selected one gets its exact id added to `exclude` (flip again to remove it), and a model of another group moves here. Your own patterns are never rewritten. `/` filters by id or name, `o` shows only the models that are on; neither changes the draft.
 
-Extra Models keys: `d` removes a custom group (with confirmation).
+While a pattern is typed, the list previews it after every key from the catalogue already loaded (no network): rows it would turn on read `newly on`, rows it would turn off read `turning off`, and the input shows `N match`. `Enter` commits, `Esc` cancels and restores the list; an empty pattern cancels, a duplicate is ignored, and one over 128 characters is refused with the input kept open. Every change marks the draft unsaved; nothing is registered until `s`. A `⚠` marks a pinned model whose API does not fit the group.
 
 **Usage tab** — per-account quota bars with reset countdown, pace, burn per hour and exhaustion forecast; the session's account is marked. `d` shows disabled accounts, `v` shows verbose errors.
 
