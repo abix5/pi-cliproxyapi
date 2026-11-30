@@ -311,19 +311,11 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 
 	if (!headless && cfg.refreshIntervalMinutes > 0) {
 		const ms = cfg.refreshIntervalMinutes * 60_000;
+		// Same single-flight refresher as boot and the alias pin: it reads the
+		// config again after the fetch, so a hub save made while the request is
+		// in flight is not undone by the copy read when it started.
 		setInterval(() => {
-			void (async () => {
-				try {
-					const c = loadConfig();
-					const k = resolveConfigValue(c.proxy.apiKey);
-					if (!k) return;
-					const d = await fetchDiscovery(c, k);
-					await applyAll(pi, c, d);
-					log.debug("background refresh ok");
-				} catch (e) {
-					log.warn("background refresh failed:", (e as Error).message);
-				}
-			})();
+			void refresher.start();
 		}, ms);
 		log.info(`background refresh every ${cfg.refreshIntervalMinutes}m`);
 	}
