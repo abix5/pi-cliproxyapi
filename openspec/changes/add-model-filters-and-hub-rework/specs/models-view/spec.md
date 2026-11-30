@@ -67,7 +67,7 @@ Activating a model row (`Space` or `Enter`) SHALL flip the model's effective sta
 
 After the action the row SHALL show the new state and reason, and the draft SHALL be marked unsaved. Patterns the user wrote SHALL NOT be changed or removed by flipping a model.
 
-An id that contains `*` or is longer than 128 characters cannot be written as an exact `exclude` entry. When turning such a model off would need its exact id in `exclude`, the flip SHALL be refused: the draft SHALL stay unchanged and SHALL NOT be marked unsaved, and the hub status line SHALL show a one-line hint that no pattern can name this id and that the provider can be disabled or the id unpinned instead. Unpinning such an id that nothing else selects SHALL work as for any other id.
+An id that contains `*`, is longer than 128 characters, or starts or ends with whitespace (patterns are trimmed on load) cannot be written as an exact `exclude` entry. When turning such a model off would need its exact id in `exclude`, the flip SHALL be refused: the draft SHALL stay unchanged and SHALL NOT be marked unsaved, and the hub status line SHALL show a one-line hint that no pattern can name this id and that the provider can be disabled or the id unpinned instead. Unpinning such an id that nothing else selects SHALL work as for any other id.
 
 A provider whose API cannot be registered (row reason `unsupported API`) turns no model on, so activating one of its rows SHALL be refused before the draft is touched: no group's `models`, `include` or `exclude` SHALL change, the draft SHALL NOT be marked unsaved, and the hub status line SHALL read `unsupported API · nothing here can be registered`. In particular, a model pinned in another group SHALL stay pinned there.
 

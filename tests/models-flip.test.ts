@@ -269,6 +269,20 @@ await test("Turning off a match whose id has * or is over 128 characters is refu
 	}
 });
 
+await test("Turning off a match whose id starts or ends with whitespace is refused (patterns are trimmed on load)", () => {
+	for (const id of [" glm-5 ", "glm-6\t"]) {
+		const f = fixture();
+		f.discovery.customPool.push(pool(id));
+		f.cfg.customProviders["corp-b"]!.include = ["*"];
+		assert.equal(state(row(f, corpB, id)), "on include *");
+		const before = structuredClone(f.cfg);
+		const result = flipModel(f.cfg, corpB, row(f, corpB, id), f.discovery);
+		assert.equal(result.kind, "refused", JSON.stringify(id));
+		assert.deepEqual(f.cfg, before, "draft unchanged");
+		assert.equal(state(row(f, corpB, "glm-5")), "on include *", "the unspaced id is untouched");
+	}
+});
+
 await test("Unpinning such an id that a pattern still selects is refused; the pin stays", () => {
 	const f = fixture();
 	f.discovery.builtinProviders[0]!.models.push(entry("claude-opus-*"));

@@ -162,9 +162,13 @@ export const UNNAMEABLE_ID_HINT = "no pattern can name this id · disable the pr
 /** Shown when a model of a provider whose API cannot be registered is activated. */
 export const UNSUPPORTED_API_HINT = "unsupported API · nothing here can be registered";
 
-/** True when `id` written into `exclude` would match exactly that id. */
+/**
+ * True when `id` written into `exclude` would match exactly that id after a
+ * save and reload: no `*`, within the length limit, and no leading or
+ * trailing whitespace (patterns are trimmed on load).
+ */
 export function nameableById(id: string): boolean {
-	return !id.includes("*") && id.length <= MAX_PATTERN_LENGTH;
+	return !id.includes("*") && id.length <= MAX_PATTERN_LENGTH && id === id.trim();
 }
 
 /**
@@ -174,9 +178,9 @@ export function nameableById(id: string): boolean {
  * A pinned model the proxy no longer serves has nothing to turn on; flipping
  * it drops the stale pin.
  *
- * An id with `*` or longer than MAX_PATTERN_LENGTH cannot be written as an
- * exact `exclude` entry (no escape in the grammar; long patterns are
- * dropped). Turning such a model off when that would need an exclude is
+ * An id with `*`, longer than MAX_PATTERN_LENGTH, or with whitespace at
+ * either end cannot be written as an exact `exclude` entry (no escape in the
+ * grammar; long patterns are dropped, patterns are trimmed). Turning such a model off when that would need an exclude is
  * refused and the draft is left unchanged (owner decision 2026-11-30).
  *
  * A provider whose API cannot be registered turns nothing on, so activating

@@ -295,9 +295,10 @@ function over the draft and the row (`flipModel(cfg, provider, row)`), tested wi
 UI. Exact-id excludes it creates are ordinary entries of the rules panel and can be deleted
 there.
 
-*Ids no pattern can name (owner decision 2026-11-30).* An id that contains `*`, or is
-longer than the 128-character pattern limit, cannot be written as an exact `exclude` entry:
-the grammar has no escape and long patterns are dropped on load. Turning such a model off
+*Ids no pattern can name (owner decision 2026-11-30).* An id that contains `*`, is
+longer than the 128-character pattern limit, or starts or ends with whitespace cannot be
+written as an exact `exclude` entry: the grammar has no escape, long patterns are dropped
+and patterns are trimmed on load (the trimmed entry could even exclude a different id). Turning such a model off
 when that would need an exclude is refused — `flipModel` returns `refused`, the draft stays
 exactly as it was (not marked unsaved) and the hub status line shows `no pattern can name
 this id · disable the provider or unpin it`. Unpinning such an id that nothing else selects
