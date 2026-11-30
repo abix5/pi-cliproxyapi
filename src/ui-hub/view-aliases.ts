@@ -174,6 +174,11 @@ export function buildAliasesView(
 		return takeSlice(lines, 0, h).map((l) => pad(l, w));
 	}
 	function render(w: number, h: number) {
+		if (cfg.aliases === undefined) return takeSlice([
+			" Alias import pending · local editing is paused.",
+			" Refresh (r) with the live alias catalogue to import existing names.",
+			" Saving other settings leaves the import pending.",
+		], 0, h);
 		if (editor) return form(w, h, editor);
 		const { owned, offered, all } = list(),
 			sel = resolveSelection({ ...cfg, aliases: all }, getDiscovery());
@@ -235,6 +240,7 @@ export function buildAliasesView(
 		].map((l) => pad(l, w));
 	}
 	function handleInput(k: string) {
+		if (cfg.aliases === undefined) return false;
 		if (editor) {
 			const e = editor;
 			if (matchesKey(k, "escape")) editor = undefined;
@@ -301,7 +307,7 @@ export function buildAliasesView(
 		render,
 		handleInput,
 		inputActive: () => !!editor,
-		hints: () =>
+		hints: () => cfg.aliases === undefined ? [] :
 			(editor
 				? [
 						["↑↓", "field"],

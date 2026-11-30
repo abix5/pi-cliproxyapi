@@ -191,6 +191,7 @@ export function buildHub(
 				models.rebuild();
 			} else saveConfig(next);
 			persisted = true;
+			if (next.aliases === undefined) next.aliases = loadConfig().aliases;
 			Object.assign(saved, structuredClone(next));
 			if (activeIdx === 4) diagnostics.onActivate?.();
 			firstRun = false;
@@ -272,9 +273,13 @@ export function buildHub(
 				catalogueStatus = { kind: "live" };
 				lastLiveAt = Date.now();
 				refreshError = "";
-				models.rebuild();
 				const rep = await applyAll(pi, current, fresh, { live: true });
 				if (request !== generation) return;
+				if (saved.aliases === undefined && current.aliases !== undefined) {
+					saved.aliases = structuredClone(current.aliases);
+					cfg.aliases = current.aliases;
+				}
+				models.rebuild();
 				flash = `✓ refreshed · ${rep.registered.length} providers`;
 			}
 		} catch (e) {

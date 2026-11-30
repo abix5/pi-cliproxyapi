@@ -315,4 +315,24 @@ await test("an apply failure stays open, redacts the error and distinguishes dis
 		}
 	});
 });
+const legacyCfg = () => ({
+	proxy:{endpoint:"https://fixture.test/v1",apiKey:"test",providerPrefix:"fixture"},
+	builtinProviders:{anthropic:{enabled:true,models:["claude-opus-5-5"]}},customProviders:{}
+});
+const liveDoc = (id:string) => ({schemaVersion:1,builtinProviders:{anthropic:{models:[{id}]}}});
+await test("pending offline alias adoption cannot erase or preempt a live import", async () => {
+	writeFileSync(CONFIG_PATH,JSON.stringify(legacyCfg()));
+	const id = "claude-opus-5-5";
+	globalThis.fetch = async u => String(u).endsWith("/v1/models") ? Response.json({data:[{id,owned_by:"anthropic"}]}) : new Response(null,{status:404});
+	await open("cliproxy",async h=>{
+		keys(h,"2","A","s"); await pause();
+		assert.equal(loadConfig().aliases,undefined);
+		assert.match(render(h), /import pending/i);
+		globalThis.fetch = async () => Response.json({...liveDoc(id),aliases:["opus","private-family"].map(alias=>({alias,provider:"claude",model:id}))});
+		keys(h,"r"); await pause();
+		assert.match(render(h),/latest\/private-fam/);
+		keys(h,"s"); await pause();
+		assert.deepEqual(loadConfig().aliases?.map(a=>a.name),["latest/opus","latest/private-family"]);
+	});
+});
 done("hub-settings");
