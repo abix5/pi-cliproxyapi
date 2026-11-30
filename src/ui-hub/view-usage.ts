@@ -1,7 +1,7 @@
 // Usage view owns selection, scrolling and expansion across refreshes.
 // The /api/usage document is fetched lazily the first time the tab is opened.
 
-import { matchesKey } from "@earendil-works/pi-tui";
+import { matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 import type { ProxyConfig } from "../config.ts";
 import { resolveConfigValue } from "../config.ts";
@@ -14,8 +14,10 @@ import {
 import { pad } from "../ui-picker/render-text.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
 import { providerToUsageKey } from "../status-quota.ts";
-import { renderUsage, type UsageRow } from "../ui-usage.ts";
+import { accountDetails, renderUsage, type UsageRow } from "../ui-usage.ts";
 import { clampOffset, stateLine, takeSlice } from "./shell.ts";
+import { heading } from "./models-rows.ts";
+import { formatClock } from "../quota-format.ts";
 import type { HubView } from "./types.ts";
 
 export interface UsageViewDeps {
@@ -39,7 +41,6 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 	let doc: UsageDocument | null = null;
 	let errMsg = "";
 	let offset = 0;
-	let showDisabled = false;
 	let verbose = false;
 
 	let cursor = 0; // ordinal among visible group and account headers
@@ -47,6 +48,7 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 	let lastHeight = 10;
 	let generation = 0;
 	let collapsed: Set<string> | undefined;
+	const sessionProvider = () => providerToUsageKey(deps.provider?.() ?? "");
 	const providers = () => new Set(doc?.accounts.map(a => a.provider));
 
 	const load = (force: boolean): void => {
@@ -59,11 +61,9 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 				if (request !== generation) return;
 				doc = d;
 				if (!collapsed && d.accounts.length) {
-					const current = providerToUsageKey(deps.provider?.() ?? "");
+					const current = sessionProvider();
 					const groups = providers();
-					// Focus the session's provider only when it has quota windows to show.
-					const hasWindows = d.accounts.some(a => a.provider === current && (a.groups?.length ?? 0) > 0);
-					collapsed = new Set(current && groups.size > 1 && hasWindows
+					collapsed = new Set(current && groups.has(current)
 						? [...groups].filter(p => p !== current) : []);
 				}
 				status = "ready";
@@ -85,32 +85,41 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		if (status === "error") return state("error", errMsg, "r retry · 4 Settings");
 		if (status !== "ready" || !doc) return state("loading", "loading usage…");
 		if (!doc.accounts.length) return state("empty", "proxy reports no accounts", "r refresh · 4 Settings");
-		return renderUsage(doc, { collapsed, showDisabled, verbose, width });
+		return renderUsage(doc, { collapsed, sessionProvider: sessionProvider(), verbose, width });
 	}
 	const headers = (body: UsageRow[]) => body.flatMap((r, i) => "provider" in r ? [i] : []);
 	/** Rows [first, end) the focused header owns: an account runs to the next header. */
 	const block = (body: UsageRow[], focus: number[], at: number): [number, number] => {
 		const first = focus[at]!;
-		return [first, body[first]!.kind === "account" ? focus[at + 1] ?? body.length : first + 1];
+		return [first, focus[at + 1] ?? body.length];
 	};
 	const render = (width: number, height: number): string[] => {
 		lastWidth = width;
-		lastHeight = height;
 		const body = rows();
 		const focus = headers(body);
 		cursor = Math.min(cursor, Math.max(0, focus.length - 1));
 		const first = focus[cursor];
-		if (first !== undefined) {
-			const [, end] = block(body, focus, cursor);
-			// A block taller than the view scrolls within itself; otherwise the
-			// header stays visible and as much of the block as fits is shown.
-			offset = end - first > height
-				? Math.max(first, Math.min(offset, end - height))
-				: Math.min(first, Math.max(offset, end - height));
-		}
-		offset = clampOffset(offset, height, body.length);
+		if (first === undefined || !doc) return takeSlice(body.map(r => `  ${r.text}`), 0, height).map(line => pad(line, width));
+		const row = body[first]!;
+		if (!("provider" in row)) return [];
+		const now = Date.now();
+		const title = heading(theme, `Usage ── as of ${formatClock(doc.generatedAt, now) ?? "—"} · ◆ the account serving this session`, width);
+		const a = row.account;
+		const info = row.kind === "account" && a
+			? `${a.label} · ${row.provider} · ${accountDetails(a, doc.routing?.strategy, now)}`
+			: `${row.provider} · ${a ? `lowest remaining: ${a.label}` : "no active quota windows"}`;
+		const selected = [heading(theme, "Selected", width), ...wrapTextWithAnsi(info, width - 2).map(l => ` ${l}`)];
+		// Leave the cursor a viewport even on a tiny terminal or with a very long label.
+		const footer = height >= 5 ? selected.slice(0, Math.min(4, height - 3)) : [];
+		const header = height >= 5 ? [title] : [];
+		lastHeight = Math.max(1, height - header.length - footer.length);
+		const [, end] = block(body, focus, cursor);
+		offset = end - first > lastHeight
+			? Math.max(first, Math.min(offset, end - lastHeight))
+			: Math.min(first, Math.max(offset, end - lastHeight));
+		offset = clampOffset(offset, lastHeight, body.length);
 		const lines = body.map((r, i) => `${i === first ? theme.fg("accent", "❯ ") : "  "}${r.text}`);
-		return takeSlice(lines, offset, height).map(line => pad(line, width));
+		return [...header, ...takeSlice(lines, offset, lastHeight), ...footer].map(line => pad(line, width));
 	};
 
 	const handleInput = (data: string): boolean => {
@@ -121,9 +130,8 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		const row = body[focus[cursor]!]!;
 		if (!("provider" in row)) return false;
 		const key = (k: Parameters<typeof matchesKey>[1]) => matchesKey(data, k);
-		if (key("d")) { showDisabled = !showDisabled; }
-		else if (key("v")) { verbose = !verbose; return true; }
-		else if (key("a")) {
+		if (key("v")) { verbose = !verbose; }
+		else if (key("f")) {
 			const groups = providers();
 			collapsed = [...groups].some(p => collapsed!.has(p)) ? new Set() : groups;
 		} else if (key("left") || key("right") || ((key("enter") || key("space")) && row.kind === "group")) {
@@ -137,14 +145,14 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 			const tall = end - first > lastHeight;
 			if (tall && (key("down") || key("j")) && offset < bottom) { offset++; return true; }
 			if (tall && (key("up") || key("k")) && offset > first) { offset--; return true; }
-			if (tall && (key("pageDown") || key("f")) && offset < bottom) { offset = Math.min(bottom, offset + lastHeight); return true; }
+			if (tall && key("pageDown") && offset < bottom) { offset = Math.min(bottom, offset + lastHeight); return true; }
 			if (tall && (key("pageUp") || key("b")) && offset > first) { offset = Math.max(first, offset - lastHeight); return true; }
 			let next: number;
 			if (key("up") || key("k")) next = cursor - 1;
 			else if (key("down") || key("j")) next = cursor + 1;
 			else if (key("home") || key("g")) { next = 0; offset = 0; }
 			else if (key("end") || key("shift+g")) { next = focus.length - 1; offset = Number.MAX_SAFE_INTEGER; }
-			else if (key("pageDown") || key("f")) {
+			else if (key("pageDown")) {
 				next = focus.findIndex(i => i >= focus[cursor]! + lastHeight);
 				if (next < 0) next = focus.length - 1;
 			} else if (key("pageUp") || key("b")) {
@@ -155,7 +163,11 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		}
 		// Collapsing can hide the selected account or shift earlier groups.
 		const updated = rows();
-		cursor = headers(updated).findIndex(i => { const r = updated[i]!; return r.kind === "group" && r.provider === row.provider; });
+		const positions = headers(updated);
+		const retained = key("v") && row.kind === "account" ? positions.findIndex(i => {
+			const r = updated[i]!; return r.kind === "account" && r.account === row.account;
+		}) : -1;
+		cursor = retained >= 0 ? retained : positions.findIndex(i => { const r = updated[i]!; return r.kind === "group" && r.provider === row.provider; });
 		return true;
 	};
 
@@ -165,16 +177,15 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		render,
 		handleInput,
 		hints: () => status !== "ready" || !doc?.accounts.length ? [] : [
-			{ key: "↑↓", label: "select", priority: 0 },
-			{ key: "←→", label: "fold/open", priority: 1 },
-			{ key: "a", label: "all", priority: 2 },
-			{ key: "d", label: showDisabled ? "hide disabled" : "disabled", priority: 3 },
-			{ key: "v", label: verbose ? "less detail" : "verbose", priority: 4 },
+			{ key: "←→", label: "fold/open", priority: 0 },
+			{ key: "f", label: "fold/open all", priority: 1 },
+			{ key: "v", label: "details", priority: 2 },
+			{ key: "r", label: "refresh", priority: 3 },
 		],
 		help: () => ({
-			keys: ["↑/↓/k/j select", "←/→ fold/open", "Enter/Space toggle group", "a toggle all",
-				"PgUp/PgDn/b/f page", "Home/End/g/G first/last", "d disabled", "v verbose"],
-			legend: "● available · ⚠ error/unavailable · ⊘ disabled · ▶ routes new requests (share) · ◆ this session · ✓/✗ requests · ↻ reset · Nx pace (≥1 runs out first) · %/h burn · out/lasts forecast",
+			keys: ["↑/↓/k/j select", "←/→ fold/open", "Enter/Space toggle group", "f toggle all",
+				"PgUp/PgDn/b page", "Home/End/g/G first/last", "v details and disabled accounts"],
+			legend: "● available · ⚠ error/unavailable · ⊘ disabled · ◆ this session · ↻ reset · Nx pace",
 		}),
 		onActivate: () => {
 			if (status === "idle") load(false);

@@ -26,7 +26,7 @@ await test("Session on Anthropic; loading, then only claude expanded", async () 
 	const { text } = setup();
 	assert.match(text(), /^.*loading usage…$/);
 	await loaded();
-	assert.match(text(), /claude@test/); assert.match(text(), /▸ codex/); assert.doesNotMatch(text(), /codex@test/);
+	assert.match(text(), /claude@test/); assert.match(text(), /▸ codex/); assert.doesNotMatch(text(), /● codex@test/);
 });
 await test("Model without quota windows and single group: expand all", async () => {
 	const custom = setup("custom"); const single = setup("openai", async () => ({ ...doc, accounts: doc.accounts.slice(0, 1) }));
@@ -35,13 +35,13 @@ await test("Model without quota windows and single group: expand all", async () 
 await test("Collapse and expand from account; cursor follows and windows scroll into view", async () => {
 	const { view, text } = setup(); await loaded(); text(); view.handleInput("j");
 	assert.match(text(2), /^❯.*claude@test.*\n.*Session/);
-	view.handleInput("\x1b[D"); assert.match(text(), /❯ ▸ claude/); assert.doesNotMatch(text(), /claude@test/);
+	view.handleInput("\x1b[D"); assert.match(text(), /❯ ▸ claude/); assert.doesNotMatch(text(), /● claude@test/);
 	view.handleInput("\x1b[C"); assert.match(text(), /❯ ▾ claude/);
-	view.handleInput("\r"); assert.doesNotMatch(text(), /claude@test/);
+	view.handleInput("\r"); assert.doesNotMatch(text(), /● claude@test/);
 	view.handleInput(" "); assert.match(text(), /claude@test/);
-	view.handleInput("a"); assert.match(text(), /codex@test/);
-	view.handleInput("a"); assert.doesNotMatch(text(), /@test/);
-	view.reload(); await loaded(); assert.doesNotMatch(text(), /@test/);
+	view.handleInput("f"); assert.match(text(), /codex@test/);
+	view.handleInput("f"); assert.doesNotMatch(text(), /● .*@test/);
+	view.reload(); await loaded(); assert.doesNotMatch(text(), /● .*@test/);
 });
 await test("Fetch failed: single line preserves retry and setup; retry recovers", async () => {
 	let calls = 0; const { view, text } = setup("openai", async () => {
@@ -56,12 +56,12 @@ await test("No accounts: single line with recovery", async () => {
 });
 await test("Legend moved: only key reference explains markers and pace", async () => {
 	const { text, view } = setup(); await loaded(); assert.doesNotMatch(text(), /legend:|routes new requests/);
-	for (const marker of ["●", "⚠", "⊘", "▶", "◆", "↻", "pace", "%/h"]) assert.ok(view.help().legend.includes(marker), marker);
+	for (const marker of ["●", "⚠", "⊘", "◆", "↻", "pace"]) assert.ok(view.help().legend.includes(marker), marker);
 });
-await test("Session provider whose accounts report no windows: expand all", async () => {
+await test("Session provider with no windows still comes first; unmatched provider opens all", async () => {
 	const noCodexWindows = async () => ({ ...doc, accounts: doc.accounts.map(a => a.provider === "codex" ? { ...a, groups: [] } : a) });
 	const { text } = setup("openai", noCodexWindows); await loaded();
-	assert.match(text(), /claude@test/); assert.match(text(), /codex@test/);
+	assert.match(text(), /▾ codex[\s\S]*▸ claude/); assert.match(text(), /● codex@test/);
 });
 await test("A tall account scrolls to its last window with Down, PgDn and End, and back up", async () => {
 	const windows = Array.from({ length: 20 }, (_, i) => ({
@@ -74,7 +74,7 @@ await test("A tall account scrolls to its last window with Down, PgDn and End, a
 		for (const k of keys) view.handleInput(k);
 		assert.match(text(H), /W20/, `last window reachable with ${JSON.stringify(keys[0])}`);
 		for (let i = 0; i < 40; i++) view.handleInput("k");
-		assert.match(text(H), /^❯ .*claude/, "Up returns to the group header");
+		assert.match(text(H), /❯ ▾ claude/, "Up returns to the group header");
 	}
 });
 done("usage-view.test.ts");

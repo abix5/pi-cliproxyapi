@@ -120,7 +120,7 @@ for (const width of [80, 120]) {
 	});
 
 	await test(`[${width}] session account marked, other not`, () => {
-		assert.ok(rowOf(lines, "daniil@").includes("◆ this session"));
+		assert.ok(rowOf(lines, "daniil@").includes("◆"));
 		assert.ok(!plain(rowOf(lines, "other@")).includes("◆"));
 	});
 
@@ -135,7 +135,7 @@ for (const width of [80, 120]) {
 await test("unbound session: no marker", () => {
 	const doc = { ...DOC, session: { status: "unbound" as const } };
 	const out = renderUsage(doc, { width: 120, now: NOW }).map(plain);
-	assert.ok(!out.some((l) => l.includes("◆ this session") && l.includes("@")));
+	assert.ok(!out.some((l) => l.includes("◆") && l.includes("@")));
 });
 
 await test("no width keeps the wide layout", () => {
@@ -160,28 +160,27 @@ await test("wide (CJK) label: the row fits the hub body and keeps the forecast",
 
 const budget = 76; // 80-column frame, borders and cursor gutter
 const hiddenDoc = { ...DOC, accounts: [...DOC.accounts, { ...DOC.accounts[0]!, disabled: true }] };
-await test("Summary matches the footer; hidden disabled accounts; collapsed group", () => {
+await test("Collapsed summary identifies one account and hides disabled rows", () => {
 	const rows = usageRows(hiddenDoc, { width: budget, now: NOW, collapsed: new Set(["claude"]) });
-	assert.deepEqual(rows.map(r => r.kind), ["note", "group"]);
-	assert.match(plain(rows[0]!.text), /as of \d\d:\d\d/);
-	assert.match(plain(rows[1]!.text), /claude.*2 accounts.*1 off.*5h 31% ↻4:40 2.1x.*7d 81% ↻2д4ч$/);
+	assert.ok(rows.every(r => r.kind === "group" || r.kind === "note"));
+	assert.match(rows.map(r => plain(r.text)).join(" "), /claude.*3 accounts.*1 off.*daniil.*5h 31% ↻4:40.*7d 81% ↻2д4ч/);
 });
-await test("Usage fits 80 columns: group, account and weekly pace detail survive", () => {
+await test("Usage fits 80 columns: compact header leaves details to selection", () => {
 	const a = DOC.accounts[0]!;
 	const weekly = { ...a.groups![0]!, id: "seven-day", label: "7d Weekly (all models)" };
 	const rows = usageRows({ ...DOC, accounts: [{ ...a, label: "界".repeat(90), priority: 100, weight: 3,
 		routing: { active: true, share: 1 }, groups: [a.groups![0]!, weekly] }] }, { width: budget, now: NOW });
 	for (const r of rows) assert.ok(visibleWidth(r.text) <= budget, plain(r.text));
-	assert.match(plain(rows[1]!.text), /claude.*5h .*2.1x.*7d .*2.1x/);
-	assert.match(plain(rows[2]!.text), /界.*….*prio 100 w 3.*✓12 ✗0.*◆/);
-	assert.match(plain(rows.at(-1)!.text), /7d W.*….*2.1x.*20%\/h.*out 14:20/);
+	assert.match(plain(rows[1]!.text), /◆.*界.*….*serves new requests/);
+	assert.doesNotMatch(plain(rows[1]!.text), /prio|✓/);
+	assert.match(plain(rows.at(-1)!.text), /7d W.*….*2.1x.*out 14:20/);
 });
 await test("Verbose error at 80 columns wraps the entire message", () => {
-	const error = "界a".repeat(100);
+	const error = "Authorization: Bearer dont-leak;" + "界a".repeat(100);
 	const rows = usageRows({ ...DOC, accounts: [{ ...DOC.accounts[0]!, error }] }, { width: budget, verbose: true });
 	const parts = rows.slice(3);
 	assert.ok(parts.length > 2);
-	assert.equal(parts.map(r => plain(r.text).trim()).join(""), error);
+	assert.equal(parts.map(r => plain(r.text)).join("").replace(/\s/g, ""), error.replace("dont-leak", "[redacted]").replace(/\s/g, ""));
 	for (const r of rows) assert.ok(visibleWidth(r.text) <= budget);
 });
 done("ui-usage.test.ts");

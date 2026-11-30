@@ -20,9 +20,8 @@ const keys: Record<string, string[]> = {
 	Usage: [
 		"↑↓      move",
 		"←→      fold / open",
-		"a       toggle all",
-		"d       disabled",
-		"v       verbose",
+		"f       fold/open all groups",
+		"v       details and disabled accounts",
 	],
 	Settings: ["e enter edit field", "t       test connection"],
 	Diag: [

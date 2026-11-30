@@ -182,9 +182,9 @@ If discovery fails, the hub opens with the last catalogue cached for the same pr
 
 A missing manual choice is marked `✕ not on proxy`: it never counts, and Space removes it. Includes and excludes never override a manual choice. A kept model supports earlier sessions; turning it off can prevent them resuming.
 
-**Usage tab** — each provider header shows its account count, hidden disabled accounts, and the same account-wide 5h/7d quota summary as the footer. The session’s provider starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown, pace, burn per hour and exhaustion forecast; `◆` marks the bound account.
+**Usage tab** — each folded provider shows its account count and the windows of the one account with the least quota left. The footer separately follows routing. The session’s provider comes first and starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown, pace, burn per hour and exhaustion forecast; `◆` marks the bound account.
 
-Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `a`. Page with `PgUp`/`PgDn` or `b`/`f`; jump to the first or last header with `Home`/`End` or `g`/`G`. Use `d` to show disabled accounts, `v` for full errors and `?` for the marker legend. If usage fails to load, `r` retries and `4` opens Settings.
+Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `f`. Page with `PgUp`/`PgDn` (`b` also pages up); jump to the first or last header with `Home`/`End` or `g`/`G`. Selected shows priority, weight when relevant, request counts and last request time. Use `v` to show these details, full errors and disabled accounts in the list, or `?` for keys. If usage fails to load, `r` retries and `4` opens Settings.
 
 **Diagnostics tab** — endpoint and key checks, discovery source, and conflicts. The filter report shows matches per pattern, warns on zero matches, names models owned by another group, and shows whether `discoveryExcludes` applied.
 
