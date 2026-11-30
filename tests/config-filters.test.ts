@@ -240,4 +240,29 @@ await test("detach of the last model disables a built-in provider without includ
 	assert.deepEqual(cfg.builtinProviders.anthropic.exclude, ["*-preview"]);
 });
 
+/** The first fenced code block of the README "## Config" section. */
+function readmeConfigExample(): string {
+	const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+	const start = readme.indexOf("\n## Config\n");
+	assert.ok(start >= 0, "README has a Config section");
+	const next = readme.indexOf("\n## ", start + 1);
+	const section = readme.slice(start, next < 0 ? undefined : next);
+	const open = section.indexOf("```");
+	assert.ok(open >= 0, "Config section has a fenced example");
+	const bodyStart = section.indexOf("\n", open) + 1;
+	const close = section.indexOf("\n```", bodyStart);
+	return section.slice(bodyStart, close);
+}
+
+await test("the README Config example loads with no warnings and its patterns", () => {
+	writeFileSync(CONFIG_PATH, readmeConfigExample(), "utf8");
+	const { result: cfg, warnings } = captureWarnings(() => loadConfig());
+	assert.deepEqual(warnings, []);
+	assert.equal(cfg.proxy.endpoint, "https://proxy.example.com/v1", "example parsed, not defaults");
+	assert.deepEqual(cfg.builtinProviders.anthropic.include, ["claude-opus-*", "claude-sonnet-*"]);
+	assert.deepEqual(cfg.builtinProviders.anthropic.exclude, ["*-preview"]);
+	assert.deepEqual(cfg.customProviders["corp-glm"].include, ["glm-*"]);
+	assert.equal(cfg.customProviders["corp-glm"].exclude, undefined);
+});
+
 done("config-filters.test.ts");

@@ -221,13 +221,19 @@ cache.
     "providerPrefix": "corp"
   },
   "builtinProviders": {
-    "anthropic": { "enabled": true, "models": ["claude-opus-4-7"] },
+    "anthropic": {
+      "enabled": true,
+      "models": ["claude-haiku-4-5"],
+      "include": ["claude-opus-*", "claude-sonnet-*"],
+      "exclude": ["*-preview"]
+    },
     "openai": { "enabled": true, "models": ["gpt-5.2"] }
   },
   "customProviders": {
     "corp-glm": {
       "api": "openai-completions",
-      "models": [{ "id": "glm-4.7", "name": "GLM 4.7", "input": ["text", "image"] }]
+      "models": [{ "id": "glm-4.7", "name": "GLM 4.7", "input": ["text", "image"] }],
+      "include": ["glm-*"]
     }
   }
 }
@@ -238,6 +244,48 @@ accepts (`"text"`, `"image"`). When the pi-bridge plugin is present this is
 usually supplied automatically from models.dev; setting it by hand is useful
 for proxies that cannot serve the enriched catalogue. Omitting it defaults to
 `["text"]`.
+
+### Model filters: `include` / `exclude`
+
+Every entry of `builtinProviders` and `customProviders` may carry two optional
+lists of glob patterns next to `models`, so a model enabled in CLIProxyAPI shows
+up in Pi without being listed a second time:
+
+- `include` — register every candidate model that matches at least one pattern.
+  A built-in provider's candidates are the models the catalogue lists for that
+  provider; a custom group's candidates are the custom-pool models whose API is
+  compatible with the group's `api`.
+- `exclude` — drop pattern-selected models that match any of these patterns.
+
+Grammar: a pattern matches the **whole** model id; `*` matches any run of
+characters (also an empty run, and across `/`, `:`, `.` and `-`); every other
+character, including `.` and `?`, matches only itself, case-sensitively. There
+is no other wildcard, no negation and no regular-expression syntax. A pattern
+without `*` matches exactly one id. Patterns are trimmed and deduplicated;
+entries that are not strings, are blank or are longer than 128 characters are
+ignored with a warning. Ids longer than 256 characters never match.
+
+Precedence: **explicit list > `exclude` > `include`**. A model in `models` is
+always registered when the proxy serves it, even if an `exclude` pattern matches
+it; `exclude` only removes models that `include` selected. With the example
+above, `anthropic` registers `claude-haiku-4-5` plus every served
+`claude-opus-*` and `claude-sonnet-*` model except the `*-preview` ones.
+
+There is no default pattern: a provider without `include` registers exactly its
+`models` list, as before, and saving the config never adds empty `include` /
+`exclude` keys. Patterns are re-evaluated whenever a catalogue is applied, so a
+new matching model appears after the next refresh without a config edit.
+
+`discoveryExcludes` (top level, default `["*:*"]`) is a different, earlier
+stage and is not deprecated: it removes ids from the catalogue only when the
+extension builds it from the plain `/v1/models` listing (fallback path; the
+bridge catalogue applies its own server-side excludes). It uses the same glob
+grammar. An id it removed is not a candidate, so no `include` can bring it back.
+
+> **Mixed versions.** Release 0.5.0 does not know these keys. If a 0.5.0
+> instance shares this config file and saves it (for example from its hub), it
+> can drop your `include` / `exclude` patterns. Explicit `models` lists keep
+> working in both versions.
 
 Values support `!command` (shell exec), `$ENV_VAR`, or literal strings. The `/cliproxy-setup` wizard also accepts bare `~/path` values and saves them as `!cat` commands; when editing the file by hand, write the `!cat ~/path` form explicitly.
 
