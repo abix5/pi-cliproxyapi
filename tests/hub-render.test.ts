@@ -161,6 +161,19 @@ await test("too-narrow notice owns the keyboard even when resizing during text e
 	h.key("q");
 	assert.equal(h.closes(), 1);
 });
+await test("a refused flip shows its hint in the 80-column status line and leaves the draft saved", () => {
+	const data = fixture();
+	data.cfg.customProviders = { alpha: { api: "openai-completions", models: [], include: ["*"] } };
+	data.discovery.customPool = [model("glm*literal")];
+	const h = hub(data);
+	h.key("\r"); // providers → models
+	h.key(" ");
+	const header = h.render(80)[1]!;
+	assert.match(header, /no pattern can name this id · disable the provider or unpin it/);
+	assert.ok(!header.includes("unsaved"), header);
+	assert.deepEqual(data.cfg.customProviders.alpha!.exclude, undefined);
+});
+
 await test("refresh registers the saved config, never the unsaved draft, and keeps the unsaved marker", async () => {
 	const data = fixture();
 	saveConfig(data.cfg);

@@ -153,44 +153,65 @@ function modelEntryFor(id: string, discovery: Discovery): ModelEntry {
 	);
 }
 
+export type FlipResult = { kind: "flipped" } | { kind: "refused"; message: string };
+
+/** Shown in the hub status line when a flip is refused. */
+export const UNNAMEABLE_ID_HINT = "no pattern can name this id · disable the provider or unpin it";
+
+/** True when `id` written into `exclude` would match exactly that id. */
+export function nameableById(id: string): boolean {
+	return !id.includes("*") && id.length <= MAX_PATTERN_LENGTH;
+}
+
 /**
  * Flip one model of the draft with the smallest change (models-view spec,
  * "One key flips a model on or off"). Patterns the user wrote are never
  * rewritten; only exact-id `exclude` entries are added or removed.
  * A pinned model the proxy no longer serves has nothing to turn on; flipping
  * it drops the stale pin.
+ *
+ * An id with `*` or longer than MAX_PATTERN_LENGTH cannot be written as an
+ * exact `exclude` entry (no escape in the grammar; long patterns are
+ * dropped). Turning such a model off when that would need an exclude is
+ * refused and the draft is left unchanged (owner decision 2026-11-30).
  */
 export function flipModel(
 	cfg: ProxyConfig,
 	prov: ProviderEntry,
 	row: SelectionRow,
 	discovery: Discovery,
-): void {
-	const isOn = () =>
-		providerRows(cfg, prov, discovery).find((r) => r.id === row.id)?.on === true;
+): FlipResult {
+	const isOn = (draft: ProxyConfig = cfg) =>
+		providerRows(draft, prov, discovery).find((r) => r.id === row.id)?.on === true;
 	const pin = () => attachModel(cfg, prov, modelEntryFor(row.id, discovery));
 
 	if (row.on) {
+		if (!nameableById(row.id)) {
+			const trial = structuredClone(cfg);
+			if (row.reason === "pinned") detachModel(trial, prov, row.id);
+			if (isOn(trial)) return { kind: "refused", message: UNNAMEABLE_ID_HINT };
+		}
 		if (row.reason === "pinned") detachModel(cfg, prov, row.id);
 		if (isOn()) {
 			const entry = filterEntry(cfg, prov);
 			if (entry && !entry.exclude?.includes(row.id))
 				entry.exclude = [...(entry.exclude ?? []), row.id];
 		}
-		return;
+		return { kind: "flipped" };
 	}
 	if (row.reason === "not-on-proxy") {
 		detachModel(cfg, prov, row.id);
-		return;
+		return { kind: "flipped" };
 	}
 	if (row.reason === "exclude" && row.by === row.id) {
 		const entry = filterEntry(cfg, prov);
 		if (entry?.exclude) entry.exclude = entry.exclude.filter((p) => p !== row.id);
 		if (prov.kind === "builtin" && entry) (entry as { enabled: boolean }).enabled = true;
-		if (isOn()) return;
+		if (isOn()) return { kind: "flipped" };
 	}
 	// none, wildcard exclude, other group, api mismatch, disabled provider.
 	pin();
+	return { kind: "flipped" };
 }
 
 export type PatternKind = "include" | "exclude";

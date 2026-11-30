@@ -66,6 +66,8 @@ export interface ModelsViewDeps {
 	getDiscovery: () => Discovery;
 	/** Called whenever the user mutates the draft. */
 	onChange?: () => void;
+	/** A one-line hint for the hub status line (e.g. a refused flip). */
+	onNotice?: (message: string) => void;
 }
 
 export interface ModelsView extends HubView {
@@ -322,8 +324,9 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		if (focus === "models") {
 			const item = currentItems()[modelCursor];
 			if (!item) return;
-			flipModel(cfg, prov, item.row, deps.getDiscovery());
-			changed();
+			const result = flipModel(cfg, prov, item.row, deps.getDiscovery());
+			if (result.kind === "refused") deps.onNotice?.(result.message);
+			else changed();
 		}
 	};
 

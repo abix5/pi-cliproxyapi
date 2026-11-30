@@ -55,6 +55,8 @@ Activating a model row (`Space` or `Enter`) SHALL flip the model's effective sta
 
 After the action the row SHALL show the new state and reason, and the draft SHALL be marked unsaved. Patterns the user wrote SHALL NOT be changed or removed by flipping a model.
 
+An id that contains `*` or is longer than 128 characters cannot be written as an exact `exclude` entry. When turning such a model off would need its exact id in `exclude`, the flip SHALL be refused: the draft SHALL stay unchanged and SHALL NOT be marked unsaved, and the hub status line SHALL show a one-line hint that no pattern can name this id and that the provider can be disabled or the id unpinned instead. Unpinning such an id that nothing else selects SHALL work as for any other id.
+
 #### Scenario: Pin an unmatched model
 - **WHEN** the user activates `claude-sonnet-5-5`, which is off with no reason
 - **THEN** the row reads on `pinned` and the draft's `models` contains `claude-sonnet-5-5`
@@ -74,6 +76,10 @@ After the action the row SHALL show the new state and reason, and the draft SHAL
 #### Scenario: Take a model from another group
 - **WHEN** `corp-b` is selected and the user activates `glm-4.7`, which is off `in corp-a`
 - **THEN** `glm-4.7` is pinned in `corp-b` and no longer listed in `corp-a`
+
+#### Scenario: Id no pattern can name
+- **WHEN** `corp-b` has `include: ["*"]` and the user activates `glm*literal`, which is on by `+ *`
+- **THEN** the draft is unchanged and not marked unsaved, the row still reads on `+ *`, and the status line reads `no pattern can name this id · disable the provider or unpin it`
 
 ### Requirement: Patterns are edited in a rules panel
 The Models tab SHALL show, for the selected provider, a rules panel listing its `include` patterns (marked `+`) and `exclude` patterns (marked `−`), each with the number of the provider's candidates it matches. The user SHALL be able to add an include pattern (`i`), add an exclude pattern (`x`), edit the focused pattern (`Enter`) and delete it (`d`). Committing an empty pattern SHALL cancel the edit; committing a pattern the list already contains SHALL leave the list unchanged; a pattern longer than 128 characters SHALL be rejected with a message and the input kept open. Any change to the rules SHALL mark the draft unsaved, and nothing SHALL be registered until the draft is saved. Adding an include pattern to a built-in provider SHALL enable that provider in the draft.

@@ -237,6 +237,72 @@ await test("A stale pin the proxy does not serve is dropped", () => {
 	assert.deepEqual(f.cfg.builtinProviders.anthropic!.models, []);
 });
 
+// ---- ids no pattern can name (owner decision 2026-11-30, Sol #6) ----------
+
+const LONG_ID = `glm-${"x".repeat(125)}`; // 129 characters
+
+await test("Turning off a match whose id has * or is over 128 characters is refused", () => {
+	for (const id of ["glm*literal", LONG_ID]) {
+		const f = fixture();
+		f.discovery.customPool.push(pool(id), pool("glmXXliteral"));
+		f.cfg.customProviders["corp-b"]!.include = ["*"];
+		assert.equal(state(row(f, corpB, id)), "on include *");
+		const before = structuredClone(f.cfg);
+		const result = flipModel(f.cfg, corpB, row(f, corpB, id), f.discovery);
+		assert.equal(result.kind, "refused", id);
+		assert.match(result.kind === "refused" ? result.message : "", /no pattern can name this id/);
+		assert.deepEqual(f.cfg, before, "draft unchanged");
+		assert.equal(state(row(f, corpB, "glmXXliteral")), "on include *");
+	}
+});
+
+await test("Unpinning such an id that a pattern still selects is refused; the pin stays", () => {
+	const f = fixture();
+	f.discovery.builtinProviders[0]!.models.push(entry("claude-opus-*"));
+	f.cfg.builtinProviders.anthropic!.models = ["claude-opus-*"];
+	const before = structuredClone(f.cfg);
+	const result = flipModel(f.cfg, anthropic, row(f, anthropic, "claude-opus-*"), f.discovery);
+	assert.equal(result.kind, "refused");
+	assert.deepEqual(f.cfg, before);
+	assert.equal(state(row(f, anthropic, "claude-opus-*")), "on pinned");
+});
+
+await test("Unpinning such an id nothing else selects still works", () => {
+	const f = fixture();
+	f.discovery.customPool.push(pool("glm*literal"));
+	f.cfg.customProviders["corp-b"]!.models = [{ id: "glm*literal" }];
+	const result = flipModel(f.cfg, corpB, row(f, corpB, "glm*literal"), f.discovery);
+	assert.equal(result.kind, "flipped");
+	assert.equal(state(row(f, corpB, "glm*literal")), "off none");
+	assert.equal(f.cfg.customProviders["corp-b"]!.exclude, undefined);
+});
+
+await test("Models view: a refused flip leaves the draft clean and reports the hint", async () => {
+	const f = fixture();
+	f.cfg.builtinProviders = {};
+	f.cfg.customProviders = { "corp-b": { api: "openai-completions", models: [], include: ["*"] } };
+	f.discovery.builtinProviders = [];
+	f.discovery.customPool = [pool("glm*literal")];
+	const notices: string[] = [];
+	let changes = 0;
+	const v = buildModelsView({
+		tui: { requestRender() {} },
+		theme: { fg: (_: string, s: string) => s, bold: (s: string) => s },
+		ctx: {} as ExtensionCommandContext,
+		cfg: f.cfg,
+		getDiscovery: () => f.discovery,
+		onChange: () => changes++,
+		onNotice: (m: string) => notices.push(m),
+	});
+	const before = structuredClone(f.cfg);
+	await v.handleInput("\r"); // providers → models
+	await v.handleInput(" ");
+	assert.equal(changes, 0, "draft not marked unsaved");
+	assert.deepEqual(f.cfg, before);
+	assert.equal(notices.length, 1);
+	assert.match(notices[0]!, /no pattern can name this id · disable the provider or unpin it/);
+});
+
 // ---- "Patterns are edited in a rules panel" scenarios ----------------------
 
 await test("Add an include pattern (enables the provider)", () => {

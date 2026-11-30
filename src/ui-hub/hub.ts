@@ -84,6 +84,9 @@ export function buildHub(
 			dirty = true;
 			flash = "";
 		},
+		onNotice: (message) => {
+			flash = theme.fg("warning", message);
+		},
 	});
 	// The session and model let the bridge mark the account serving this session.
 	const usage: UsageView = buildUsageView({
