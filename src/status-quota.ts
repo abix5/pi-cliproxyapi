@@ -258,6 +258,30 @@ function pct(fraction: number): number {
 	return Math.round(fraction * 100);
 }
 
+/** Choose accounts once for all windows of a provider. */
+function windowSelector(doc: UsageDocument, accounts: UsageAccount[]) {
+	// The session's own account when the bridge knows it: the max across
+	// accounts would show headroom this session cannot use. Without one, the
+	// tier the router dispatches a new request to.
+	const own = boundAccount(doc, accounts);
+	// A known tier is used even when none of its routed accounts reports a
+	// window: the max would show a zero-share account's quota instead.
+	const hasTier = accounts.some((a) => a.routing?.active === true);
+	const tier = own || !hasTier ? [] : activeTier(accounts);
+	return (predicate: (g: UsageGroup) => boolean) => {
+		if (own) return accountWindow(own, predicate);
+		if (hasTier) return tierWindow(tier, predicate);
+		return aggregateWindow(accounts, predicate);
+	};
+
+}
+
+/** Account-wide periods only; imported by the Usage group header. */
+export function providerAggregates(doc: UsageDocument, provider: string) {
+	const windowOf = windowSelector(doc, doc.accounts.filter(a => a.provider === provider));
+	return { w5: windowOf(is5hGroup), w7: windowOf(g => is7dGroup(g) && scopedModelName(g) === null) };
+}
+
 /**
  * Render the quota status segment for the current provider, or null if the
  * provider has no quota windows (segment should be hidden).
@@ -295,19 +319,7 @@ export function renderQuotaSegment(
 		return scope !== null && scopeMatchesModel(scope, modelID as string);
 	};
 
-	// The session's own account when the bridge knows it: the max across
-	// accounts would show headroom this session cannot use. Without one, the
-	// tier the router dispatches a new request to.
-	const own = boundAccount(doc, accounts);
-	// A known tier is used even when none of its routed accounts reports a
-	// window: the max would show a zero-share account's quota instead.
-	const hasTier = accounts.some((a) => a.routing?.active === true);
-	const tier = own || !hasTier ? [] : activeTier(accounts);
-	const windowOf = (predicate: (g: UsageGroup) => boolean) => {
-		if (own) return accountWindow(own, predicate);
-		if (hasTier) return tierWindow(tier, predicate);
-		return aggregateWindow(accounts, predicate);
-	};
+	const windowOf = windowSelector(doc, accounts);
 
 	const w5 = windowOf(is5hGroup);
 	// Other models' scoped windows say nothing about the model in use, and
