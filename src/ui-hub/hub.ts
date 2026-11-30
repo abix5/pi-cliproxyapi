@@ -137,7 +137,7 @@ export function buildHub(
 	};
 
 	// ----- chrome ------------------------------------------------------------
-	const statusParts = (): string[] => {
+	const statusParts = () => {
 		const ep = cfg.proxy.endpoint || "(unset)";
 		const epShort = ep.length > 40 ? `\u2026${ep.slice(-39)}` : ep;
 		const keyOk = Boolean(resolveConfigValue(cfg.proxy.apiKey));
@@ -156,13 +156,8 @@ export function buildHub(
 			: dirty
 				? theme.fg("warning", "\u25cf unsaved \u2014 press s to save")
 				: theme.fg("dim", "\u2713 saved");
-		return [
-			`${theme.fg("dim", "endpoint")} ${epShort}`,
-			`${theme.fg("dim", "key")} ${keyOk ? theme.fg("success", "\u2713") : theme.fg("error", "\u2717")}`,
-			`${theme.fg("dim", "providers")} ${provCount}`,
-			`${theme.fg("dim", "models")} ${modelCount}`,
-			state,
-		];
+		return { state, counts: `${provCount} providers · ${modelCount} models`, endpoint: epShort,
+			key: `key ${keyOk ? theme.fg("success", "✓") : theme.fg("error", "✗")}` };
 	};
 
 	const render = (width: number): string[] => {

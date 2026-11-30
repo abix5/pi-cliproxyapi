@@ -23,7 +23,7 @@
 // Anything inside `lines` may already contain ANSI escapes; pad() is ANSI-aware
 // (see render-text.ts). No caller should ever draw \u256d/\u256e/\u2502/\u2570/\u256f by hand again.
 
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import { pad } from "./ui-picker/render-text.ts";
 import type { Theme } from "./ui-picker/types.ts";
@@ -96,8 +96,9 @@ function drawBottom(
 		return theme.fg("borderAccent", `${start}${HR.repeat(rest)}${end}`);
 	}
 
-	const hint = footer.hint ?? "";
-	const badge = footer.badge ?? "";
+	const room = width - fixedCells;
+	const badge = truncateToWidth(footer.badge ?? "", room, "");
+	const hint = truncateToWidth(footer.hint ?? "", room - visibleWidth(badge), "");
 	const hintVis = visibleWidth(hint);
 	const badgeVis = visibleWidth(badge);
 	const rest = Math.max(0, width - fixedCells - hintVis - badgeVis);

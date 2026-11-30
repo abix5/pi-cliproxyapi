@@ -4,8 +4,9 @@
 // be copy-pasted across the picker, the read-only overlay, and the setup
 // wizard. Everything here is pure and ANSI-aware.
 
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
+import type { FrameFooter } from "../ui-frame.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import type { Theme } from "../ui-picker/types.ts";
 
@@ -35,17 +36,56 @@ export function tabBar(
 	return pad(` ${cells.join(sep)}`, width);
 }
 
-/**
- * Render a status header from labelled parts, joined with a dim gap and
- * clipped to `width`.
- */
-export function statusHeader(
-	theme: Theme,
-	parts: string[],
-	width: number,
-): string {
-	const joined = parts.join(theme.fg("dim", "   "));
-	return pad(` ${joined}`, width);
+export interface KeyHint {
+	key: string;
+	label: string;
+	/** Smaller numbers take precedence. */
+	priority: number;
+}
+
+interface HeaderItems { state: string; counts: string; endpoint: string; key: string }
+
+export function statusHeader(theme: Theme, items: HeaderItems, width: number): string {
+	const { state, counts, endpoint, key } = items;
+	const gap = theme.fg("dim", " · ");
+	const join = (...parts: string[]) => ` ${parts.filter(Boolean).join(gap)}`;
+	let line = join(state, counts, endpoint, key);
+	if (visibleWidth(line) > width) {
+		const room = width - visibleWidth(join(state, counts, key)) - visibleWidth(gap);
+		let short = "";
+		if (room >= 4) {
+			let suffix = "";
+			for (const ch of Array.from(endpoint).reverse()) {
+				if (visibleWidth(ch + suffix) >= room) break;
+				suffix = ch + suffix;
+			}
+			short = `…${suffix}`;
+		}
+		line = join(state, counts, short, key);
+	}
+	if (visibleWidth(line) > width) line = join(state, counts);
+	if (visibleWidth(line) > width) line = join(state);
+	return truncateToWidth(line, width, "", true);
+}
+
+export function fitFooter(width: number, hints: KeyHint[], dirty: boolean, input: boolean): FrameFooter {
+	const badge = input ? "" : ` ${dirty ? "s save · " : ""}? keys · q close `;
+	const available = width - 3 - visibleWidth(badge);
+	let hint = "";
+	const optional = [...hints].sort((a,b) => a.priority - b.priority).map(h => `${h.key} ${h.label}`);
+	if (!input) optional.push("r refresh", "e setup", "1-3 tab", ...dirty ? [] : ["s save"]);
+	for (const text of optional) {
+		const next = `${hint}${hint ? "· " : " "}${text} `;
+		if (visibleWidth(next) > available) break;
+		hint = next;
+	}
+	return {hint, badge};
+}
+
+export function stateLine(theme: Theme, kind: "empty" | "loading" | "error", message: string, width: number, recovery = ""): string {
+	const suffix = recovery ? ` · ${recovery}` : "";
+	const text = truncateToWidth(message.replace(/[\r\n]+/g, " "), Math.max(0, width - visibleWidth(suffix)), "…");
+	return theme.fg(kind === "error" ? "error" : "dim", `${text}${suffix}`);
 }
 
 /** A full-width horizontal rule used to divide chrome from the view body. */
