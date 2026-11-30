@@ -42,10 +42,10 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Api } from "@earendil-works/pi-ai";
+import { getProviders, type Api } from "@earendil-works/pi-ai";
 
 import { log } from "./log.ts";
-import { normalizePatterns } from "./model-filter.ts";
+import { MAX_PATTERN_LENGTH, normalizePatterns } from "./model-filter.ts";
 
 export const CONFIG_DIR = join(homedir(), ".pi", "agent", "pi-cliproxyapi");
 export const CONFIG_PATH = join(CONFIG_DIR, "config.json");
@@ -128,7 +128,15 @@ export interface CustomProviderConfig extends ModelFilterConfig {
 	models: CustomProviderModelConfig[];
 }
 
+export interface LocalAlias {
+	name: string;
+	provider: string;
+	pattern: string;
+}
+
 export interface ProxyConfig {
+	/** Missing only while an existing installation awaits legacy discovery. */
+	aliases?: LocalAlias[];
 	proxy: {
 		endpoint: string;
 		apiKey: string;
@@ -157,11 +165,39 @@ const DEFAULT_CONFIG: ProxyConfig = {
 	usageCacheTtlMs: 15_000,
 };
 
+/** Validate the whole draft before persisting; invalid disk entries are isolated on load. */
+function normalizeAliases(raw: unknown, cfg: ProxyConfig, strict: boolean): LocalAlias[] {
+	const result: LocalAlias[] = [];
+	const seen = new Set<string>();
+	const reserved = new Set<string>([...getProviders(), ...Object.keys(cfg.builtinProviders), ...Object.keys(cfg.customProviders)]);
+	function invalid(reason: string) {
+		if (strict) throw new Error(reason);
+		log.warn(reason);
+	}
+	if (!Array.isArray(raw)) {
+		invalid("aliases: expected a list");
+		return result;
+	}
+	for (const entry of raw) {
+		const name = typeof entry?.name === "string" && !entry.name.includes("/") ? `latest/${entry.name}` : entry?.name;
+		if (typeof name !== "string" || !/^[^\s/]+\/[^\s/]+$/.test(name)) invalid("alias: expected a name or prefix/id");
+		else if (reserved.has(name.split("/")[0]!)) invalid(`alias ${name}: reserved provider prefix`);
+		else if (seen.has(name)) invalid(`duplicate alias ${name}`);
+		else if (typeof entry.provider !== "string" || !entry.provider.trim()) invalid(`alias ${name}: expected provider`);
+		else if (typeof entry.pattern !== "string" || !entry.pattern || /\s/.test(entry.pattern) || entry.pattern.length > MAX_PATTERN_LENGTH) invalid(`alias ${name}: invalid pattern`);
+		else {
+			seen.add(name);
+			result.push({ name, provider: entry.provider, pattern: entry.pattern });
+		}
+	}
+	return result;
+}
+
 export function loadConfig(): ProxyConfig {
 	migrateLegacyConfig();
 	if (!existsSync(CONFIG_PATH)) {
 		log.info("config not found, using defaults at", CONFIG_PATH);
-		return structuredClone(DEFAULT_CONFIG);
+		return { ...structuredClone(DEFAULT_CONFIG), aliases: [] };
 	}
 	try {
 		const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
@@ -179,6 +215,8 @@ export function saveConfig(cfg: ProxyConfig): void {
 		builtinProviders: withoutEmptyFilters(cfg.builtinProviders),
 		customProviders: withoutEmptyFilters(cfg.customProviders),
 	};
+	if (cfg.aliases !== undefined) out.aliases = normalizeAliases(cfg.aliases, cfg, true);
+	else if (!existsSync(CONFIG_PATH)) out.aliases = [];
 	writeFileSync(CONFIG_PATH, JSON.stringify(out, null, 2) + "\n", "utf8");
 	log.info("config saved to", CONFIG_PATH);
 }
@@ -255,6 +293,7 @@ function normalizeConfig(raw: unknown): ProxyConfig {
 		merged.refreshIntervalMinutes = r.refreshIntervalMinutes;
 	if (typeof r.usageCacheTtlMs === "number")
 		merged.usageCacheTtlMs = r.usageCacheTtlMs;
+	if (Object.hasOwn(r, "aliases")) merged.aliases = normalizeAliases(r.aliases, merged, false);
 	return merged;
 }
 
