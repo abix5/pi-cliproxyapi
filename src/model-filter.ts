@@ -11,7 +11,15 @@
 // last `*` and retries from there, which is bounded by
 // pattern length × id length.
 
+import type { Api } from "@earendil-works/pi-ai";
+import { getModels } from "@earendil-works/pi-ai";
+
+import { autoAllowedModels } from "./aliases.ts";
+import type { ProxyConfig } from "./config.ts";
+import type { Discovery } from "./fetch-models.ts";
+import { discoveryToIdSet } from "./fetch-models.ts";
 import { log } from "./log.ts";
+import { apiCompatible } from "./ui-picker/mutate.ts";
 
 /** Longest pattern accepted; longer entries are dropped on load and never match. */
 export const MAX_PATTERN_LENGTH = 128;
@@ -116,6 +124,236 @@ export function normalizePatterns(
 		if (seen.has(pattern)) continue;
 		seen.add(pattern);
 		out.push(pattern);
+	}
+	return out;
+}
+
+// --------------------------------------------------------------------------- selection
+
+/** Why a model is (not) registered under a provider. */
+export type SelectionReason =
+	/** Listed in the provider's `models`; beats every pattern. */
+	| "pinned"
+	/** Matched an `include` pattern (`by`) and no `exclude` pattern. */
+	| "include"
+	/** A version of an alias family the selection already contains. */
+	| "family"
+	/** Would be selected, but an `exclude` pattern (`by`) removes it. */
+	| "exclude"
+	/** A custom-pool model another custom group (`by`) registers. */
+	| "other-group"
+	/** A custom-pool model whose API does not fit the group's API. */
+	| "api-mismatch"
+	/** Listed, but the proxy does not serve it for this provider. */
+	| "not-on-proxy"
+	/** A candidate nothing selects. */
+	| "none";
+
+export interface SelectionRow {
+	id: string;
+	/** Registered by this provider. */
+	on: boolean;
+	reason: SelectionReason;
+	/** The pattern (include / exclude) or the owning group (other-group). */
+	by?: string;
+}
+
+/**
+ * Rows per provider. Built-in providers and custom groups are kept apart
+ * because a custom slug may repeat a built-in name. Within a provider the `on`
+ * rows come first, in registration order: explicit ids in config order, then
+ * pattern matches in catalogue order, then family versions; the `off` rows
+ * follow. A disabled built-in provider gets the rows it would have, all off.
+ */
+export interface Selection {
+	builtin: Map<string, SelectionRow[]>;
+	custom: Map<string, SelectionRow[]>;
+}
+
+export interface ResolveOptions {
+	/**
+	 * Ids the pi-ai catalogue knows for a built-in provider. A listed id the
+	 * proxy serves is registered when pi-ai knows it or the catalogue lists it
+	 * under that provider (0.5.0 semantics). Defaults to pi-ai's getModels.
+	 */
+	knownIds?: (provider: string) => ReadonlySet<string>;
+}
+
+function piAiIds(provider: string): ReadonlySet<string> {
+	try {
+		return new Set((getModels(provider as never) as Array<{ id: string }>).map((m) => m.id));
+	} catch {
+		return new Set();
+	}
+}
+
+function firstMatch(patterns: readonly string[] | undefined, id: string): string | undefined {
+	if (!Array.isArray(patterns)) return undefined;
+	for (const p of patterns) if (typeof p === "string" && globMatch(p, id)) return p;
+	return undefined;
+}
+
+function uniqueIds(ids: Iterable<unknown>): string[] {
+	const out: string[] = [];
+	const seen = new Set<string>();
+	for (const id of ids) {
+		if (typeof id !== "string" || seen.has(id)) continue;
+		seen.add(id);
+		out.push(id);
+	}
+	return out;
+}
+
+/**
+ * Which models each provider registers, with the precedence
+ * explicit list > `exclude` > (`include` ∪ alias-family versions).
+ * Pure apart from reading the static pi-ai catalogue; the same rows feed
+ * registration, the hub preview and Diagnostics.
+ */
+export function resolveSelection(
+	cfg: ProxyConfig,
+	discovery: Discovery,
+	opts: ResolveOptions = {},
+): Selection {
+	const proxyIds = discoveryToIdSet(discovery);
+	return {
+		builtin: resolveBuiltin(cfg, discovery, proxyIds, opts.knownIds ?? piAiIds),
+		custom: resolveCustom(cfg, discovery, proxyIds),
+	};
+}
+
+/** Built-in providers: candidates are the models the catalogue lists for it. */
+function resolveBuiltin(
+	cfg: ProxyConfig,
+	discovery: Discovery,
+	proxyIds: ReadonlySet<string>,
+	knownIds: (provider: string) => ReadonlySet<string>,
+): Map<string, SelectionRow[]> {
+	const out = new Map<string, SelectionRow[]>();
+	const listed = new Map<string, string[]>();
+	for (const p of discovery.builtinProviders) {
+		listed.set(p.name, uniqueIds([...(listed.get(p.name) ?? []), ...p.models.map((m) => m.id)]));
+	}
+	for (const [name, p] of Object.entries(cfg.builtinProviders)) {
+		if (!p) continue;
+		const candidates = listed.get(name) ?? [];
+		const candidateSet = new Set(candidates);
+		const known = knownIds(name);
+		// 0.5.0: a listed id is registered when the proxy serves it and either
+		// pi-ai or this provider's catalogue entry supplies its metadata.
+		const servable = (id: string) => proxyIds.has(id) && (known.has(id) || candidateSet.has(id));
+
+		const explicit = uniqueIds(Array.isArray(p.models) ? p.models : []);
+		const rows: SelectionRow[] = explicit.map((id) =>
+			servable(id) ? { id, on: true, reason: "pinned" } : { id, on: false, reason: "not-on-proxy" },
+		);
+		const done = new Set(explicit);
+		const included: SelectionRow[] = [];
+		const excluded = new Map<string, SelectionRow>();
+		for (const id of candidates) {
+			const inc = done.has(id) ? undefined : firstMatch(p.include, id);
+			if (!inc) continue;
+			const exc = firstMatch(p.exclude, id);
+			if (exc) excluded.set(id, { id, on: false, reason: "exclude", by: exc });
+			else included.push({ id, on: true, reason: "include", by: inc });
+		}
+		for (const r of included) done.add(r.id);
+
+		// The family rule sees the filtered selection as its whitelist, and its
+		// additions pass through `exclude` like pattern matches do.
+		const familyIds = autoAllowedModels(
+			discovery.aliases,
+			name,
+			[...explicit, ...included.map((r) => r.id)],
+			candidates,
+		);
+		const family: SelectionRow[] = [];
+		for (const id of familyIds) {
+			if (done.has(id) || excluded.has(id) || !servable(id)) continue;
+			const exc = firstMatch(p.exclude, id);
+			if (exc) {
+				excluded.set(id, { id, on: false, reason: "exclude", by: exc });
+				continue;
+			}
+			family.push({ id, on: true, reason: "family" });
+			done.add(id);
+		}
+		rows.push(...included, ...family);
+		for (const id of candidates) {
+			if (done.has(id)) continue;
+			rows.push(excluded.get(id) ?? { id, on: false, reason: "none" });
+			excluded.delete(id);
+		}
+		rows.push(...excluded.values());
+		out.set(name, p.enabled ? rows : rows.map((r) => ({ ...r, on: false })));
+	}
+	return out;
+}
+
+/**
+ * Pool model id → the one custom group that registers it: a group listing it
+ * explicitly beats any pattern; among pattern-only matches the group whose
+ * name sorts first (ordinal order) wins.
+ */
+function poolOwners(cfg: ProxyConfig, discovery: Discovery): Map<string, string> {
+	// Default sort compares UTF-16 code units: ordinal order, locale-independent.
+	const groups = Object.keys(cfg.customProviders).sort();
+	const owner = new Map<string, string>();
+	for (const slug of groups) {
+		for (const id of explicitIds(cfg, slug)) if (!owner.has(id)) owner.set(id, slug);
+	}
+	for (const m of discovery.customPool) {
+		if (owner.has(m.id)) continue;
+		const winner = groups.find((slug) => {
+			const g = cfg.customProviders[slug];
+			return (
+				g !== undefined &&
+				apiCompatible(g.api, m.api) &&
+				firstMatch(g.include, m.id) !== undefined &&
+				firstMatch(g.exclude, m.id) === undefined
+			);
+		});
+		if (winner) owner.set(m.id, winner);
+	}
+	return owner;
+}
+
+function explicitIds(cfg: ProxyConfig, slug: string): string[] {
+	const models = cfg.customProviders[slug]?.models;
+	return uniqueIds(Array.isArray(models) ? models.map((m) => m?.id) : []);
+}
+
+/** Custom groups: candidates are the API-compatible custom-pool models. */
+function resolveCustom(
+	cfg: ProxyConfig,
+	discovery: Discovery,
+	proxyIds: ReadonlySet<string>,
+): Map<string, SelectionRow[]> {
+	const out = new Map<string, SelectionRow[]>();
+	const owner = poolOwners(cfg, discovery);
+	const pool = new Map<string, Api>();
+	for (const m of discovery.customPool) if (!pool.has(m.id)) pool.set(m.id, m.api);
+	for (const [slug, g] of Object.entries(cfg.customProviders)) {
+		if (!g) continue;
+		const explicit = explicitIds(cfg, slug);
+		const explicitSet = new Set(explicit);
+		const rows: SelectionRow[] = explicit.map((id) =>
+			proxyIds.has(id) ? { id, on: true, reason: "pinned" } : { id, on: false, reason: "not-on-proxy" },
+		);
+		const rest: SelectionRow[] = [];
+		for (const [id, api] of pool) {
+			if (explicitSet.has(id)) continue;
+			const own = owner.get(id);
+			const inc = firstMatch(g.include, id);
+			const exc = inc ? firstMatch(g.exclude, id) : undefined;
+			if (!apiCompatible(g.api, api)) rest.push({ id, on: false, reason: "api-mismatch" });
+			else if (own !== undefined && own !== slug) rest.push({ id, on: false, reason: "other-group", by: own });
+			else if (exc) rest.push({ id, on: false, reason: "exclude", by: exc });
+			else if (inc && own === slug) rows.push({ id, on: true, reason: "include", by: inc });
+			else rest.push({ id, on: false, reason: "none" });
+		}
+		rows.push(...rest);
+		out.set(slug, rows);
 	}
 	return out;
 }
