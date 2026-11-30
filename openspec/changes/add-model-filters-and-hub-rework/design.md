@@ -242,7 +242,9 @@ today when the id is deleted from the list.
   `1-3 tab`) while they fit. `drawBottom` truncates as a last resort so the border can
   never exceed the frame again.
 - **Key reference.** `?` swaps the body for a generated reference built from each view's
-  full hint list plus a per-view marker legend; any key returns. Views handle input first,
+  full hint list plus a per-view marker legend; any key returns, except that a reference
+  taller than the body scrolls with the arrow and page keys (its first line and the footer
+  then say `↑↓ scroll · any other key returns`). Views handle input first,
   so `?` and `q` typed into a pattern or filter stay literal characters.
 - **States.** One helper renders `empty(reason)`, `loading(what)` and
   `error(message, recoveryHint)` lines so all tabs look alike.

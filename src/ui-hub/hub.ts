@@ -278,15 +278,18 @@ export function buildHub(
 		lines.push(ruleLine(theme, inner));
 		if (showingHelp) {
 			const help = active().help();
-			const groups = [
-				`${active().label} keys · any key returns`,
-				help.keys.join(" · "),
-				`Global: ${GLOBAL_KEYS.map((g) => `${g.keys.join("/")} ${g.action}`).join(" · ")}`,
-				`Markers: ${help.legend}`,
-			];
-			const all = groups.flatMap((g) => wrapTextWithAnsi(g, inner));
+			const referenceLines = (returns: string) =>
+				[
+					`${active().label} keys · ${returns}`,
+					help.keys.join(" · "),
+					`Global: ${GLOBAL_KEYS.map((g) => `${g.keys.join("/")} ${g.action}`).join(" · ")}`,
+					`Markers: ${help.legend}`,
+				].flatMap((g) => wrapTextWithAnsi(g, inner));
 			// A short or narrow terminal cannot show the whole reference: let it
-			// scroll rather than hide the end of the legend.
+			// scroll rather than hide the end of the legend. The arrows then
+			// scroll, so the first line no longer promises that any key returns.
+			let all = referenceLines("any key returns");
+			if (all.length > viewBodyH) all = referenceLines("↑↓ scroll · any other key returns");
 			helpOverflows = all.length > viewBodyH;
 			helpHeight = viewBodyH;
 			helpOffset = Math.max(0, Math.min(helpOffset, all.length - viewBodyH));

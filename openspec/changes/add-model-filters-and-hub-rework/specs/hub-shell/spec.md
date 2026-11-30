@@ -60,11 +60,15 @@ The hub SHALL show, in its footer, key hints for the active tab in its current m
 - **THEN** the footer's hints change to the rules panel's keys
 
 ### Requirement: A key reference lists every key
-Pressing `?` in any tab SHALL replace the tab body with a reference that lists every key of the active tab, every global key, and the meaning of the markers the tab uses. Any key SHALL close the reference and restore the tab as it was, without performing that key's action.
+Pressing `?` in any tab SHALL replace the tab body with a reference that lists every key of the active tab, every global key, and the meaning of the markers the tab uses. Any key SHALL close the reference and restore the tab as it was, without performing that key's action, except that when the reference does not fit the body the arrow and page keys SHALL scroll it; its first line and the footer SHALL then say that the arrows scroll and any other key returns.
 
 #### Scenario: Open and close
 - **WHEN** the user presses `?` on the Usage tab and then presses `q`
 - **THEN** the reference with the Usage keys, the global keys and the marker legend is shown, then the Usage tab is restored and the hub stays open
+
+#### Scenario: Reference taller than the body
+- **WHEN** the user presses `?` on the Models tab of a 60×24 hub, whose reference does not fit, and then presses `↓`
+- **THEN** the reference scrolls, its first line reads `Models keys · ↑↓ scroll · any other key returns`, and the next other key restores the tab
 
 #### Scenario: Hint omitted from the footer
 - **WHEN** a hint was left out of an 80-column footer

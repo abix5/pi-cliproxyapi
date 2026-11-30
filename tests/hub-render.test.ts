@@ -114,6 +114,8 @@ await test("key reference scrolls on a 60×24 terminal; other keys still return"
 	const first = h.render(60).join("\n");
 	assert.doesNotMatch(first, /turning off preview/, "fixture needs an overflowing reference");
 	assert.match(first, /scroll/);
+	assert.doesNotMatch(first, /any key returns/, "arrows scroll, so not any key returns");
+	assert.match(first, /Models keys · ↑↓ scroll · any other key returns/);
 	for (let i = 0; i < 30; i++) h.key("\x1b[B");
 	const end = h.render(60);
 	assert.match(end.join("\n"), /turning off preview/);
