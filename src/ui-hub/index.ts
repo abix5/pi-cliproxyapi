@@ -8,7 +8,7 @@ import type {
 import type { ProxyConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { setLogQuiet } from "../log.ts";
-import type { OverlayTui, Theme } from "../ui-picker/types.ts";
+import type { CatalogueStatus } from "./types.ts";
 import { buildHub } from "./hub.ts";
 
 export async function runHub(
@@ -16,6 +16,7 @@ export async function runHub(
 	ctx: ExtensionCommandContext,
 	cfg: ProxyConfig,
 	discovery: Discovery,
+	catalogueStatus: CatalogueStatus = {kind: "live"},
 ): Promise<void> {
 	if (!ctx.hasUI) {
 		ctx.ui.notify("interactive UI required for /cliproxy", "warning");
@@ -33,10 +34,11 @@ export async function runHub(
 				buildHub({
 					pi,
 					ctx,
-					tui: tui as unknown as OverlayTui,
-					theme: theme as unknown as Theme,
+					tui,
+					theme,
 					cfg: draft,
 					discovery,
+					catalogueStatus,
 					done,
 				}),
 			{

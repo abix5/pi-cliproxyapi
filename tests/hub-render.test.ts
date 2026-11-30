@@ -2,7 +2,10 @@ import { done, plain, test } from "./_env.ts";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { loadConfig } from "../src/config.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { DISCOVERY_CACHE_PATH, discoveryNamespace, writeDiscoveryCache } from "../src/cache.ts";
+import { registerCommands } from "../src/commands.ts";
+import { loadConfig, saveConfig } from "../src/config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "../src/fetch-models.ts";
 import { buildHub } from "../src/ui-hub/hub.ts";
 
@@ -54,5 +57,42 @@ await test("text entry owns ? and q and has no global hints", () => {
 	const h = hub(); h.key("/"); h.key("?"); h.key("q"); const lines = h.render();
 	assert.doesNotMatch(lines.at(-1)!, /q close|\? keys/); assert.match(lines.at(-1)!, /apply.*clear/);
 	assert.equal(h.closes(), 0);
+});
+// Exercise the actual slash command, namespace lookup, and overlay factory.
+async function openOffline(cached: boolean, inspect: (h: ReturnType<typeof buildHub>) => Promise<void> | void) {
+	const {cfg, discovery} = fixture();
+	cfg.proxy.apiKey = cached ? "cache-key" : "other-key";
+	saveConfig(cfg);
+	if (cached) {
+		writeDiscoveryCache(discoveryNamespace(cfg, cfg.proxy.apiKey), discovery);
+		const envelope = JSON.parse(readFileSync(DISCOVERY_CACHE_PATH, "utf8"));
+		envelope.savedAt = Date.now() - (4 * 60 + 40) * 60_000;
+		writeFileSync(DISCOVERY_CACHE_PATH, JSON.stringify(envelope));
+	}
+	globalThis.fetch = async () => { throw Error("connect ECONNREFUSED 127.0.0.1:8317"); };
+	let command!: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
+	registerCommands({registerCommand(name: string, spec: {handler: typeof command}) { if (name === "cliproxy") command = spec.handler; }, registerProvider() {}} as unknown as ExtensionAPI);
+	let opened = false;
+	await command("", {...ctx, hasUI: true, ui: {notify() {}, custom: async (factory: (...args: unknown[]) => ReturnType<typeof buildHub>) => {
+		opened = true; await inspect(factory({rows:24, requestRender() {}}, theme, {}, () => {}));
+	}}} as unknown as ExtensionCommandContext);
+	assert.ok(opened, "hub must open even when discovery is down");
+}
+await test("command opens matching 4:40 cache and refresh replaces cached catalogue", async () => {
+	await openOffline(true, async h => {
+		assert.match(plain(h.render(80)[1]!), /cache.*4:40/);
+		assert.match(plain(h.render(80)[1]!), /10 models/);
+		globalThis.fetch = async url => String(url).endsWith("/v1/models") ? Response.json({data: [{id: "fresh-model", owned_by: "test"}]}) : new Response(null, {status:404});
+		h.handleInput("r"); await new Promise(r => setImmediate(r));
+		const lines = plain(h.render(80).join("\n")); assert.doesNotMatch(lines, /cache.*4:40/); assert.match(lines, /fresh-model/);
+	});
+});
+await test("command rejects another key's cache; Models shows retry, other tabs still work", async () => {
+	await openOffline(false, h => {
+		const lines = () => plain(h.render(80).join("\n"));
+		assert.match(lines(), /ECONNREFUSED[^\n]+r retry/);
+		h.handleInput("2"); assert.match(lines(), /loading usage/);
+		h.handleInput("3"); assert.match(lines(), /endpoint.*proxy.test/); assert.match(lines(), /apiKey.*resolves/);
+	});
 });
 done("hub-render");

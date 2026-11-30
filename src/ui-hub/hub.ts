@@ -23,12 +23,13 @@ import { loadConfig, resolveConfigValue, saveConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { fetchDiscovery } from "../fetch-models.ts";
 import { clearUsageCache } from "../fetch-usage.ts";
+import { formatDuration } from "../quota-format.ts";
 import { resolveSelection } from "../model-filter.ts";
 import { frame } from "../ui-frame.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
 import { runSetup } from "../ui-setup.ts";
-import { fitFooter, GLOBAL_KEYS, ruleLine, statusHeader, tabBar, takeSlice } from "./shell.ts";
-import type { HubView } from "./types.ts";
+import { fitFooter, GLOBAL_KEYS, ruleLine, stateLine, statusHeader, tabBar, takeSlice } from "./shell.ts";
+import { type CatalogueStatus, type HubView, unavailableCatalogue } from "./types.ts";
 import { buildDiagnosticsView } from "./view-diagnostics.ts";
 import { buildModelsView, type ModelsView } from "./view-models.ts";
 import { buildUsageView, type UsageView } from "./view-usage.ts";
@@ -40,6 +41,7 @@ export interface HubDeps {
 	theme: Theme;
 	cfg: ProxyConfig; // mutable draft owned by the hub
 	discovery: Discovery;
+	catalogueStatus?: CatalogueStatus;
 	done: () => void;
 }
 
@@ -48,6 +50,8 @@ export function buildHub(
 ): Component & { handleInput(data: string): void } {
 	const { pi, ctx, tui, theme, cfg, done } = deps;
 	let discovery = deps.discovery;
+	let catalogueStatus: CatalogueStatus = deps.catalogueStatus ?? {kind: "live"};
+	let refreshError = "";
 	let dirty = false; // unsaved config changes
 	let confirmingClose = false;
 	let showingHelp = false;
@@ -94,7 +98,12 @@ export function buildHub(
 		flash = theme.fg("dim", "saving\u2026");
 		saveConfig(cfg);
 		tui.requestRender();
-		void applyAll(pi, cfg, discovery)
+		if (catalogueStatus.kind === "error") {
+			dirty = false;
+			flash = theme.fg("warning", "✓ saved · no catalogue to apply");
+			return;
+		}
+		void applyAll(pi, cfg, discovery, catalogueStatus.kind === "cache" ? {fetchedAt: catalogueStatus.fetchedAt} : {})
 			.then((rep) => {
 				dirty = false;
 				flash = theme.fg(
@@ -110,11 +119,13 @@ export function buildHub(
 	};
 
 	const refresh = async (): Promise<void> => {
+		refreshError = "";
 		flash = theme.fg("dim", "refreshing\u2026");
 		tui.requestRender();
 		try {
 			const key = resolveConfigValue(cfg.proxy.apiKey);
 			discovery = await fetchDiscovery(cfg, key);
+			catalogueStatus = {kind: "live"};
 			clearUsageCache();
 			models.rebuild();
 			usage.reload();
@@ -124,7 +135,8 @@ export function buildHub(
 				`\u2713 refreshed \u00b7 ${rep.registered.length} providers (${discovery.source})`,
 			);
 		} catch (e) {
-			flash = theme.fg("error", `refresh failed: ${(e as Error).message}`);
+			refreshError = `refresh failed: ${(e as Error).message}`;
+			flash = theme.fg("error", refreshError);
 		}
 		tui.requestRender();
 	};
@@ -138,6 +150,10 @@ export function buildHub(
 		// Pull fresh credentials but keep the user's in-hub model edits.
 		const reloaded = loadConfig();
 		cfg.proxy = { ...cfg.proxy, ...reloaded.proxy };
+		// Never retain the previous credential’s catalogue if this refresh fails.
+		discovery = unavailableCatalogue();
+		catalogueStatus = {kind: "error", message: "new credentials need discovery"};
+		models.rebuild();
 		await refresh();
 	};
 
@@ -159,7 +175,8 @@ export function buildHub(
 			: dirty
 				? theme.fg("warning", "● unsaved")
 				: theme.fg("dim", "\u2713 saved");
-		return { state, counts: `${provCount} providers · ${modelCount} models`, endpoint: ep,
+		const notice = catalogueStatus.kind === "cache" ? ` · cache ${formatDuration(Date.now() - catalogueStatus.fetchedAt)}` : catalogueStatus.kind === "error" && !flash ? " · discovery failed" : "";
+		return { state: state + notice, counts: `${provCount} providers · ${modelCount} models`, endpoint: ep,
 			key: `key ${keyOk ? theme.fg("success", "✓") : theme.fg("error", "✗")}` };
 	};
 
@@ -194,11 +211,16 @@ export function buildHub(
 				`Markers: ${help.legend}`,
 			];
 			lines.push(...takeSlice(groups.flatMap(g => wrapTextWithAnsi(g, inner)), 0, viewBodyH));
+		} else if (active() === models && catalogueStatus.kind === "error") {
+			const message = refreshError || catalogueStatus.message;
+			lines.push(...takeSlice([stateLine(theme, "error", message, inner, "r retry")], 0, viewBodyH));
+		} else if (active() === models && refreshError) {
+			lines.push(stateLine(theme, "error", refreshError, inner, "r retry"), ...models.render(inner, viewBodyH - 1));
 		} else lines.push(...active().render(inner, viewBodyH));
 
 		return frame(theme, {
 			width, title: " /cliproxy ", lines,
-			footer: showingHelp ? {hint: " any key returns "} : fitFooter(width, active().hints(), dirty, active().inputActive?.() ?? false),
+			footer: showingHelp ? {hint: " any key returns "} : fitFooter(width, active() === models && catalogueStatus.kind === "error" ? [] : active().hints(), dirty, active().inputActive?.() ?? false),
 		});
 	};
 
@@ -252,7 +274,8 @@ export function buildHub(
 		handleInput(data: string): void {
 			if (showingHelp) { showingHelp = false; tui.requestRender(); return; }
 			if (!matchesKey(data, "q") && !getKeybindings().matches(data, "tui.select.cancel") && !matchesKey(data, "escape")) confirmingClose = false;
-			const handled = active().handleInput(data);
+			const modelsUnavailable = active() === models && catalogueStatus.kind === "error";
+			const handled = !modelsUnavailable && active().handleInput(data);
 			if (handled instanceof Promise) {
 				void handled.then((h) => {
 					if (h) tui.requestRender();

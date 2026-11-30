@@ -10,10 +10,12 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 import { applyAll } from "./apply.ts";
+import { discoveryNamespace, readDiscoveryCache } from "./cache.ts";
 import { loadConfig, resolveConfigValue } from "./config.ts";
-import { fetchDiscovery } from "./fetch-models.ts";
+import { type Discovery, fetchDiscovery } from "./fetch-models.ts";
 import { clearUsageCache } from "./fetch-usage.ts";
 import { runHub } from "./ui-hub/index.ts";
+import { type CatalogueStatus, unavailableCatalogue } from "./ui-hub/types.ts";
 import { runSetup } from "./ui-setup.ts";
 
 export function registerCommands(pi: ExtensionAPI): void {
@@ -48,14 +50,21 @@ async function handleCliproxy(
 	}
 	const current = loadConfig();
 	const resolvedKey = resolveConfigValue(current.proxy.apiKey);
-	let discovery;
+	let discovery: Discovery;
+	let status: CatalogueStatus = {kind: "live"};
 	try {
 		discovery = await fetchDiscovery(current, resolvedKey);
 	} catch (err) {
-		ctx.ui.notify(`discovery failed: ${(err as Error).message}`, "error");
-		return;
+		const cached = readDiscoveryCache(discoveryNamespace(current, resolvedKey));
+		if (cached) {
+			discovery = cached.discovery;
+			status = {kind: "cache", fetchedAt: Date.now() - cached.ageMs};
+		} else {
+			discovery = unavailableCatalogue();
+			status = {kind: "error", message: (err as Error).message};
+		}
 	}
-	await runHub(pi, ctx, current, discovery);
+	await runHub(pi, ctx, current, discovery, status);
 }
 
 // --------------------------------------------------------------------------- /cliproxy-setup

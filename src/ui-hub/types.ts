@@ -1,6 +1,7 @@
 // Hub view contract. Each tab is a body-only renderer + input handler; the hub
 // shell draws the frame, status header, tab bar, and footer around it.
 
+import type { Discovery } from "../fetch-models.ts";
 import type { KeyHint } from "./shell.ts";
 
 export interface ViewHelp { keys: string[]; legend: string }
@@ -19,4 +20,11 @@ export interface HubView {
 	inputActive?(): boolean;
 	/** Called when the tab becomes active (e.g. to kick a lazy fetch). */
 	onActivate?(): void;
+}
+
+export type CatalogueStatus = { kind: "live" } | { kind: "cache"; fetchedAt: number } | { kind: "error"; message: string };
+
+/** An unavailable catalogue must never be mistaken for a live /v1 result. */
+export function unavailableCatalogue(): Discovery {
+	return {source: "unavailable", upstreamVersion: null, upstreamTotal: 0, serverDiscoveryExcludes: [], builtinProviders: [], customPool: []};
 }

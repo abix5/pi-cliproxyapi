@@ -90,7 +90,7 @@ export interface DiscoveryAlias {
 }
 
 export interface Discovery {
-	source: "well-known" | "v1-models";
+	source: "well-known" | "v1-models" | "unavailable";
 	upstreamVersion: string | null;
 	builtinProviders: DiscoveryBuiltinProvider[];
 	customPool: DiscoveryCustomEntry[];
