@@ -145,6 +145,54 @@ await test("too-narrow notice owns the keyboard even when resizing during text e
 	h.key("q");
 	assert.equal(h.closes(), 1);
 });
+await test("refresh registers the saved config, never the unsaved draft, and keeps the unsaved marker", async () => {
+	const data = fixture();
+	saveConfig(data.cfg);
+	const registered = new Map<string, string[]>();
+	const pi = {
+		registerProvider(name: string, c: { models?: Array<{ id: string }> }) {
+			registered.set(name, (c.models ?? []).map((m) => m.id));
+		},
+		unregisterProvider(name: string) {
+			registered.delete(name);
+		},
+	} as unknown as ExtensionAPI;
+	const before = globalThis.fetch;
+	globalThis.fetch = async (url) =>
+		String(url).endsWith("/v1/models")
+			? Response.json({
+					data: ["pin", "a-0", "b-1"].map((id) => ({ id, owned_by: "test" })),
+				})
+			: new Response(null, { status: 404 });
+	try {
+		let closes = 0;
+		const h = buildHub({
+			...data,
+			ctx,
+			pi,
+			tui: { rows: 24, requestRender() {} },
+			theme,
+			done: () => closes++,
+		});
+		h.handleInput("\t");
+		h.handleInput("\t"); // providers → rules → models
+		h.handleInput(" "); // unpin `pin` in the draft only
+		h.handleInput("r");
+		for (let i = 0; i < 200 && !/refreshed/.test(plain(h.render(80)[1]!)); i++)
+			await new Promise((r) => setImmediate(r));
+		assert.deepEqual(registered.get("alpha"), ["pin", "a-0"], "saved pin stays registered");
+		const header = plain(h.render(80)[1]!);
+		assert.match(header, /● unsaved.*refreshed/, header);
+		// Discarding the draft leaves the registry matching the file on disk.
+		h.handleInput("q");
+		h.handleInput("q");
+		assert.equal(closes, 1);
+		assert.deepEqual(loadConfig().customProviders.alpha?.models.map((m) => m.id), ["pin"]);
+		assert.deepEqual(registered.get("alpha"), ["pin", "a-0"]);
+	} finally {
+		globalThis.fetch = before;
+	}
+});
 // Exercise the actual slash command, namespace lookup, and overlay factory.
 async function openOffline(
 	cached: boolean,

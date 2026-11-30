@@ -150,7 +150,9 @@ export function buildHub(
 			discovery = await fetchDiscovery(cfg, key);
 			catalogueStatus = { kind: "live" };
 			models.rebuild();
-			const rep = await applyAll(pi, cfg, discovery);
+			// The preview uses the fresh catalogue with the draft, but only the
+			// saved config is registered: nothing in an unsaved draft goes live.
+			const rep = await applyAll(pi, dirty ? loadConfig() : cfg, discovery);
 			flash = theme.fg(
 				"success",
 				`\u2713 refreshed \u00b7 ${rep.registered.length} providers (${discovery.source})`,
@@ -200,7 +202,9 @@ export function buildHub(
 		const state = confirmingClose
 			? theme.fg("warning", "● unsaved changes · s save · q discard")
 			: flash
-				? flash
+				? dirty
+					? `${theme.fg("warning", "● unsaved")}${theme.fg("dim", " · ")}${flash}`
+					: flash
 				: dirty
 					? theme.fg("warning", "● unsaved")
 					: theme.fg("dim", "\u2713 saved");
