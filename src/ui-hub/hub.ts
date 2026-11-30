@@ -9,6 +9,7 @@ import {
 	truncateToWidth,
 } from "@earendil-works/pi-tui";
 
+import { historyDirectory, hydrateBindings } from "../alias-history.ts";
 import { applyAll } from "../apply.ts";
 import type { ProxyConfig } from "../config.ts";
 import { loadConfig, resolveConfigValue, saveConfig } from "../config.ts";
@@ -217,6 +218,7 @@ export function buildHub(
 			}
 			saved.aliases = structuredClone(next.aliases);
 			cfg.aliases = next.aliases;
+			models.rebuild();
 			flash = `✓ saved · /model: ${noun(actual.models, "model")} (${signed(actual.models - before.models)}) · ${noun(actual.aliases, "alias")} (${signed(actual.aliases - before.aliases)})`;
 			confirmingClose = false;
 			if (close) finish();
@@ -308,6 +310,7 @@ export function buildHub(
 						discoveryNamespace(current, currentKey),
 					);
 					discovery = cached?.discovery ?? unavailableCatalogue();
+					if (cached) hydrateBindings(discovery,current,historyDirectory(current.proxy.endpoint,currentKey));
 					catalogueStatus = cached
 						? { kind: "cache", fetchedAt: Date.now() - cached.ageMs, message }
 						: { kind: "error", message };

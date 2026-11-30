@@ -3,6 +3,7 @@ import type {
 	ExtensionAPI,
 	ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
+import { historyDirectory, hydrateBindings } from "./alias-history.ts";
 import { applyAll } from "./apply.ts";
 import {
 	discoveryNamespace,
@@ -61,12 +62,13 @@ export function registerCommands(
 					kind: "error",
 					message: "Saved connection changed · r retry",
 				};
-			} else if (status.kind === "live") {
+			} else if (status.kind !== "error") {
+				if (status.kind === "live")
 				writeDiscoveryCache(ns, discovery);
-				if (saved.aliases === undefined) {
+				if (status.kind === "live" && saved.aliases === undefined) {
 					await applyAll(pi, saved, discovery, { live: true });
 					cfg = saved;
-				}
+				} else hydrateBindings(discovery,cfg,historyDirectory(endpoint,key));
 			}
 		}
 		await runHub(pi, ctx, cfg, discovery, status, {

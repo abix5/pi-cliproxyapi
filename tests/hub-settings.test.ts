@@ -359,4 +359,18 @@ await test("two refreshes on one saved connection publish only the newer catalog
 		assert.match(readFileSync(DISCOVERY_CACHE_PATH,"utf8"),/newer-fixture/);
 	});
 });
+await test("fresh hub previews the real binding journal without registering providers",async()=>{
+	const cfg=legacyCfg(), ids=["claude-opus-5-5","claude-opus-5-6","claude-opus-5-7"];
+	const alias={name:"latest/opus",provider:"anthropic",pattern:"claude-opus-*"};
+	writeFileSync(CONFIG_PATH,JSON.stringify({...cfg,aliases:[alias]}));
+	const {historyDirectory,recordBinding}=await import("../src/alias-history.ts");
+	recordBinding(historyDirectory(cfg.proxy.endpoint,cfg.proxy.apiKey),{provider:"anthropic",id:ids[1]!,alias:alias.name});
+	globalThis.fetch=async()=>Response.json({schemaVersion:1,builtinProviders:{anthropic:{models:ids.map(id=>({id}))}}});
+	const before=registrations.length;
+	await open("cliproxy",async h=>{
+		assert.match(render(h),/3 models · 1 alias/);
+		assert.match(render(h),/kept/);
+		assert.equal(registrations.length,before);
+	});
+});
 done("hub-settings");

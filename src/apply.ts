@@ -25,7 +25,7 @@ import type { Discovery, DiscoveryCustomEntry } from "./fetch-models.ts";
 import { discoveryToIdSet } from "./fetch-models.ts";
 import { log } from "./log.ts";
 import { migrateAliases } from "./alias-migration.ts";
-import { historyDirectory, readBindings, rememberBindings } from "./alias-history.ts";
+import { historyDirectory, hydrateBindings } from "./alias-history.ts";
 import { reconcilePicker } from "./local-picker.ts";
 import { resolveSelection, type SelectionRow } from "./model-filter.ts";
 
@@ -123,7 +123,7 @@ export async function applyAll(
 			log.warn("Alias import pending · check config and alias-history files and permissions, then refresh to retry");
 		}
 	}
-	rememberBindings(discovery, cfg, readBindings(dir, cfg.aliases !== undefined));
+	hydrateBindings(discovery,cfg,dir);
 	const selection = resolveSelection(cfg, discovery);
 	// Without any pattern the payload is 0.5.0's exactly: a model listed twice
 	// in one explicit list is sent twice, each entry with its own metadata.
