@@ -180,6 +180,14 @@ export async function applyAll(
 			api: Api;
 			thinkingLevelMap?: any;
 		}
+		const unsupportedApi = selection.builtinUnsupportedApi.get(name);
+		if (unsupportedApi) {
+			report.skipped.push({
+				provider: name,
+				reason: `api "${unsupportedApi}" not in allowlist`,
+			});
+			continue;
+		}
 		const selected: MergedModel[] = [];
 		// Listed ids in config order, then pattern matches in catalogue order,
 		// then new versions of a selected family (so `latest/*` can pin them).

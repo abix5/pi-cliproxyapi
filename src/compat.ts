@@ -7,12 +7,7 @@ import type { Api } from "@earendil-works/pi-ai";
 import type { CustomProviderModelConfig } from "./config.ts";
 import { globMatch } from "./model-filter.ts";
 
-/** API families we know how to route through CliProxyAPI. */
-export const ALLOWED_APIS: ReadonlySet<Api> = new Set<Api>([
-	"openai-completions",
-	"openai-responses",
-	"anthropic-messages",
-]);
+export { ALLOWED_APIS } from "./apis.ts";
 
 /**
  * For openai-* APIs the proxy endpoint is "https://.../v1" — pass it through.

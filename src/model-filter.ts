@@ -18,7 +18,7 @@ import { autoAllowedModels } from "./aliases.ts";
 import type { ProxyConfig } from "./config.ts";
 import type { Discovery } from "./fetch-models.ts";
 import { log } from "./log.ts";
-import { apiCompatible } from "./ui-picker/mutate.ts";
+import { ALLOWED_APIS, apiCompatible } from "./apis.ts";
 
 /** Longest pattern accepted; longer entries are dropped on load and never match. */
 export const MAX_PATTERN_LENGTH = 128;
@@ -167,6 +167,11 @@ export interface SelectionRow {
 export interface Selection {
 	builtin: Map<string, SelectionRow[]>;
 	custom: Map<string, SelectionRow[]>;
+	/**
+	 * Enabled built-in providers that would register with an API outside the
+	 * allowlist: their rows are all off, and registration reports this API.
+	 */
+	builtinUnsupportedApi: Map<string, Api>;
 }
 
 export interface ResolveOptions {
@@ -190,12 +195,31 @@ function catalogueIds(d: Discovery): Set<string> {
 	return out;
 }
 
-function piAiIds(provider: string): ReadonlySet<string> {
+/** pi-ai's catalogue for a built-in provider: id → API. */
+function piAiApis(provider: string): ReadonlyMap<string, Api> {
 	try {
-		return new Set((getModels(provider as never) as Array<{ id: string }>).map((m) => m.id));
+		return new Map(
+			(getModels(provider as never) as Array<{ id: string; api: Api }>).map((m) => [m.id, m.api]),
+		);
 	} catch {
-		return new Set();
+		return new Map();
 	}
+}
+
+/**
+ * The API a built-in provider registers with, as apply.ts picks it: the
+ * override, else the first selected model's pi-ai API, else the proxy
+ * fallback by provider name.
+ */
+function builtinApi(
+	name: string,
+	override: Api | null | undefined,
+	firstOn: string | undefined,
+	apis: ReadonlyMap<string, Api>,
+): Api | undefined {
+	if (override) return override;
+	if (firstOn === undefined) return undefined;
+	return apis.get(firstOn) ?? (name === "anthropic" ? "anthropic-messages" : "openai-responses");
 }
 
 function firstMatch(patterns: readonly string[] | undefined, id: string): string | undefined {
@@ -227,9 +251,11 @@ export function resolveSelection(
 	opts: ResolveOptions = {},
 ): Selection {
 	const proxyIds = catalogueIds(discovery);
+	const builtinUnsupportedApi = new Map<string, Api>();
 	return {
-		builtin: resolveBuiltin(cfg, discovery, proxyIds, opts.knownIds ?? piAiIds),
+		builtin: resolveBuiltin(cfg, discovery, proxyIds, opts.knownIds, builtinUnsupportedApi),
 		custom: resolveCustom(cfg, discovery, proxyIds),
+		builtinUnsupportedApi,
 	};
 }
 
@@ -238,7 +264,8 @@ function resolveBuiltin(
 	cfg: ProxyConfig,
 	discovery: Discovery,
 	proxyIds: ReadonlySet<string>,
-	knownIds: (provider: string) => ReadonlySet<string>,
+	knownIds: ((provider: string) => ReadonlySet<string>) | undefined,
+	unsupported: Map<string, Api>,
 ): Map<string, SelectionRow[]> {
 	const out = new Map<string, SelectionRow[]>();
 	const listed = new Map<string, string[]>();
@@ -249,7 +276,8 @@ function resolveBuiltin(
 		if (!p) continue;
 		const candidates = listed.get(name) ?? [];
 		const candidateSet = new Set(candidates);
-		const known = knownIds(name);
+		const apis = knownIds ? new Map<string, Api>() : piAiApis(name);
+		const known: ReadonlySet<string> = knownIds ? knownIds(name) : new Set(apis.keys());
 		// 0.5.0: a listed id is registered when the proxy serves it and either
 		// pi-ai or this provider's catalogue entry supplies its metadata.
 		const servable = (id: string) => proxyIds.has(id) && (known.has(id) || candidateSet.has(id));
@@ -296,7 +324,14 @@ function resolveBuiltin(
 			excluded.delete(id);
 		}
 		rows.push(...excluded.values());
-		out.set(name, p.enabled ? rows : rows.map((r) => ({ ...r, on: false })));
+		// A disabled provider, or one whose API cannot be registered, keeps the
+		// rows it would have, all off — registration skips it as a whole.
+		const firstOn = rows.find((r) => r.on)?.id;
+		const api = builtinApi(name, p.apiOverride, firstOn, apis);
+		const supported = api === undefined || ALLOWED_APIS.has(api);
+		if (p.enabled && !supported) unsupported.set(name, api);
+		const registrable = p.enabled && supported;
+		out.set(name, registrable ? rows : rows.map((r) => ({ ...r, on: false })));
 	}
 	return out;
 }
@@ -308,7 +343,11 @@ function resolveBuiltin(
  */
 function poolOwners(cfg: ProxyConfig, discovery: Discovery): Map<string, string> {
 	// Default sort compares UTF-16 code units: ordinal order, locale-independent.
-	const groups = Object.keys(cfg.customProviders).sort();
+	// A group whose API cannot be registered owns nothing: registration skips
+	// it, so it must not keep a model from a group that can register it.
+	const groups = Object.keys(cfg.customProviders)
+		.filter((slug) => canRegister(cfg.customProviders[slug]?.api))
+		.sort();
 	const owner = new Map<string, string>();
 	for (const slug of groups) {
 		for (const id of explicitIds(cfg, slug)) if (!owner.has(id)) owner.set(id, slug);
@@ -327,6 +366,10 @@ function poolOwners(cfg: ProxyConfig, discovery: Discovery): Map<string, string>
 		if (winner) owner.set(m.id, winner);
 	}
 	return owner;
+}
+
+function canRegister(api: Api | undefined): boolean {
+	return api !== undefined && ALLOWED_APIS.has(api);
 }
 
 function explicitIds(cfg: ProxyConfig, slug: string): string[] {
@@ -364,7 +407,7 @@ function resolveCustom(
 			else rest.push({ id, on: false, reason: "none" });
 		}
 		rows.push(...rest);
-		out.set(slug, rows);
+		out.set(slug, canRegister(g.api) ? rows : rows.map((r) => ({ ...r, on: false })));
 	}
 	return out;
 }

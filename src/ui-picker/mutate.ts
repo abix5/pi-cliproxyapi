@@ -1,7 +1,6 @@
 // State mutations + read helpers shared by the picker UI.
 // Nothing in this module touches the rendering layer.
 
-import type { Api } from "@earendil-works/pi-ai";
 
 import type {
 	CustomProviderModelConfig,
@@ -120,15 +119,7 @@ export function detachModel(
 	cur.models = cur.models.filter((mm) => mm.id !== modelId);
 }
 
-export function apiCompatible(provApi: Api, modelApi: Api): boolean {
-	if (provApi === modelApi) return true;
-	// openai-completions and openai-responses are siblings \u2014 most models work
-	// with both, so don't warn when they differ.
-	const openaiFamily: Api[] = ["openai-completions", "openai-responses"];
-	if (openaiFamily.includes(provApi) && openaiFamily.includes(modelApi))
-		return true;
-	return false;
-}
+export { apiCompatible } from "../apis.ts";
 
 /** Group pool model ids by `ownedBy` (fallback: `origin`, then "misc"). */
 export function groupPoolByOwnedBy(
