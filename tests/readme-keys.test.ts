@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { GLOBAL_KEYS } from "../src/ui-hub/shell.ts";
+import { buildUsageView } from "../src/ui-hub/view-usage.ts";
 import { buildModelsView } from "../src/ui-hub/view-models.ts";
 import { unavailableCatalogue } from "../src/ui-hub/types.ts";
 import { loadConfig } from "../src/config.ts";
@@ -42,5 +43,14 @@ await test("README Models tab paragraph documents every key of the Models refere
 	assert.ok(keys.length >= 20, `only ${keys.length} keys parsed`);
 	for (const key of keys)
 		assert.ok(documented.has(key.toLowerCase()), `missing Models key: ${key}`);
+});
+await test("README Usage tab paragraph documents every Usage reference key", () => {
+	const section = readFileSync(new URL("../README.md", import.meta.url), "utf8")
+		.split("**Usage tab**")[1]?.split("**Diagnostics tab**")[0];
+	assert.ok(section);
+	const documented = new Set([...section.matchAll(/`([^`\n]+)`/g)].map(m => m[1]));
+	const view = buildUsageView({ tui: { requestRender() {} }, theme: { fg: (_, s) => s, bold: s => s }, cfg: loadConfig() });
+	for (const entry of view.help().keys) for (const key of entry.split(" ")[0]!.split("/"))
+		assert.ok(documented.has(key), `missing Usage key: ${key}`);
 });
 done("readme-keys");

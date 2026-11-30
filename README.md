@@ -170,7 +170,9 @@ If discovery fails, the hub opens with the last catalogue cached for the same pr
 
 While a pattern is typed, the list previews it after every key from the catalogue already loaded (no network): rows it would turn on read `newly on`, rows it would turn off read `turning off`, and the input shows `N match`. `Enter` commits, `Esc` cancels and restores the list; an empty pattern cancels, a duplicate is ignored, and one over 128 characters is refused with the input kept open. Every change marks the draft unsaved; nothing is registered until `s`. A `⚠` marks a pinned model whose API does not fit the group.
 
-**Usage tab** — per-account quota bars with reset countdown, pace, burn per hour and exhaustion forecast; the session's account is marked. `d` shows disabled accounts, `v` shows verbose errors.
+**Usage tab** — each provider header shows its account count, hidden disabled accounts, and the same account-wide 5h/7d quota summary as the footer. The session’s provider starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown, pace, burn per hour and exhaustion forecast; `◆` marks the bound account.
+
+Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `a`. Page with `PgUp`/`PgDn` or `b`/`f`; jump to the first or last header with `Home`/`End` or `g`/`G`. Use `d` to show disabled accounts, `v` for full errors and `?` for the marker legend. If usage fails to load, `r` retries and `e` opens setup.
 
 **Diagnostics tab** — endpoint and key checks, discovery source, and conflicts. The filter report shows matches per pattern, warns on zero matches, names models owned by another group, and shows whether `discoveryExcludes` applied.
 
