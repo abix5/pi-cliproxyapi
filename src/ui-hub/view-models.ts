@@ -202,7 +202,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		renderBody(width, height);
 
 	function renderBody(width: number, height: number): string[] {
-		const inner = Math.max(70, width);
+		const inner = width;
 		const leftW = Math.min(56, Math.max(34, Math.floor(inner * 0.4)));
 		const rightW = inner - leftW - 1; // -1 for the vertical splitter
 		const bodyH = Math.max(8, height);
@@ -498,18 +498,23 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		return false;
 	}
 
-	function footerHint(): string {
-		if (filterEditing)
-			return " type to filter \u00b7 \u21b5 apply \u00b7 esc clear ";
-		return " tab \u2194 panel \u00b7 \u2191\u2193 nav \u00b7 \u21b5 move \u00b7 / filter \u00b7 d remove group ";
-	}
+	const hints = () => filterEditing ? [
+		{key: "enter", label: "apply", priority: 0}, {key: "esc", label: "clear", priority: 1},
+	] : [
+		{key: "enter", label: focus === "providers" ? "select" : focus === "assigned" ? "detach" : "attach", priority: 0},
+		{key: "tab", label: "panel", priority: 1}, {key: "↑↓", label: "move", priority: 2},
+		{key: "/", label: "filter", priority: 3},
+		...(focus === "providers" ? [{key: "d", label: "remove group", priority: 4}] : []),
+	];
 
 	return {
 		id: "models",
 		label: "Models",
 		render,
 		handleInput,
-		footerHint,
+		hints,
+		inputActive: () => filterEditing,
+		help: () => ({keys: ["tab/shift+tab panel", "←→/h/l focus", "↑↓/k/j move", "PgUp/PgDn/b/f page", "enter/space select, attach or detach", "d/delete/backspace remove group", "/ filter (enter apply, esc clear, backspace/delete erase)"], legend: "▶/▸ cursor · ●/○ nonempty/empty · ☑/☐ assigned/pool · ⚠ API mismatch · ✨ reasoning"}),
 		rebuild,
 	};
 }

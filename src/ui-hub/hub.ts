@@ -3,7 +3,7 @@
 // -doctor) with global keys inside a single surface.
 //
 //   global keys: [ ] / 1 2 3 switch tab \u00b7 r refresh \u00b7 e setup \u00b7 s save \u00b7 q close
-//   per-view keys: see each view's footerHint()
+//   per-view keys: see each view's hints()
 
 import type {
 	ExtensionAPI,
@@ -13,6 +13,8 @@ import {
 	type Component,
 	getKeybindings,
 	matchesKey,
+	truncateToWidth,
+	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
 import { applyAll } from "../apply.ts";
@@ -21,10 +23,11 @@ import { loadConfig, resolveConfigValue, saveConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { fetchDiscovery } from "../fetch-models.ts";
 import { clearUsageCache } from "../fetch-usage.ts";
+import { resolveSelection } from "../model-filter.ts";
 import { frame } from "../ui-frame.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
 import { runSetup } from "../ui-setup.ts";
-import { ruleLine, statusHeader, tabBar } from "./shell.ts";
+import { fitFooter, GLOBAL_KEYS, ruleLine, statusHeader, tabBar, takeSlice } from "./shell.ts";
 import type { HubView } from "./types.ts";
 import { buildDiagnosticsView } from "./view-diagnostics.ts";
 import { buildModelsView, type ModelsView } from "./view-models.ts";
@@ -46,6 +49,8 @@ export function buildHub(
 	const { pi, ctx, tui, theme, cfg, done } = deps;
 	let discovery = deps.discovery;
 	let dirty = false; // unsaved config changes
+	let confirmingClose = false;
+	let showingHelp = false;
 	let flash = ""; // transient status message (save/refresh/setup feedback)
 
 	const models: ModelsView = buildModelsView({
@@ -139,36 +144,35 @@ export function buildHub(
 	// ----- chrome ------------------------------------------------------------
 	const statusParts = () => {
 		const ep = cfg.proxy.endpoint || "(unset)";
-		const epShort = ep.length > 40 ? `\u2026${ep.slice(-39)}` : ep;
+		
 		const keyOk = Boolean(resolveConfigValue(cfg.proxy.apiKey));
 		let provCount = 0;
 		let modelCount = 0;
-		for (const p of Object.values(cfg.builtinProviders)) {
-			if (p.enabled && p.models.length > 0) provCount++;
-			modelCount += p.models.length;
+		const selection = resolveSelection(cfg, discovery);
+		for (const rows of [...selection.builtin.values(), ...selection.custom.values()]) {
+			const count = rows.filter(row => row.on).length;
+			if (count) provCount++;
+			modelCount += count;
 		}
-		for (const p of Object.values(cfg.customProviders)) {
-			if (p.models.length > 0) provCount++;
-			modelCount += p.models.length;
-		}
-		const state = flash
+		const state = confirmingClose ? theme.fg("warning", "● unsaved changes · s save · q discard") : flash
 			? flash
 			: dirty
-				? theme.fg("warning", "\u25cf unsaved \u2014 press s to save")
+				? theme.fg("warning", "● unsaved")
 				: theme.fg("dim", "\u2713 saved");
-		return { state, counts: `${provCount} providers · ${modelCount} models`, endpoint: epShort,
+		return { state, counts: `${provCount} providers · ${modelCount} models`, endpoint: ep,
 			key: `key ${keyOk ? theme.fg("success", "✓") : theme.fg("error", "✗")}` };
 	};
 
 	const render = (width: number): string[] => {
-		const totalRows = tui.rows ?? 40;
+		if (width < 60) return [truncateToWidth(`Need 60 columns · q ${confirmingClose ? "discard unsaved" : "close"}`, width, "")];
+		const totalRows = tui.rows ?? tui.terminal?.rows ?? 40;
 		// frame() adds a top + bottom border, so the lines we hand it must total
 		// `frameTotal - 2`. Keep frameTotal within the overlay's 94% budget
 		// (proven range 16\u201338) so the box never overflows and gets clipped
 		// \u2014 clipping is what made the top unreachable and shifted the window.
 		const frameTotal = Math.max(16, Math.min(totalRows - 6, 38));
 		const bodyRows = frameTotal - 2;
-		const inner = Math.max(72, width - 2);
+		const inner = width - 2;
 		const viewBodyH = Math.max(6, bodyRows - 3); // minus status + tab + rule
 
 		const lines: string[] = [];
@@ -182,17 +186,19 @@ export function buildHub(
 			),
 		);
 		lines.push(ruleLine(theme, inner));
-		lines.push(...active().render(inner, viewBodyH));
+		if (showingHelp) {
+			const help = active().help();
+			const groups = [
+				`${active().label} keys · any key returns`, help.keys.join(" · "),
+				`Global: ${GLOBAL_KEYS.map(g => `${g.keys.join("/")} ${g.action}`).join(" · ")}`,
+				`Markers: ${help.legend}`,
+			];
+			lines.push(...takeSlice(groups.flatMap(g => wrapTextWithAnsi(g, inner)), 0, viewBodyH));
+		} else lines.push(...active().render(inner, viewBodyH));
 
 		return frame(theme, {
-			width,
-			title: " /cliproxy ",
-			lines,
-			footer: {
-				hint: active().footerHint(),
-				badge:
-					" [ ] tab \u00b7 r refresh \u00b7 e setup \u00b7 s save \u00b7 q close ",
-			},
+			width, title: " /cliproxy ", lines,
+			footer: showingHelp ? {hint: " any key returns "} : fitFooter(width, active().hints(), dirty, active().inputActive?.() ?? false),
 		});
 	};
 
@@ -204,9 +210,11 @@ export function buildHub(
 			matchesKey(data, "q") ||
 			matchesKey(data, "escape")
 		) {
-			done();
+			if (dirty && !confirmingClose) confirmingClose = true;
+			else done();
 			return true;
 		}
+		if (matchesKey(data, "?")) { showingHelp = true; return true; }
 		if (matchesKey(data, "]") || matchesKey(data, "tab")) {
 			switchTab((activeIdx + 1) % views.length);
 			return true;
@@ -242,16 +250,16 @@ export function buildHub(
 			/* stateless */
 		},
 		handleInput(data: string): void {
+			if (showingHelp) { showingHelp = false; tui.requestRender(); return; }
+			if (!matchesKey(data, "q") && !getKeybindings().matches(data, "tui.select.cancel") && !matchesKey(data, "escape")) confirmingClose = false;
 			const handled = active().handleInput(data);
 			if (handled instanceof Promise) {
-				flash = "";
 				void handled.then((h) => {
 					if (h) tui.requestRender();
 				});
 				return;
 			}
 			if (handled) {
-				flash = ""; // editing/navigating clears stale save feedback
 				tui.requestRender();
 				return;
 			}

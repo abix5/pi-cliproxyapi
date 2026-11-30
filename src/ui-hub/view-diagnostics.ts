@@ -103,6 +103,7 @@ export function buildDiagnosticsView(deps: DiagnosticsViewDeps): HubView {
 		label: "Diagnostics",
 		render,
 		handleInput,
-		footerHint: () => " \u2191\u2193 scroll \u00b7 r refresh discovery ",
+		hints: () => [{key: "↑↓", label: "scroll", priority: 0}],
+		help: () => ({keys: ["↑↓/k/j scroll", "PgUp/PgDn/b/f page"], legend: "[kind] configuration conflict"}),
 	};
 }

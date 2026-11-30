@@ -14,7 +14,7 @@ import {
 import { pad } from "../ui-picker/render-text.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
 import { renderUsage } from "../ui-usage.ts";
-import { clampOffset, takeSlice } from "./shell.ts";
+import { clampOffset, stateLine, takeSlice } from "./shell.ts";
 import type { HubView } from "./types.ts";
 
 export interface UsageViewDeps {
@@ -60,10 +60,10 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 	let lastWidth: number | undefined;
 	const lines = (): string[] => {
 		if (status === "idle" || status === "loading")
-			return [theme.fg("dim", "  loading usage\u2026")];
+			return [stateLine(theme, "loading", "loading usage…", lastWidth ?? 80)];
 		if (status === "error")
-			return [theme.fg("error", `  usage failed: ${errMsg}`)];
-		if (!doc) return [theme.fg("dim", "  (no data)")];
+			return [stateLine(theme, "error", `usage failed: ${errMsg}`, (lastWidth ?? 80) - 1, "r retry")];
+		if (!doc) return [stateLine(theme, "empty", "(no usage data)", lastWidth ?? 80)];
 		// One column goes to the left margin added in render().
 		const width = lastWidth === undefined ? undefined : lastWidth - 1;
 		return renderUsage(doc, { showDisabled, verbose, width });
@@ -115,18 +115,14 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		return false;
 	};
 
-	const footerHint = (): string => {
-		const d = showDisabled ? theme.fg("success", "[d disabled]") : "d disabled";
-		const v = verbose ? theme.fg("success", "[v verbose]") : "v verbose";
-		return ` \u2191\u2193 scroll \u00b7 ${d} \u00b7 ${v} `;
-	};
 
 	return {
 		id: "usage",
 		label: "Usage",
 		render,
 		handleInput,
-		footerHint,
+		hints: () => [{key: "↑↓", label: "scroll", priority: 0}, {key: "d", label: showDisabled ? "hide disabled" : "disabled", priority: 1}, {key: "v", label: verbose ? "less detail" : "verbose", priority: 2}],
+		help: () => ({keys: ["↑↓/k/j scroll", "PgUp/PgDn/b/f page", "home/end/g/G first/last", "d disabled", "v verbose"], legend: "● available · ⚠ warning · ⊘ disabled · ◆ this session · ▶ routes new requests"}),
 		onActivate: () => {
 			if (status === "idle") load(false);
 		},

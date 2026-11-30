@@ -10,6 +10,7 @@ export interface Theme {
 export interface OverlayTui {
 	requestRender(): void;
 	rows?: number;
+	terminal?: { rows: number };
 	cols?: number;
 }
 

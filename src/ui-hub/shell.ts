@@ -68,12 +68,20 @@ export function statusHeader(theme: Theme, items: HeaderItems, width: number): s
 	return truncateToWidth(line, width, "", true);
 }
 
+export const GLOBAL_KEYS = [
+	{keys: ["[", "]", "1", "2", "3"], action: "switch tab"},
+	{keys: ["tab", "shift+tab"], action: "cycle tabs outside Models"},
+	{keys: ["r"], action: "refresh"}, {keys: ["e"], action: "setup"},
+	{keys: ["s"], action: "save"}, {keys: ["?"], action: "keys"},
+	{keys: ["q", "esc", "ctrl+c"], action: "close"},
+];
+
 export function fitFooter(width: number, hints: KeyHint[], dirty: boolean, input: boolean): FrameFooter {
 	const badge = input ? "" : ` ${dirty ? "s save · " : ""}? keys · q close `;
 	const available = width - 3 - visibleWidth(badge);
 	let hint = "";
 	const optional = [...hints].sort((a,b) => a.priority - b.priority).map(h => `${h.key} ${h.label}`);
-	if (!input) optional.push("r refresh", "e setup", "1-3 tab", ...dirty ? [] : ["s save"]);
+	if (!input) optional.push("r refresh", "e setup", "1-3 tab", ...(dirty ? [] : ["s save"]));
 	for (const text of optional) {
 		const next = `${hint}${hint ? "· " : " "}${text} `;
 		if (visibleWidth(next) > available) break;
