@@ -9,7 +9,11 @@ import { resolveConfigValue } from "../config.ts";
 import { detectConflicts } from "../conflicts.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { PLUGIN_USER_AGENT } from "../fetch-models.ts";
-import { globMatch, resolveSelection, type SelectionRow } from "../model-filter.ts";
+import {
+	globMatch,
+	resolveSelection,
+	type SelectionRow,
+} from "../model-filter.ts";
 import { apiCompatible } from "../ui-picker/mutate.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import type { Theme } from "../ui-picker/types.ts";
@@ -73,39 +77,76 @@ export function buildDiagnosticsView(deps: DiagnosticsViewDeps): HubView {
 		}
 		const selection = resolveSelection(cfg, d);
 		const patterns: string[] = [];
-		const report = (name: string, filter: ModelFilterConfig, candidates: SelectionRow[]) => {
+		const report = (
+			name: string,
+			filter: ModelFilterConfig,
+			candidates: SelectionRow[],
+		) => {
 			if (!filter.include?.length && !filter.exclude?.length) return;
 			patterns.push(`  ${name}`);
 			for (const kind of ["include", "exclude"] as const) {
 				for (const pattern of filter[kind] ?? []) {
-					const n = candidates.filter(row => globMatch(pattern, row.id)).length;
+					const n = candidates.filter((row) =>
+						globMatch(pattern, row.id),
+					).length;
 					const text = `${kind} ${pattern} · ${n} ${n === 1 ? "match" : "matches"}`;
 					patterns.push(n ? `    ${text}` : theme.fg("warning", `  ⚠ ${text}`));
 				}
 			}
 			for (const row of candidates) {
-				if (row.reason === "other-group" && filter.include?.some(p => globMatch(p, row.id)) && !filter.exclude?.some(p => globMatch(p, row.id))) {
+				if (
+					row.reason === "other-group" &&
+					filter.include?.some((p) => globMatch(p, row.id)) &&
+					!filter.exclude?.some((p) => globMatch(p, row.id))
+				) {
 					patterns.push(`    ${name}: ${row.id} owned by ${row.by}`);
 				}
 			}
 		};
 		for (const [name, rows] of selection.builtin) {
-			const candidates = new Set(d.builtinProviders.filter(p => p.name === name).flatMap(p => p.models.map(m => m.id)));
-			report(name, cfg.builtinProviders[name]!, rows.filter(row => candidates.has(row.id)));
+			const candidates = new Set(
+				d.builtinProviders
+					.filter((p) => p.name === name)
+					.flatMap((p) => p.models.map((m) => m.id)),
+			);
+			report(
+				name,
+				cfg.builtinProviders[name]!,
+				rows.filter((row) => candidates.has(row.id)),
+			);
 		}
 		for (const [name, rows] of selection.custom) {
 			const group = cfg.customProviders[name]!;
-			const candidates = new Set(d.customPool.filter(m => apiCompatible(group.api, m.api)).map(m => m.id));
-			report(name, group, rows.filter(row => candidates.has(row.id)));
+			const candidates = new Set(
+				d.customPool
+					.filter((m) => apiCompatible(group.api, m.api))
+					.map((m) => m.id),
+			);
+			report(
+				name,
+				group,
+				rows.filter((row) => candidates.has(row.id)),
+			);
 		}
-		lines.push(...(patterns.length ? [dim("patterns"), ...patterns] : [stateLine(theme, "empty", "patterns      none", 30)]));
+		lines.push(
+			...(patterns.length
+				? [dim("patterns"), ...patterns]
+				: [stateLine(theme, "empty", "patterns      none", 30)]),
+		);
 		const applied = d.source === "v1-models" ? "applied" : "not applied";
-		lines.push(dim(`discoveryExcludes (${applied})`), ...(cfg.discoveryExcludes.length ? cfg.discoveryExcludes.map(p => `  ${p}`) : [dim("  none")]));
+		lines.push(
+			dim(`discoveryExcludes (${applied})`),
+			...(cfg.discoveryExcludes.length
+				? cfg.discoveryExcludes.map((p) => `  ${p}`)
+				: [dim("  none")]),
+		);
 		return lines;
 	};
 
 	const render = (width: number, height: number): string[] => {
-		const body = buildLines().flatMap(line => wrapTextWithAnsi(line, width - 1));
+		const body = buildLines().flatMap((line) =>
+			wrapTextWithAnsi(line, width - 1),
+		);
 		total = body.length;
 		offset = clampOffset(offset, height, body.length);
 		return takeSlice(body, offset, height).map((ln) => pad(` ${ln}`, width));
@@ -136,7 +177,10 @@ export function buildDiagnosticsView(deps: DiagnosticsViewDeps): HubView {
 		label: "Diagnostics",
 		render,
 		handleInput,
-		hints: () => [{key: "↑↓", label: "scroll", priority: 0}],
-		help: () => ({keys: ["↑↓/k/j scroll", "PgUp/PgDn/b/f page"], legend: "⚠ no matches · [kind] configuration conflict"}),
+		hints: () => [{ key: "↑↓", label: "scroll", priority: 0 }],
+		help: () => ({
+			keys: ["↑↓/k/j scroll", "PgUp/PgDn/b/f page"],
+			legend: "⚠ no matches · [kind] configuration conflict",
+		}),
 	};
 }

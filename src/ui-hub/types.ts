@@ -4,7 +4,10 @@
 import type { Discovery } from "../fetch-models.ts";
 import type { KeyHint } from "./shell.ts";
 
-export interface ViewHelp { keys: string[]; legend: string }
+export interface ViewHelp {
+	keys: string[];
+	legend: string;
+}
 
 export interface HubView {
 	id: string;
@@ -22,9 +25,19 @@ export interface HubView {
 	onActivate?(): void;
 }
 
-export type CatalogueStatus = { kind: "live" } | { kind: "cache"; fetchedAt: number } | { kind: "error"; message: string };
+export type CatalogueStatus =
+	| { kind: "live" }
+	| { kind: "cache"; fetchedAt: number }
+	| { kind: "error"; message: string };
 
 /** An unavailable catalogue must never be mistaken for a live /v1 result. */
 export function unavailableCatalogue(): Discovery {
-	return {source: "unavailable", upstreamVersion: null, upstreamTotal: 0, serverDiscoveryExcludes: [], builtinProviders: [], customPool: []};
+	return {
+		source: "unavailable",
+		upstreamVersion: null,
+		upstreamTotal: 0,
+		serverDiscoveryExcludes: [],
+		builtinProviders: [],
+		customPool: [],
+	};
 }

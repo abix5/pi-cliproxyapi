@@ -1,66 +1,154 @@
 import { done, plain, test } from "./_env.ts";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionCommandContext,
+} from "@earendil-works/pi-coding-agent";
 import { readFileSync, writeFileSync } from "node:fs";
-import { DISCOVERY_CACHE_PATH, discoveryNamespace, writeDiscoveryCache } from "../src/cache.ts";
+import {
+	DISCOVERY_CACHE_PATH,
+	discoveryNamespace,
+	writeDiscoveryCache,
+} from "../src/cache.ts";
 import { registerCommands } from "../src/commands.ts";
 import { loadConfig, saveConfig } from "../src/config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "../src/fetch-models.ts";
 import { buildHub } from "../src/ui-hub/hub.ts";
 
-globalThis.fetch = async () => { throw Error("offline test"); };
+globalThis.fetch = async () => {
+	throw Error("offline test");
+};
 
 const theme = { fg: (_: string, s: string) => s, bold: (s: string) => s };
-const model = (id: string): DiscoveryCustomEntry => ({ id, name: id, api: "openai-completions", suggestedProvider: "alpha", ownedBy: "test", reasoning: false, contextWindow: 1000, maxTokens: 100, cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0} });
+const model = (id: string): DiscoveryCustomEntry => ({
+	id,
+	name: id,
+	api: "openai-completions",
+	suggestedProvider: "alpha",
+	ownedBy: "test",
+	reasoning: false,
+	contextWindow: 1000,
+	maxTokens: 100,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+});
 function fixture() {
 	const cfg = loadConfig();
-	cfg.proxy = {endpoint: "http://proxy.test", apiKey: "test"};
+	cfg.proxy = { endpoint: "http://proxy.test", apiKey: "test" };
 	cfg.builtinProviders = {};
 	cfg.customProviders = {
-		alpha: {api: "openai-completions", models: [model("pin")], include: ["a-*"]},
-		beta: {api: "openai-completions", models: [], include: ["b-*"]},
+		alpha: {
+			api: "openai-completions",
+			models: [model("pin")],
+			include: ["a-*"],
+		},
+		beta: { api: "openai-completions", models: [], include: ["b-*"] },
 	};
-	const discovery: Discovery = { source: "well-known", upstreamTotal: 10, builtinProviders: [], upstreamVersion: null, serverDiscoveryExcludes: [], customPool: ["pin", "b-1", ...Array.from({length:8}, (_,i)=>`a-${i}`)].map(model) };
-	return {cfg, discovery};
+	const discovery: Discovery = {
+		source: "well-known",
+		upstreamTotal: 10,
+		builtinProviders: [],
+		upstreamVersion: null,
+		serverDiscoveryExcludes: [],
+		customPool: [
+			"pin",
+			"b-1",
+			...Array.from({ length: 8 }, (_, i) => `a-${i}`),
+		].map(model),
+	};
+	return { cfg, discovery };
 }
-const ctx = { sessionManager: {getSessionId: () => undefined} } as unknown as ExtensionCommandContext;
+const ctx = {
+	sessionManager: { getSessionId: () => undefined },
+} as unknown as ExtensionCommandContext;
 function hub(data = fixture()) {
 	let closes = 0;
-	const component = buildHub({...data, ctx, pi: {} as ExtensionAPI, tui: {rows: 24, requestRender() {}}, theme, done: () => closes++});
-	return {render: (w = 80) => component.render(w).map(plain), key: (k: string) => component.handleInput(k), closes: () => closes};
+	const component = buildHub({
+		...data,
+		ctx,
+		pi: {} as ExtensionAPI,
+		tui: { rows: 24, requestRender() {} },
+		theme,
+		done: () => closes++,
+	});
+	return {
+		render: (w = 80) => component.render(w).map(plain),
+		key: (k: string) => component.handleInput(k),
+		closes: () => closes,
+	};
 }
 await test("each tab and both borders fit at 60/80/120/170; notice below 60", () => {
 	const h = hub();
 	for (const k of ["1", "2", "3"]) {
 		h.key(k);
-		for (const w of [60,80,120,170]) {
-			const lines = h.render(w); assert.ok(lines.every(l => visibleWidth(l) === w), `tab ${k} width ${w}`);
-			assert.ok(lines.length <= 24); assert.ok(lines.at(-1)!.endsWith("╯"));
+		for (const w of [60, 80, 120, 170]) {
+			const lines = h.render(w);
+			assert.ok(
+				lines.every((l) => visibleWidth(l) === w),
+				`tab ${k} width ${w}`,
+			);
+			assert.ok(lines.length <= 24);
+			assert.ok(lines.at(-1)!.endsWith("╯"));
 		}
 	}
-	assert.match(h.render(50).join(""), /60.*q/); assert.ok(h.render(50).every(l => visibleWidth(l) <= 50));
+	assert.match(h.render(50).join(""), /60.*q/);
+	assert.ok(h.render(50).every((l) => visibleWidth(l) <= 50));
 });
 await test("reference lists usage, global keys and markers; q returns without closing", () => {
-	const h = hub(); h.key("2"); const before = h.render(); h.key("?"); const help = h.render().join("\n");
-	for (const key of ["verbose", "setup", "▶", "disabled"]) assert.ok(help.includes(key));
-	h.key("q"); assert.equal(h.closes(), 0); assert.deepEqual(h.render(), before); h.key("q"); assert.equal(h.closes(), 1);
+	const h = hub();
+	h.key("2");
+	const before = h.render();
+	h.key("?");
+	const help = h.render().join("\n");
+	for (const key of ["verbose", "setup", "▶", "disabled"])
+		assert.ok(help.includes(key));
+	h.key("q");
+	assert.equal(h.closes(), 0);
+	assert.deepEqual(h.render(), before);
+	h.key("q");
+	assert.equal(h.closes(), 1);
 });
 await test("counts include nine pattern matches and one pin; unsaved close needs confirmation", async () => {
-	const h = hub(); assert.match(h.render()[1]!, /2 providers · 10 models/);
-	h.key("\t"); h.key("\r"); await new Promise(r => setImmediate(r)); // detach pin
-	assert.match(h.render()[1]!, /● unsaved/); assert.match(h.render().at(-1)!, /s save.*\? keys.*q close/);
-	h.key("q"); assert.equal(h.closes(), 0); assert.match(h.render()[1]!, /unsaved.*s save.*q discard/i);
-	h.key("3"); h.key("q"); assert.equal(h.closes(), 0); h.key("q"); assert.equal(h.closes(), 1);
+	const h = hub();
+	assert.match(h.render()[1]!, /2 providers · 10 models/);
+	h.key("\t");
+	h.key("\r");
+	await new Promise((r) => setImmediate(r)); // detach pin
+	assert.match(h.render()[1]!, /● unsaved/);
+	assert.match(h.render().at(-1)!, /s save.*\? keys.*q close/);
+	h.key("q");
+	assert.equal(h.closes(), 0);
+	assert.match(h.render()[1]!, /unsaved.*s save.*q discard/i);
+	h.key("3");
+	h.key("q");
+	assert.equal(h.closes(), 0);
+	h.key("q");
+	assert.equal(h.closes(), 1);
 });
 await test("text entry owns ? and q and has no global hints", () => {
-	const h = hub(); h.key("/"); h.key("?"); h.key("q"); const lines = h.render();
-	assert.doesNotMatch(lines.at(-1)!, /q close|\? keys/); assert.match(lines.at(-1)!, /apply.*clear/);
+	const h = hub();
+	h.key("/");
+	h.key("?");
+	h.key("q");
+	const lines = h.render();
+	assert.doesNotMatch(lines.at(-1)!, /q close|\? keys/);
+	assert.match(lines.at(-1)!, /apply.*clear/);
 	assert.equal(h.closes(), 0);
 });
+await test("too-narrow notice owns the keyboard even when resizing during text entry", () => {
+	const h = hub();
+	h.render(80);
+	h.key("/");
+	h.render(50);
+	h.key("q");
+	assert.equal(h.closes(), 1);
+});
 // Exercise the actual slash command, namespace lookup, and overlay factory.
-async function openOffline(cached: boolean, inspect: (h: ReturnType<typeof buildHub>) => Promise<void> | void) {
-	const {cfg, discovery} = fixture();
+async function openOffline(
+	cached: boolean,
+	inspect: (h: ReturnType<typeof buildHub>) => Promise<void> | void,
+) {
+	const { cfg, discovery } = fixture();
 	cfg.proxy.apiKey = cached ? "cache-key" : "other-key";
 	saveConfig(cfg);
 	if (cached) {
@@ -69,64 +157,121 @@ async function openOffline(cached: boolean, inspect: (h: ReturnType<typeof build
 		envelope.savedAt = Date.now() - (4 * 60 + 40) * 60_000;
 		writeFileSync(DISCOVERY_CACHE_PATH, JSON.stringify(envelope));
 	}
-	globalThis.fetch = async () => { throw Error("connect ECONNREFUSED 127.0.0.1:8317"); };
+	globalThis.fetch = async () => {
+		throw Error("connect ECONNREFUSED 127.0.0.1:8317");
+	};
 	let command!: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
-	registerCommands({registerCommand(name: string, spec: {handler: typeof command}) { if (name === "cliproxy") command = spec.handler; }, registerProvider() {}} as unknown as ExtensionAPI);
+	registerCommands({
+		registerCommand(name: string, spec: { handler: typeof command }) {
+			if (name === "cliproxy") command = spec.handler;
+		},
+		registerProvider() {},
+	} as unknown as ExtensionAPI);
 	let opened = false;
-	await command("", {...ctx, hasUI: true, ui: {notify() {}, custom: async (factory: (...args: unknown[]) => ReturnType<typeof buildHub>) => {
-		opened = true; await inspect(factory({rows:24, requestRender() {}}, theme, {}, () => {}));
-	}}} as unknown as ExtensionCommandContext);
+	await command("", {
+		...ctx,
+		hasUI: true,
+		ui: {
+			notify() {},
+			custom: async (
+				factory: (...args: unknown[]) => ReturnType<typeof buildHub>,
+			) => {
+				opened = true;
+				await inspect(
+					factory({ rows: 24, requestRender() {} }, theme, {}, () => {}),
+				);
+			},
+		},
+	} as unknown as ExtensionCommandContext);
 	assert.ok(opened, "hub must open even when discovery is down");
 }
 await test("command opens matching 4:40 cache and refresh replaces cached catalogue", async () => {
-	await openOffline(true, async h => {
+	await openOffline(true, async (h) => {
 		assert.match(plain(h.render(80)[1]!), /cache.*4:40/);
 		assert.match(plain(h.render(80)[1]!), /10 models/);
-		globalThis.fetch = async url => String(url).endsWith("/v1/models") ? Response.json({data: [{id: "fresh-model", owned_by: "test"}]}) : new Response(null, {status:404});
-		h.handleInput("r"); await new Promise(r => setImmediate(r));
-		const lines = plain(h.render(80).join("\n")); assert.doesNotMatch(lines, /cache.*4:40/); assert.match(lines, /fresh-model/);
+		globalThis.fetch = async (url) =>
+			String(url).endsWith("/v1/models")
+				? Response.json({ data: [{ id: "fresh-model", owned_by: "test" }] })
+				: new Response(null, { status: 404 });
+		h.handleInput("r");
+		await new Promise((r) => setImmediate(r));
+		const lines = plain(h.render(80).join("\n"));
+		assert.doesNotMatch(lines, /cache.*4:40/);
+		assert.match(lines, /fresh-model/);
 	});
 });
 await test("command rejects another key's cache; Models shows retry, other tabs still work", async () => {
-	await openOffline(false, h => {
+	await openOffline(false, (h) => {
 		const lines = () => plain(h.render(80).join("\n"));
 		assert.match(lines(), /ECONNREFUSED[^\n]+r retry/);
-		h.handleInput("2"); assert.match(lines(), /loading usage/);
-		h.handleInput("3"); assert.match(lines(), /endpoint.*proxy.test/); assert.match(lines(), /apiKey.*resolves/);
+		h.handleInput("2");
+		assert.match(lines(), /loading usage/);
+		h.handleInput("3");
+		assert.match(lines(), /endpoint.*proxy.test/);
+		assert.match(lines(), /apiKey.*resolves/);
 	});
 });
 // Read the tab the way a user would, paging through one 80-cell frame at a time.
 function diagnostics(data: ReturnType<typeof fixture>): string {
-	const h = hub(data); h.key("3"); const lines = new Set<string>();
+	const h = hub(data);
+	h.key("3");
+	const lines = new Set<string>();
 	for (let page = 0; page < 25; page++) {
-		const frame = h.render(80); assert.ok(frame.every(l => visibleWidth(l) === 80));
-		const before = lines.size; for (const l of frame) lines.add(l);
-		if (lines.size === before) break; h.key("f");
+		const frame = h.render(80);
+		assert.ok(frame.every((l) => visibleWidth(l) === 80));
+		const before = lines.size;
+		for (const l of frame) lines.add(l);
+		if (lines.size === before) break;
+		h.key("f");
 	}
 	return [...lines].join("\n");
 }
 await test("Diagnostics counts every pattern against its own candidates and warns on zero", () => {
 	const data = fixture();
-	data.cfg.builtinProviders.openai = {enabled:true, models: [], include:["gpt-*", "o9-*"], exclude:["gpt-2"]};
-	data.discovery.builtinProviders.push({name:"openai", api:"openai-completions", models:[1,2,3].map(i => model(`gpt-${i}`))});
+	data.cfg.builtinProviders.openai = {
+		enabled: true,
+		models: [],
+		include: ["gpt-*", "o9-*"],
+		exclude: ["gpt-2"],
+	};
+	data.discovery.builtinProviders.push({
+		name: "openai",
+		api: "openai-completions",
+		models: [1, 2, 3].map((i) => model(`gpt-${i}`)),
+	});
 	const text = diagnostics(data);
-	assert.match(text, /include gpt-\*.*3 matches/); assert.match(text, /⚠.*include o9-\*.*0 matches/);
+	assert.match(text, /include gpt-\*.*3 matches/);
+	assert.match(text, /⚠.*include o9-\*.*0 matches/);
 	assert.match(text, /exclude gpt-2.*1 match/);
 });
 await test("Diagnostics names the losing group's model and winning owner", () => {
 	const data = fixture();
-	data.cfg.customProviders = {"corp-a": {api:"openai-completions",models:[],include:["glm-*"]}, "corp-b":{api:"openai-completions",models:[],include:["glm-*"]}};
+	data.cfg.customProviders = {
+		"corp-a": { api: "openai-completions", models: [], include: ["glm-*"] },
+		"corp-b": { api: "openai-completions", models: [], include: ["glm-*"] },
+	};
 	data.discovery.customPool = [model("glm-4.7")];
 	assert.match(diagnostics(data), /corp-b.*glm-4\.7.*owned by corp-a/);
 });
 await test("Diagnostics labels local discovery excludes by catalogue source", () => {
-	const data = fixture(); data.cfg.discoveryExcludes = ["private/*"];
-	assert.match(diagnostics(data), /discoveryExcludes.*not applied[\s\S]*private\/\*/);
+	const data = fixture();
+	data.cfg.discoveryExcludes = ["private/*"];
+	assert.match(
+		diagnostics(data),
+		/discoveryExcludes.*not applied[\s\S]*private\/\*/,
+	);
 	data.discovery.source = "v1-models";
-	assert.match(diagnostics(data), /discoveryExcludes[^\n]*[( ]applied[\s\S]*private\/\*/);
+	assert.match(
+		diagnostics(data),
+		/discoveryExcludes[^\n]*[( ]applied[\s\S]*private\/\*/,
+	);
 });
 await test("Diagnostics explains empty conflict and pattern sections", () => {
-	const data = fixture(); data.cfg.customProviders = {}; data.cfg.discoveryExcludes = [];
-	const text = diagnostics(data); assert.match(text, /conflicts +none/); assert.match(text, /patterns +none/);
+	const data = fixture();
+	data.cfg.customProviders = {};
+	data.cfg.discoveryExcludes = [];
+	const text = diagnostics(data);
+	assert.match(text, /conflicts +none/);
+	assert.match(text, /patterns +none/);
 });
 done("hub-render");

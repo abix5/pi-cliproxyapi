@@ -498,14 +498,30 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		return false;
 	}
 
-	const hints = () => filterEditing ? [
-		{key: "enter", label: "apply", priority: 0}, {key: "esc", label: "clear", priority: 1},
-	] : [
-		{key: "enter", label: focus === "providers" ? "select" : focus === "assigned" ? "detach" : "attach", priority: 0},
-		{key: "tab", label: "panel", priority: 1}, {key: "↑↓", label: "move", priority: 2},
-		{key: "/", label: "filter", priority: 3},
-		...(focus === "providers" ? [{key: "d", label: "remove group", priority: 4}] : []),
-	];
+	const hints = () =>
+		filterEditing
+			? [
+					{ key: "enter", label: "apply", priority: 0 },
+					{ key: "esc", label: "clear", priority: 1 },
+				]
+			: [
+					{
+						key: "enter",
+						label:
+							focus === "providers"
+								? "select"
+								: focus === "assigned"
+									? "detach"
+									: "attach",
+						priority: 0,
+					},
+					{ key: "tab", label: "panel", priority: 1 },
+					{ key: "↑↓", label: "move", priority: 2 },
+					{ key: "/", label: "filter", priority: 3 },
+					...(focus === "providers"
+						? [{ key: "d", label: "remove group", priority: 4 }]
+						: []),
+				];
 
 	return {
 		id: "models",
@@ -514,7 +530,19 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		handleInput,
 		hints,
 		inputActive: () => filterEditing,
-		help: () => ({keys: ["tab/shift+tab panel", "←→/h/l focus", "↑↓/k/j move", "PgUp/PgDn/b/f page", "enter/space select, attach or detach", "d/delete/backspace remove group", "/ filter (enter apply, esc clear, backspace/delete erase)"], legend: "▶/▸ cursor · ●/○ nonempty/empty · ☑/☐ assigned/pool · ⚠ API mismatch · ✨ reasoning"}),
+		help: () => ({
+			keys: [
+				"tab/shift+tab panel",
+				"←→/h/l focus",
+				"↑↓/k/j move",
+				"PgUp/PgDn/b/f page",
+				"enter/space select, attach or detach",
+				"d/delete/backspace remove group",
+				"/ filter (enter apply, esc clear, backspace/delete erase)",
+			],
+			legend:
+				"▶/▸ cursor · ●/○ nonempty/empty · ☑/☐ assigned/pool · ⚠ API mismatch · ✨ reasoning",
+		}),
 		rebuild,
 	};
 }

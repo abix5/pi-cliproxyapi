@@ -62,8 +62,17 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		if (status === "idle" || status === "loading")
 			return [stateLine(theme, "loading", "loading usage…", lastWidth ?? 80)];
 		if (status === "error")
-			return [stateLine(theme, "error", `usage failed: ${errMsg}`, (lastWidth ?? 80) - 1, "r retry")];
-		if (!doc) return [stateLine(theme, "empty", "(no usage data)", lastWidth ?? 80)];
+			return [
+				stateLine(
+					theme,
+					"error",
+					`usage failed: ${errMsg}`,
+					(lastWidth ?? 80) - 1,
+					"r retry",
+				),
+			];
+		if (!doc)
+			return [stateLine(theme, "empty", "(no usage data)", lastWidth ?? 80)];
 		// One column goes to the left margin added in render().
 		const width = lastWidth === undefined ? undefined : lastWidth - 1;
 		return renderUsage(doc, { showDisabled, verbose, width });
@@ -115,14 +124,31 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		return false;
 	};
 
-
 	return {
 		id: "usage",
 		label: "Usage",
 		render,
 		handleInput,
-		hints: () => [{key: "↑↓", label: "scroll", priority: 0}, {key: "d", label: showDisabled ? "hide disabled" : "disabled", priority: 1}, {key: "v", label: verbose ? "less detail" : "verbose", priority: 2}],
-		help: () => ({keys: ["↑↓/k/j scroll", "PgUp/PgDn/b/f page", "home/end/g/G first/last", "d disabled", "v verbose"], legend: "● available · ⚠ warning · ⊘ disabled · ◆ this session · ▶ routes new requests"}),
+		hints: () => [
+			{ key: "↑↓", label: "scroll", priority: 0 },
+			{
+				key: "d",
+				label: showDisabled ? "hide disabled" : "disabled",
+				priority: 1,
+			},
+			{ key: "v", label: verbose ? "less detail" : "verbose", priority: 2 },
+		],
+		help: () => ({
+			keys: [
+				"↑↓/k/j scroll",
+				"PgUp/PgDn/b/f page",
+				"home/end/g/G first/last",
+				"d disabled",
+				"v verbose",
+			],
+			legend:
+				"● available · ⚠ warning · ⊘ disabled · ◆ this session · ▶ routes new requests",
+		}),
 		onActivate: () => {
 			if (status === "idle") load(false);
 		},

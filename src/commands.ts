@@ -51,17 +51,17 @@ async function handleCliproxy(
 	const current = loadConfig();
 	const resolvedKey = resolveConfigValue(current.proxy.apiKey);
 	let discovery: Discovery;
-	let status: CatalogueStatus = {kind: "live"};
+	let status: CatalogueStatus = { kind: "live" };
 	try {
 		discovery = await fetchDiscovery(current, resolvedKey);
 	} catch (err) {
 		const cached = readDiscoveryCache(discoveryNamespace(current, resolvedKey));
 		if (cached) {
 			discovery = cached.discovery;
-			status = {kind: "cache", fetchedAt: Date.now() - cached.ageMs};
+			status = { kind: "cache", fetchedAt: Date.now() - cached.ageMs };
 		} else {
 			discovery = unavailableCatalogue();
-			status = {kind: "error", message: (err as Error).message};
+			status = { kind: "error", message: (err as Error).message };
 		}
 	}
 	await runHub(pi, ctx, current, discovery, status);

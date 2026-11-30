@@ -43,15 +43,25 @@ export interface KeyHint {
 	priority: number;
 }
 
-interface HeaderItems { state: string; counts: string; endpoint: string; key: string }
+interface HeaderItems {
+	state: string;
+	counts: string;
+	endpoint: string;
+	key: string;
+}
 
-export function statusHeader(theme: Theme, items: HeaderItems, width: number): string {
+export function statusHeader(
+	theme: Theme,
+	items: HeaderItems,
+	width: number,
+): string {
 	const { state, counts, endpoint, key } = items;
 	const gap = theme.fg("dim", " · ");
 	const join = (...parts: string[]) => ` ${parts.filter(Boolean).join(gap)}`;
 	let line = join(state, counts, endpoint, key);
 	if (visibleWidth(line) > width) {
-		const room = width - visibleWidth(join(state, counts, key)) - visibleWidth(gap);
+		const room =
+			width - visibleWidth(join(state, counts, key)) - visibleWidth(gap);
 		let short = "";
 		if (room >= 4) {
 			let suffix = "";
@@ -69,30 +79,55 @@ export function statusHeader(theme: Theme, items: HeaderItems, width: number): s
 }
 
 export const GLOBAL_KEYS = [
-	{keys: ["[", "]", "1", "2", "3"], action: "switch tab"},
-	{keys: ["tab", "shift+tab"], action: "cycle tabs outside Models"},
-	{keys: ["r"], action: "refresh"}, {keys: ["e"], action: "setup"},
-	{keys: ["s"], action: "save"}, {keys: ["?"], action: "keys"},
-	{keys: ["q", "esc", "ctrl+c"], action: "close"},
+	{ keys: ["[", "]", "1", "2", "3"], action: "switch tab" },
+	{ keys: ["tab", "shift+tab"], action: "cycle tabs outside Models" },
+	{ keys: ["r"], action: "refresh" },
+	{ keys: ["e"], action: "setup" },
+	{ keys: ["s"], action: "save" },
+	{ keys: ["?"], action: "keys" },
+	{ keys: ["q", "esc", "ctrl+c"], action: "close" },
 ];
 
-export function fitFooter(width: number, hints: KeyHint[], dirty: boolean, input: boolean): FrameFooter {
+export function fitFooter(
+	width: number,
+	hints: KeyHint[],
+	dirty: boolean,
+	input: boolean,
+): FrameFooter {
 	const badge = input ? "" : ` ${dirty ? "s save · " : ""}? keys · q close `;
 	const available = width - 3 - visibleWidth(badge);
 	let hint = "";
-	const optional = [...hints].sort((a,b) => a.priority - b.priority).map(h => `${h.key} ${h.label}`);
-	if (!input) optional.push("r refresh", "e setup", "1-3 tab", ...(dirty ? [] : ["s save"]));
+	const optional = [...hints]
+		.sort((a, b) => a.priority - b.priority)
+		.map((h) => `${h.key} ${h.label}`);
+	if (!input)
+		optional.push(
+			"r refresh",
+			"e setup",
+			"1-3 tab",
+			...(dirty ? [] : ["s save"]),
+		);
 	for (const text of optional) {
 		const next = `${hint}${hint ? "· " : " "}${text} `;
 		if (visibleWidth(next) > available) break;
 		hint = next;
 	}
-	return {hint, badge};
+	return { hint, badge };
 }
 
-export function stateLine(theme: Theme, kind: "empty" | "loading" | "error", message: string, width: number, recovery = ""): string {
+export function stateLine(
+	theme: Theme,
+	kind: "empty" | "loading" | "error",
+	message: string,
+	width: number,
+	recovery = "",
+): string {
 	const suffix = recovery ? ` · ${recovery}` : "";
-	const text = truncateToWidth(message.replace(/[\r\n]+/g, " "), Math.max(0, width - visibleWidth(suffix)), "…");
+	const text = truncateToWidth(
+		message.replace(/[\r\n]+/g, " "),
+		Math.max(0, width - visibleWidth(suffix)),
+		"…",
+	);
 	return theme.fg(kind === "error" ? "error" : "dim", `${text}${suffix}`);
 }
 
