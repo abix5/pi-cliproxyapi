@@ -80,7 +80,7 @@ function emptyReason(accounts: UsageAccount[]) {
 export function selectedWarning(a: UsageAccount, now: number): string | undefined {
 	let g: UsageGroup | undefined;
 	for (const next of measuredWindows(a)) {
-		if (!next.pace || paceLevel(next.pace.multiplier) === "ok") continue;
+		if (!next.pace || usagePaceLevel(next.pace.multiplier) === "ok") continue;
 		if (next.pace.multiplier > (g?.pace?.multiplier ?? 0)) g = next;
 	}
 	if (!g?.pace) return undefined;
@@ -244,10 +244,15 @@ function fitCells(s: string, cells: number): string {
 	return `${out}…${" ".repeat(cells - 1 - used)}`;
 }
 
+// At exactly sustainable pace the window lasts until reset; the footer has its own policy.
+function usagePaceLevel(multiplier: number) {
+	return multiplier > 1 ? paceLevel(multiplier) : "ok";
+}
+
 /** No warning (including no estimate) needs no pace column at all. */
 function formatPace(g: UsageGroup, now: number, showClock = true): string {
 	const p = g.pace;
-	const level = paceLevel(p?.multiplier ?? 0);
+	const level = usagePaceLevel(p?.multiplier ?? 0);
 	if (!p || level === "ok") return "";
 	const clock = showClock && p.exhaustAt && formatClock(p.exhaustAt, now);
 	const color = level === "error" ? C.red : C.yellow;

@@ -71,6 +71,12 @@ await test("80×24: unsupported provider and complete wrapped, redacted account 
 	assert.match(screen, /Selected[\s\S]*routing/);
 });
 const paced = (m: number) => ({ multiplier: m, burnPerHour: m / 10, sampleMinutes: 30, exhaustAt: at(4 * HOUR + 20 * MIN) });
+await test("exactly sustainable pace warns neither in the window nor in Selected",async()=>{
+	const g=bound.groups![0]!;
+	const h=hub({...snap,accounts:[{...bound,groups:[{...g,pace:{...paced(1),exhaustAt:g.resetTime!}}]}]});
+	await loaded(); h.key("j");
+	assert.doesNotMatch(h.render(),/⚠ 1.0x|empty [0-9]/);
+});
 await test("80×24: only a shortage shows pace; Selected explains remaining, exhaustion and reset", async () => {
 	const groups = [{ ...bound.groups![0]!, pace: paced(2.1) }, { ...bound.groups![1]!, pace: paced(.4) },
 		{ ...bound.groups![1]!, id: "idle", label: "Idle", pace: paced(0) }, { ...bound.groups![1]!, id: "missing", label: "Missing" }];
