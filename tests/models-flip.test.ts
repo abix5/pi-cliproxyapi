@@ -12,6 +12,7 @@ import {
 	editPattern,
 	flipModel,
 	providerRows,
+	UNSUPPORTED_API_HINT,
 } from "../src/ui-picker/mutate.ts";
 import type { ProviderEntry } from "../src/ui-picker/types.ts";
 import { buildModelsView } from "../src/ui-hub/view-models.ts";
@@ -301,6 +302,34 @@ await test("Models view: a refused flip leaves the draft clean and reports the h
 	assert.deepEqual(f.cfg, before);
 	assert.equal(notices.length, 1);
 	assert.match(notices[0]!, /no pattern can name this id · disable the provider or unpin it/);
+});
+
+// ---- unsupported API: activation is refused, nothing moves (review 3, R2) ---
+
+await test("Activating a model in a custom group with an unsupported API is refused; the other group's pin stays", () => {
+	const f = fixture();
+	f.cfg.customProviders["corp-b"]!.api = "google-generative-ai";
+	const corpA: ProviderEntry = { ...corpB, name: "corp-a" };
+	const corpBGemini: ProviderEntry = { ...corpB, api: "google-generative-ai" };
+	assert.equal(state(row(f, corpA, "glm-4.7")), "on pinned");
+	assert.equal(row(f, corpBGemini, "glm-4.7").reason, "unsupported-api");
+	const before = structuredClone(f.cfg);
+	const result = flipModel(f.cfg, corpBGemini, row(f, corpBGemini, "glm-4.7"), f.discovery);
+	assert.equal(result.kind, "refused");
+	assert.equal(result.kind === "refused" ? result.message : "", UNSUPPORTED_API_HINT);
+	assert.deepEqual(f.cfg, before, "draft unchanged");
+	assert.equal(state(row(f, corpA, "glm-4.7")), "on pinned");
+});
+
+await test("Activating a model of a built-in provider with an unsupported API override is refused", () => {
+	const f = fixture();
+	f.cfg.builtinProviders.anthropic!.apiOverride = "google-generative-ai";
+	const before = structuredClone(f.cfg);
+	const r = row(f, anthropic, "claude-sonnet-5-5");
+	assert.equal(r.reason, "unsupported-api");
+	const result = flipModel(f.cfg, anthropic, r, f.discovery);
+	assert.equal(result.kind, "refused");
+	assert.deepEqual(f.cfg, before, "draft unchanged");
 });
 
 // ---- "Patterns are edited in a rules panel" scenarios ----------------------

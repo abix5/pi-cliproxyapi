@@ -304,6 +304,10 @@ no pool model. The resolver reports it (`builtinUnsupportedApi`, `customUnsuppor
 and gives every row of it `unsupported-api` (off); the providers panel shows `⚠` before
 the count (the name is cut first, so it fits 80 columns) and the rows read
 `unsupported API`. The apply report keeps its `api "…" not in allowlist` skip reason.
+Activating a row of such a provider is refused before the draft is touched (`flipModel`
+returns `refused`, status line `unsupported API · nothing here can be registered`): a pin
+there would register nothing and, in a custom group, would take the model away from the
+group where it works.
 
 Pattern input: an inline editor in the rules panel. While it is open the model list shows
 the D4 diff — `newly on` rows highlighted for an include draft, `turning off` rows for an

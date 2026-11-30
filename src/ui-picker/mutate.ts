@@ -158,6 +158,9 @@ export type FlipResult = { kind: "flipped" } | { kind: "refused"; message: strin
 /** Shown in the hub status line when a flip is refused. */
 export const UNNAMEABLE_ID_HINT = "no pattern can name this id · disable the provider or unpin it";
 
+/** Shown when a model of a provider whose API cannot be registered is activated. */
+export const UNSUPPORTED_API_HINT = "unsupported API · nothing here can be registered";
+
 /** True when `id` written into `exclude` would match exactly that id. */
 export function nameableById(id: string): boolean {
 	return !id.includes("*") && id.length <= MAX_PATTERN_LENGTH;
@@ -174,6 +177,10 @@ export function nameableById(id: string): boolean {
  * exact `exclude` entry (no escape in the grammar; long patterns are
  * dropped). Turning such a model off when that would need an exclude is
  * refused and the draft is left unchanged (owner decision 2026-11-30).
+ *
+ * A provider whose API cannot be registered turns nothing on, so activating
+ * one of its rows is refused before the draft is touched: pinning there
+ * would only take the model from a group where it works.
  */
 export function flipModel(
 	cfg: ProxyConfig,
@@ -184,6 +191,9 @@ export function flipModel(
 	const isOn = (draft: ProxyConfig = cfg) =>
 		providerRows(draft, prov, discovery).find((r) => r.id === row.id)?.on === true;
 	const pin = () => attachModel(cfg, prov, modelEntryFor(row.id, discovery));
+
+	if (row.reason === "unsupported-api")
+		return { kind: "refused", message: UNSUPPORTED_API_HINT };
 
 	if (row.on) {
 		if (!nameableById(row.id)) {
