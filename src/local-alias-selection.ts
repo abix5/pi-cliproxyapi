@@ -15,16 +15,22 @@ export interface AliasResolution {
 	skipped: string[];
 }
 
+/** null = not a numeric family member; an exact id has no version components. */
+export function aliasVersion(pattern: string, id: string): bigint[] | null {
+	if (!globMatch(pattern,id)) return null;
+	const star = pattern.indexOf('*');
+	if (star < 0) return [];
+	const capture = id.slice(star, id.length - (pattern.length - star - 1));
+	return /^\d+(?:[.-]\d+)*$/.test(capture) ? capture.split(/[.-]/).map(BigInt) : null;
+}
+
 function resolveAlias(def: LocalAlias, candidates: string[], exclude: string[], available: (id: string) => boolean): AliasResolution {
 	const skipped: string[] = [];
 	const numeric: { id: string; components: bigint[] }[] = [];
-	const star = def.pattern.indexOf('*');
 	for (const id of candidates) {
-		if (!globMatch(def.pattern, id)) continue;
-		const capture = id.slice(star, id.length - (def.pattern.length - star - 1));
-		if (star < 0) numeric.push({id, components: []}); // Exact id has at most one candidate.
-		else if (/^\d+(?:[.-]\d+)*$/.test(capture)) numeric.push({ id, components: capture.split(/[.-]/).map(BigInt) });
-		else skipped.push(id);
+		const components = aliasVersion(def.pattern,id);
+		if (components) numeric.push({id,components});
+		else if (globMatch(def.pattern,id)) skipped.push(id);
 	}
 	numeric.sort((a,b) => {
 		for (let i=0; i<Math.max(a.components.length,b.components.length); i++) {

@@ -97,8 +97,16 @@ function fixture(off = false, excludes: string[] = []) {
 			);
 		return text;
 	}
-	return { cfg, picker, key, render };
+	return { cfg, discovery, picker, key, render };
 }
+await test("version wildcard is singular and preview-only families are not suggested",()=>{
+	const {cfg,discovery,key,render}=fixture();
+	discovery.builtinProviders[0]!.models=[model("claude-opus-preview")];
+	assert.doesNotMatch(render(),/latest\/opus/);
+	key("n",..."test",down,right,down,..."gpt-*-sol*",enter);
+	assert.equal(cfg.aliases!.length,0);
+	assert.match(render(),/at most one/);
+});
 await test("suggestions are inert, editable after adoption and reoffered only after deletion", async () => {
 	const { cfg, key, render, picker } = fixture();
 	assert.match(render("empty"), /No owned aliases/);

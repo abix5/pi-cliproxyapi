@@ -189,6 +189,7 @@ export function aliasIssue(
 		return "Provider: select a provider";
 	if (typeof def.pattern !== "string" || !def.pattern)
 		return "Pattern: type a model name; * stands for the version";
+	if (def.pattern.indexOf("*") !== def.pattern.lastIndexOf("*")) return "Pattern: use at most one * for the version";
 	if (/\s/.test(def.pattern)) return "Pattern: model names have no spaces";
 	if (def.pattern.length > MAX_PATTERN_LENGTH)
 		return `Pattern: maximum ${MAX_PATTERN_LENGTH} characters`;

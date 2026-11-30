@@ -8,7 +8,7 @@ import {
 } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { globMatch, resolveSelection } from "../model-filter.ts";
-import type { AliasResolution } from "../local-alias-selection.ts";
+import { aliasVersion, type AliasResolution } from "../local-alias-selection.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import type { Theme } from "../ui-picker/types.ts";
 import { heading, reason } from "./models-rows.ts";
@@ -79,7 +79,7 @@ export function buildAliasesView(
 				d.builtinProviders.some(
 					(p) =>
 						p.name === s.provider &&
-						p.models.some((m) => globMatch(s.pattern, m.id)),
+						p.models.some((m) => aliasVersion(s.pattern, m.id) !== null),
 				),
 		);
 		const all = [...owned, ...offered];
@@ -111,7 +111,7 @@ export function buildAliasesView(
 			heading(theme, e.original ? `Edit alias ${e.original}` : "New alias", w),
 			value(0, text(0, e.def.name) + "   the name you pick in /model"),
 			value(1, `‹ ${def.provider || "none"} ›   ←→ change`),
-			value(2, text(2, def.pattern) + "   * stands for the version"),
+			value(2, text(2, def.pattern) + "   One version *, e.g. gpt-*-sol"),
 			heading(theme, "Resolves to ── newest first", w),
 		];
 		if (issue)
