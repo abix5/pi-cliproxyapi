@@ -1,0 +1,770 @@
+[
+	{
+		"name": "explicit lists, disabled, empty list, two custom groups, overrides, catalogue miss, family",
+		"calls": [
+			{
+				"op": "register",
+				"name": "anthropic",
+				"config": {
+					"name": "anthropic",
+					"baseUrl": "https://proxy.example",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "anthropic-messages",
+					"models": [
+						{
+							"id": "claude-opus-4-6",
+							"name": "Opus 4.6 corp",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 4096,
+							"thinkingLevelMap": {
+								"xhigh": "max"
+							}
+						},
+						{
+							"id": "claude-sonnet-4-6",
+							"name": "Claude Sonnet 4.6",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 3,
+								"output": 15,
+								"cacheRead": 0.3,
+								"cacheWrite": 3.75
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 64000
+						},
+						{
+							"id": "claude-haiku-9",
+							"name": "proxy:claude-haiku-9",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 1,
+								"output": 2,
+								"cacheRead": 0.1,
+								"cacheWrite": 1.5
+							},
+							"contextWindow": 100000,
+							"maxTokens": 4000
+						},
+						{
+							"id": "claude-opus-4-7",
+							"name": "Claude Opus 4.7",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"xhigh": "xhigh"
+							}
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "openai",
+				"config": {
+					"name": "openai",
+					"baseUrl": "https://proxy.example/v1",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "openai-responses",
+					"models": [
+						{
+							"id": "gpt-5.2",
+							"name": "GPT-5.2",
+							"api": "openai-responses",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 1.75,
+								"output": 14,
+								"cacheRead": 0.175,
+								"cacheWrite": 0
+							},
+							"contextWindow": 400000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"off": "none",
+								"xhigh": "xhigh"
+							}
+						},
+						{
+							"id": "gpt-9-sol",
+							"name": "proxy:gpt-9-sol",
+							"api": "openai-responses",
+							"reasoning": false,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 1,
+								"output": 2,
+								"cacheRead": 0.1,
+								"cacheWrite": 1.5
+							},
+							"contextWindow": 500000,
+							"maxTokens": 64000
+						},
+						{
+							"id": "gpt-5.4",
+							"name": "GPT-5.4",
+							"api": "openai-responses",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 2.5,
+								"output": 15,
+								"cacheRead": 0.25,
+								"cacheWrite": 0
+							},
+							"contextWindow": 272000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"off": "none",
+								"xhigh": "xhigh"
+							}
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "proxy-glm",
+				"config": {
+					"name": "proxy-glm",
+					"baseUrl": "https://proxy.example/v1",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "openai-completions",
+					"models": [
+						{
+							"id": "glm-4.7",
+							"name": "GLM 4.7 (corp)",
+							"api": "openai-completions",
+							"reasoning": false,
+							"input": [
+								"text"
+							],
+							"cost": {
+								"input": 0.3,
+								"output": 0.6,
+								"cacheRead": 0,
+								"cacheWrite": 0
+							},
+							"contextWindow": 200000,
+							"maxTokens": 8000
+						},
+						{
+							"id": "glm-5",
+							"name": "pool:glm-5",
+							"api": "openai-completions",
+							"reasoning": false,
+							"input": [
+								"text"
+							],
+							"cost": {
+								"input": 0.3,
+								"output": 0.6,
+								"cacheRead": 0,
+								"cacheWrite": 0
+							},
+							"contextWindow": 256000,
+							"maxTokens": 8000
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "proxy-kimi",
+				"config": {
+					"name": "proxy-kimi",
+					"baseUrl": "https://proxy.example/v1",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "openai-completions",
+					"models": [
+						{
+							"id": "kimi-k2",
+							"name": "pool:kimi-k2",
+							"api": "openai-completions",
+							"reasoning": false,
+							"input": [
+								"text"
+							],
+							"cost": {
+								"input": 0.3,
+								"output": 0.6,
+								"cacheRead": 0,
+								"cacheWrite": 0
+							},
+							"contextWindow": 64000,
+							"maxTokens": 8000
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "latest",
+				"config": {
+					"name": "latest",
+					"baseUrl": "https://proxy.example",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "anthropic-messages",
+					"models": [
+						{
+							"id": "opus",
+							"name": "Opus (latest: claude-opus-4-7)",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"xhigh": "xhigh"
+							},
+							"baseUrl": "https://proxy.example"
+						},
+						{
+							"id": "gpt",
+							"name": "GPT (latest: gpt-5.4)",
+							"api": "openai-responses",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 2.5,
+								"output": 15,
+								"cacheRead": 0.25,
+								"cacheWrite": 0
+							},
+							"contextWindow": 272000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"off": "none",
+								"xhigh": "xhigh"
+							},
+							"baseUrl": "https://proxy.example/v1"
+						},
+						{
+							"id": "glm",
+							"name": "Glm (latest: glm-5)",
+							"api": "openai-completions",
+							"reasoning": false,
+							"input": [
+								"text"
+							],
+							"cost": {
+								"input": 0.3,
+								"output": 0.6,
+								"cacheRead": 0,
+								"cacheWrite": 0
+							},
+							"contextWindow": 256000,
+							"maxTokens": 8000,
+							"baseUrl": "https://proxy.example/v1"
+						}
+					]
+				}
+			}
+		],
+		"report": {
+			"registered": [
+				{
+					"provider": "anthropic",
+					"modelCount": 4,
+					"api": "anthropic-messages"
+				},
+				{
+					"provider": "openai",
+					"modelCount": 3,
+					"api": "openai-responses"
+				},
+				{
+					"provider": "proxy-glm",
+					"modelCount": 2,
+					"api": "openai-completions"
+				},
+				{
+					"provider": "proxy-kimi",
+					"modelCount": 1,
+					"api": "openai-completions"
+				},
+				{
+					"provider": "latest",
+					"modelCount": 3,
+					"api": "anthropic-messages"
+				}
+			],
+			"skipped": [
+				{
+					"provider": "google",
+					"reason": "disabled"
+				},
+				{
+					"provider": "xai",
+					"reason": "empty whitelist"
+				}
+			]
+		}
+	},
+	{
+		"name": "apiOverride on a catalogue miss, anthropic-api custom group, group with nothing on the proxy, no aliases",
+		"calls": [
+			{
+				"op": "register",
+				"name": "anthropic",
+				"config": {
+					"name": "anthropic",
+					"baseUrl": "https://proxy.example",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "anthropic-messages",
+					"models": [
+						{
+							"id": "claude-opus-4-5",
+							"name": "Claude Opus 4.5 (latest)",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 200000,
+							"maxTokens": 64000
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "openai",
+				"config": {
+					"name": "openai",
+					"baseUrl": "https://proxy.example/v1",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "openai-completions",
+					"models": [
+						{
+							"id": "gpt-9-sol",
+							"name": "proxy:gpt-9-sol",
+							"api": "openai-completions",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 1,
+								"output": 2,
+								"cacheRead": 0.1,
+								"cacheWrite": 1.5
+							},
+							"contextWindow": 500000,
+							"maxTokens": 64000
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "proxy-mm",
+				"config": {
+					"name": "proxy-mm",
+					"baseUrl": "https://proxy.example",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "anthropic-messages",
+					"models": [
+						{
+							"id": "minimax-m2",
+							"name": "pool:minimax-m2",
+							"api": "anthropic-messages",
+							"reasoning": false,
+							"input": [
+								"text"
+							],
+							"cost": {
+								"input": 0.3,
+								"output": 0.6,
+								"cacheRead": 0,
+								"cacheWrite": 0
+							},
+							"contextWindow": 192000,
+							"maxTokens": 8000
+						}
+					]
+				}
+			},
+			{
+				"op": "unregister",
+				"name": "latest"
+			}
+		],
+		"report": {
+			"registered": [
+				{
+					"provider": "anthropic",
+					"modelCount": 1,
+					"api": "anthropic-messages"
+				},
+				{
+					"provider": "openai",
+					"modelCount": 1,
+					"api": "openai-completions"
+				},
+				{
+					"provider": "proxy-mm",
+					"modelCount": 1,
+					"api": "anthropic-messages"
+				}
+			],
+			"skipped": [
+				{
+					"provider": "proxy-empty",
+					"reason": "no configured models present on proxy"
+				},
+				{
+					"provider": "proxy-none",
+					"reason": "no configured models present on proxy"
+				}
+			]
+		}
+	},
+	{
+		"name": "old bridge without family pattern: only the whitelisted target is aliased",
+		"calls": [
+			{
+				"op": "register",
+				"name": "anthropic",
+				"config": {
+					"name": "anthropic",
+					"baseUrl": "https://proxy.example",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "anthropic-messages",
+					"models": [
+						{
+							"id": "claude-opus-4-7",
+							"name": "Claude Opus 4.7",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"xhigh": "xhigh"
+							}
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "latest",
+				"config": {
+					"name": "latest",
+					"baseUrl": "https://proxy.example",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "anthropic-messages",
+					"models": [
+						{
+							"id": "opus",
+							"name": "Opus (latest: claude-opus-4-7)",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"xhigh": "xhigh"
+							},
+							"baseUrl": "https://proxy.example"
+						}
+					]
+				}
+			}
+		],
+		"report": {
+			"registered": [
+				{
+					"provider": "anthropic",
+					"modelCount": 1,
+					"api": "anthropic-messages"
+				},
+				{
+					"provider": "latest",
+					"modelCount": 1,
+					"api": "anthropic-messages"
+				}
+			],
+			"skipped": []
+		}
+	},
+	{
+		"name": "older floor auto-allows every newer served version",
+		"calls": [
+			{
+				"op": "register",
+				"name": "anthropic",
+				"config": {
+					"name": "anthropic",
+					"baseUrl": "https://proxy.example",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "anthropic-messages",
+					"models": [
+						{
+							"id": "claude-opus-4-5",
+							"name": "Claude Opus 4.5 (latest)",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 200000,
+							"maxTokens": 64000
+						},
+						{
+							"id": "claude-opus-4-7",
+							"name": "Claude Opus 4.7",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"xhigh": "xhigh"
+							}
+						},
+						{
+							"id": "claude-opus-4-6",
+							"name": "Claude Opus 4.6",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"xhigh": "max"
+							}
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "proxy-glm",
+				"config": {
+					"name": "proxy-glm",
+					"baseUrl": "https://proxy.example/v1",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "openai-completions",
+					"models": [
+						{
+							"id": "glm-5",
+							"name": "pool:glm-5",
+							"api": "openai-completions",
+							"reasoning": false,
+							"input": [
+								"text"
+							],
+							"cost": {
+								"input": 0.3,
+								"output": 0.6,
+								"cacheRead": 0,
+								"cacheWrite": 0
+							},
+							"contextWindow": 256000,
+							"maxTokens": 8000
+						}
+					]
+				}
+			},
+			{
+				"op": "register",
+				"name": "latest",
+				"config": {
+					"name": "latest",
+					"baseUrl": "https://proxy.example",
+					"apiKey": "sk-golden",
+					"authHeader": true,
+					"api": "anthropic-messages",
+					"models": [
+						{
+							"id": "opus",
+							"name": "Opus (latest: claude-opus-4-7)",
+							"api": "anthropic-messages",
+							"reasoning": true,
+							"input": [
+								"text",
+								"image"
+							],
+							"cost": {
+								"input": 5,
+								"output": 25,
+								"cacheRead": 0.5,
+								"cacheWrite": 6.25
+							},
+							"contextWindow": 1000000,
+							"maxTokens": 128000,
+							"thinkingLevelMap": {
+								"xhigh": "xhigh"
+							},
+							"baseUrl": "https://proxy.example"
+						},
+						{
+							"id": "glm",
+							"name": "Glm (latest: glm-5)",
+							"api": "openai-completions",
+							"reasoning": false,
+							"input": [
+								"text"
+							],
+							"cost": {
+								"input": 0.3,
+								"output": 0.6,
+								"cacheRead": 0,
+								"cacheWrite": 0
+							},
+							"contextWindow": 256000,
+							"maxTokens": 8000,
+							"baseUrl": "https://proxy.example/v1"
+						}
+					]
+				}
+			}
+		],
+		"report": {
+			"registered": [
+				{
+					"provider": "anthropic",
+					"modelCount": 3,
+					"api": "anthropic-messages"
+				},
+				{
+					"provider": "proxy-glm",
+					"modelCount": 1,
+					"api": "openai-completions"
+				},
+				{
+					"provider": "latest",
+					"modelCount": 2,
+					"api": "anthropic-messages"
+				}
+			],
+			"skipped": [
+				{
+					"provider": "openai",
+					"reason": "disabled"
+				}
+			]
+		}
+	}
+]
