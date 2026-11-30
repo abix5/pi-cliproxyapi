@@ -192,4 +192,17 @@ await test("stale cache, bridge 503 but /v1/models up: cached aliases kept, pin 
 	assert.equal(saved.discovery.aliasesFetchedAt, 1);
 });
 
+await test("local stale alias pins after the eight-second budget even if revalidation never returns", async () => {
+	const file=join(dir,"config.json"), cfg=JSON.parse(readFileSync(file,"utf8"));
+	cfg.aliases=[{name:"latest/gpt-sol",provider:"openai",pattern:"gpt-*-sol"}];
+	writeFileSync(file,JSON.stringify(cfg)); cacheFile("gpt-6.1-sol",1);
+	let gets=0; globalThis.fetch=async()=>{gets++;return new Promise(()=>{});};
+	const start=Date.now(), keepAlive=setInterval(()=>{},1000);
+	try {
+		const { selected }=await bootAndStart();
+		assert.deepEqual(selected,{provider:"openai",id:"gpt-6.2-sol"});
+		assert.ok(gets>0); assert.ok(Date.now()-start>=7900 && Date.now()-start<8900);
+	} finally { clearInterval(keepAlive); }
+});
+
 done("alias-freshness.test.ts");

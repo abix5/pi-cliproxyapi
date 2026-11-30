@@ -19,6 +19,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 import type { DiscoveryAlias } from "./fetch-models.ts";
+import { localPicker } from "./local-picker.ts";
+import { recordBinding } from "./alias-history.ts";
 import { log } from "./log.ts";
 
 /** Pi provider the aliases are registered under: `latest/opus`. */
@@ -464,6 +466,21 @@ export function registerAliasPin(pi: PinApi, opts: PinOptions = {}): void {
 
 	const pin = async (model: ModelRef | undefined, ctx: PinContext) => {
 		if (pinning) return;
+		const picker=localPicker(pi);
+		if (picker) {
+			if (!model) return;
+			const alias=`${model.provider}/${model.id}`;
+			if (!picker.targets.has(alias)) return;
+			try { await opts.beforePin?.(); } catch (err) { log.debug("alias refresh before pin failed:",err); }
+			const live=localPicker(pi), ref=live?.targets.get(alias);
+			if (!ref || live?.dir!==picker.dir) return;
+			const concrete=ctx.modelRegistry.find(ref.provider,ref.id);
+			if (!concrete) return;
+			try {
+				if (await pi.setModel(concrete)) recordBinding(picker.dir,{...ref,alias});
+			} catch (err) { log.warn(`could not bind ${alias}:`,err); }
+			return;
+		}
 		if (pinDecision(model).kind === "none") return;
 		if (opts.beforePin) {
 			try {

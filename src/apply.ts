@@ -24,6 +24,8 @@ import { resolveConfigValue } from "./config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "./fetch-models.ts";
 import { discoveryToIdSet } from "./fetch-models.ts";
 import { log } from "./log.ts";
+import { historyDirectory, readBindings, rememberBindings } from "./alias-history.ts";
+import { reconcilePicker } from "./local-picker.ts";
 import { resolveSelection, type SelectionRow } from "./model-filter.ts";
 
 /** Pattern-selected ids of the previous apply, per provider, to log new ones. */
@@ -107,6 +109,8 @@ export async function applyAll(
 	}
 	// Explicit lists, include / exclude patterns and alias families, resolved
 	// once; the hub preview and Diagnostics read the same rows.
+	const dir = historyDirectory(cfg.proxy.endpoint,resolvedKey);
+	rememberBindings(discovery,cfg,readBindings(dir));
 	const selection = resolveSelection(cfg, discovery);
 	// Without any pattern the payload is 0.5.0's exactly: a model listed twice
 	// in one explicit list is sent twice, each entry with its own metadata.
@@ -440,6 +444,9 @@ export async function applyAll(
 			});
 		}
 	}
+
+	const groups = reconcilePicker(pi,cfg.aliases,selection,registeredModels,dir,opts.fetchedAt);
+	for (const [provider,models] of groups) report.registered.push({provider,modelCount:models.length,api:`pi-cliproxyapi-picker:${provider}` as Api});
 
 	lastPatternSelected = patternSelected;
 	log.info(

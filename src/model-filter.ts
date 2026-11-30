@@ -14,6 +14,7 @@
 import type { Api } from "@earendil-works/pi-ai";
 import { getModels } from "@earendil-works/pi-ai";
 
+import { previewBindings } from "./alias-history.ts";
 import { addLocalSelections, type AliasResolution, type RetainedModel } from "./local-alias-selection.ts";
 import { autoAllowedModels } from "./aliases.ts";
 import type { ProxyConfig } from "./config.ts";
@@ -261,7 +262,8 @@ export function resolveSelection(
 	discovery: Discovery,
 	opts: ResolveOptions = {},
 ): Selection {
-	cfg = withImplicitProviders(cfg, discovery, opts.kept ?? []);
+	const kept = opts.kept ?? previewBindings(discovery,cfg);
+	cfg = withImplicitProviders(cfg, discovery, kept);
 	const proxyIds = catalogueIds(discovery);
 	const builtinUnsupportedApi = new Map<string, Api>();
 	const customUnsupportedApi = new Map<string, string>();
@@ -272,8 +274,8 @@ export function resolveSelection(
 		builtinUnsupportedApi,
 		customUnsupportedApi,
 	};
-	if (cfg.aliases?.length || opts.kept?.length) {
-		addLocalSelections(cfg, discovery, selection, opts.kept ?? []);
+	if (cfg.aliases?.length || kept.length) {
+		addLocalSelections(cfg, discovery, selection, kept);
 		for (const [name, rows] of selection.builtin) {
 			const first = rows.find(r=>r.on);
 			if (!first || !rows.some(r=>r.aliases || r.kept)) continue;

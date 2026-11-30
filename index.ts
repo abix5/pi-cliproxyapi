@@ -18,6 +18,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import fs from "node:fs";
 import path from "node:path";
 
+import { localPicker } from "./src/local-picker.ts";
 import { aliasCatalogueAgeMs, registerAliasPin } from "./src/aliases.ts";
 import { applyAll } from "./src/apply.ts";
 import { discoveryNamespace, readDiscoveryCache } from "./src/cache.ts";
@@ -128,7 +129,7 @@ function delay(ms: number): Promise<void> {
 }
 
 /** Single-flight catalogue refresh shared by boot revalidation and the pin. */
-function createDiscoveryRefresher(run: () => Promise<boolean>) {
+function createDiscoveryRefresher(run: () => Promise<boolean>, age: () => number) {
 	let inFlight: Promise<boolean> | null = null;
 	let lastFailureAt = 0;
 	const start = (): Promise<boolean> => {
@@ -143,7 +144,7 @@ function createDiscoveryRefresher(run: () => Promise<boolean>) {
 		start,
 		/** Make the alias resolutions fresh if possible, within a bounded wait. */
 		async ensureAliasesFresh(): Promise<void> {
-			if (aliasCatalogueAgeMs() < ALIAS_MAX_AGE_MS) return;
+			if (age() < ALIAS_MAX_AGE_MS) return;
 			if (!inFlight && Date.now() - lastFailureAt < ALIAS_RETRY_MS) return;
 			await Promise.race([start(), delay(ALIAS_REFRESH_WAIT_MS)]);
 		},
@@ -262,7 +263,10 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		for (const c of conflicts) log.warn(`conflict (${c.kind}): ${c.detail}`);
 	}
 
-	const refresher = createDiscoveryRefresher(() => revalidateDiscovery(pi));
+	const refresher = createDiscoveryRefresher(() => revalidateDiscovery(pi), () => {
+		const picker = localPicker(pi);
+		return picker ? Date.now() - picker.fetchedAt : aliasCatalogueAgeMs();
+	});
 	ensureAliasesFresh = refresher.ensureAliasesFresh;
 
 	try {
