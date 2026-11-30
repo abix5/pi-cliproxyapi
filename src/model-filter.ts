@@ -338,8 +338,9 @@ function resolveBuiltin(
 
 /**
  * Pool model id → the one custom group that registers it: a group listing it
- * explicitly beats any pattern; among pattern-only matches the group whose
- * name sorts first (ordinal order) wins.
+ * explicitly beats any pattern, and among groups listing it explicitly the
+ * first in config order wins (owner decision 2026-11-30); among pattern-only
+ * matches the group whose name sorts first (ordinal order) wins.
  */
 function poolOwners(
 	cfg: ProxyConfig,
@@ -348,11 +349,12 @@ function poolOwners(
 	// Default sort compares UTF-16 code units: ordinal order, locale-independent.
 	// A group whose API cannot be registered owns nothing: registration skips
 	// it, so it must not keep a model from a group that can register it.
-	const groups = Object.keys(cfg.customProviders)
-		.filter((slug) => canRegister(cfg.customProviders[slug]?.api))
-		.sort();
+	const inConfigOrder = Object.keys(cfg.customProviders).filter((slug) =>
+		canRegister(cfg.customProviders[slug]?.api),
+	);
+	const groups = [...inConfigOrder].sort();
 	const owner = new Map<string, string>();
-	for (const slug of groups) {
+	for (const slug of inConfigOrder) {
 		for (const id of explicitIds(cfg, slug)) if (!owner.has(id)) owner.set(id, slug);
 	}
 	const explicit = new Set(owner.keys());
@@ -395,10 +397,14 @@ function resolveCustom(
 		if (!g) continue;
 		const explicit = explicitIds(cfg, slug);
 		const explicitSet = new Set(explicit);
-		const rows: SelectionRow[] = explicit.map((id) =>
-			proxyIds.has(id) ? { id, on: true, reason: "pinned" } : { id, on: false, reason: "not-on-proxy" },
-		);
 		const rest: SelectionRow[] = [];
+		const rows: SelectionRow[] = [];
+		for (const id of explicit) {
+			const own = owner.get(id);
+			if (!proxyIds.has(id)) rows.push({ id, on: false, reason: "not-on-proxy" });
+			else if (own !== undefined && own !== slug) rest.push({ id, on: false, reason: "other-group", by: own });
+			else rows.push({ id, on: true, reason: "pinned" });
+		}
 		for (const [id, api] of pool) {
 			if (explicitSet.has(id)) continue;
 			const own = owner.get(id);

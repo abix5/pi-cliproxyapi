@@ -239,6 +239,42 @@ await test("two patterns match: the group whose name sorts first owns it", () =>
 	assert.equal(row(sel, "custom", "corp-b", "glm-4.7")?.by, "corp-a");
 });
 
+await test("listed in two groups: the first group in config order owns it, the other reads in <group>", () => {
+	// Owner decision 2026-11-30: config order (not name order) for explicit lists.
+	const sel = resolve(
+		cfg(
+			{},
+			{
+				"corp-z": { api: "openai-completions", models: [{ id: "glm-4.7" }] },
+				"corp-a": { api: "openai-completions", models: [{ id: "glm-4.7" }, { id: "glm-5" }] },
+			},
+		),
+		disc({}, [poolEntry("glm-4.7"), poolEntry("glm-5")]),
+	);
+	assert.deepEqual(onIds(sel, "custom", "corp-z"), ["glm-4.7"]);
+	assert.deepEqual(onIds(sel, "custom", "corp-a"), ["glm-5"]);
+	assert.deepEqual(row(sel, "custom", "corp-a", "glm-4.7"), {
+		id: "glm-4.7",
+		on: false,
+		reason: "other-group",
+		by: "corp-z",
+	});
+});
+
+await test("listed in two groups: a group that cannot register does not take it", () => {
+	const sel = resolve(
+		cfg(
+			{},
+			{
+				"corp-x": { api: "bogus-api", models: [{ id: "glm-4.7" }] },
+				"corp-a": { api: "openai-completions", models: [{ id: "glm-4.7" }] },
+			},
+		),
+		disc({}, [poolEntry("glm-4.7")]),
+	);
+	assert.deepEqual(onIds(sel, "custom", "corp-a"), ["glm-4.7"]);
+});
+
 await test("a group that excludes a model does not own it", () => {
 	const sel = resolve(
 		cfg(

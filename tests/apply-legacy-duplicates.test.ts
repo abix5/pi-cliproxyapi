@@ -1,7 +1,10 @@
 // A config without patterns registers exactly what 0.5.0 did, including a
 // hand-written explicit list that names the same model twice. The expected
 // payload below was recorded by running the 0.5.0 apply.ts (commit 56f9618)
-// on this config and catalogue.
+// on this config and catalogue — with one deliberate difference (owner
+// decision 2026-11-30): a model listed in two custom groups is registered
+// once, under the first group in config order. 0.5.0 also sent it as
+// corp-b's model `b`.
 import { done, test } from "./_env.ts";
 
 import assert from "node:assert/strict";
@@ -68,7 +71,7 @@ async function calls(cfg: ProxyConfig) {
 	return out;
 }
 
-await test("no patterns: a model listed twice is registered as 0.5.0 did, both entries", async () => {
+await test("no patterns: a model listed twice in one list is registered as 0.5.0 did; another group's listing is not", async () => {
 	assert.deepEqual(await calls(config(false)), [
 		{
 			name: "openai",
@@ -85,7 +88,6 @@ await test("no patterns: a model listed twice is registered as 0.5.0 did, both e
 				{ id: "glm-4.7", name: "second", contextWindow: 2222 },
 			],
 		},
-		{ name: "corp-b", models: [{ id: "glm-4.7", name: "b", contextWindow: 1000 }] },
 	]);
 });
 
@@ -93,6 +95,7 @@ await test("with patterns: a model is registered at most once per provider, firs
 	const got = (await calls(config(true))) as Array<{ name: string; models: Array<{ id: string; name: string }> }>;
 	assert.deepEqual(got.find((c) => c.name === "openai")?.models.map((m) => m.id), ["gpt-x", "gpt-y"]);
 	assert.deepEqual(got.find((c) => c.name === "corp-a")?.models.map((m) => m.name), ["first"]);
+	assert.equal(got.find((c) => c.name === "corp-b"), undefined, "corp-a, first in config order, owns glm-4.7");
 });
 
 done("apply-legacy-duplicates.test.ts");

@@ -76,7 +76,7 @@ For each provider the extension SHALL register the union of (a) the models of it
 - **THEN** `corp-glm` registers `glm-4.7` with a 200000-token context window
 
 ### Requirement: Configurations without patterns behave as before
-When no provider has `include` or `exclude` patterns, the registered providers, their models, the model order and the model metadata SHALL be identical to those of release 0.5.0 for the same config and catalogue. The extension SHALL NOT introduce a default pattern: not when loading a config, not when creating one in the setup wizard, and not when saving from the hub. Saving the config SHALL NOT add `include` or `exclude` keys to a provider that has no patterns.
+When no provider has `include` or `exclude` patterns, the registered providers, their models, the model order and the model metadata SHALL be identical to those of release 0.5.0 for the same config and catalogue, with one exception: a custom-pool model listed explicitly in more than one custom group SHALL be registered only under the first of them in config order (see "A custom-pool model belongs to at most one custom group"), where 0.5.0 registered it under each. The extension SHALL NOT introduce a default pattern: not when loading a config, not when creating one in the setup wizard, and not when saving from the hub. Saving the config SHALL NOT add `include` or `exclude` keys to a provider that has no patterns.
 
 #### Scenario: Existing config
 - **WHEN** a 0.5.0 config with `"anthropic": { "enabled": true, "models": ["claude-opus-5-5"] }` is loaded and applied against a catalogue that also lists `claude-opus-5-4` and `claude-sonnet-5-5`
@@ -132,7 +132,7 @@ A built-in provider with `enabled: true` SHALL be registered when its explicit l
 - **THEN** `openai` is not registered and the apply report lists it as skipped with a reason
 
 ### Requirement: A custom-pool model belongs to at most one custom group
-A model of the custom pool SHALL be registered under at most one custom group. A group that lists the model explicitly SHALL win over any group that only matches it by pattern. When several groups match it by pattern only, the group whose name sorts first in ordinal string order SHALL register it, and the others SHALL NOT.
+A model of the custom pool SHALL be registered under at most one custom group. A group that lists the model explicitly SHALL win over any group that only matches it by pattern. When several groups list the model explicitly, the first of them in config order whose API can be registered SHALL register it, and in every other group the model's row SHALL be off with the reason `in <group>` naming the owner; this SHALL hold whether or not the config has patterns. When several groups match it by pattern only, the group whose name sorts first in ordinal string order SHALL register it, and the others SHALL NOT.
 
 #### Scenario: Explicit listing beats a pattern
 - **WHEN** `corp-a` has `include: ["*"]` and `corp-glm` lists `glm-4.7` explicitly
@@ -141,6 +141,10 @@ A model of the custom pool SHALL be registered under at most one custom group. A
 #### Scenario: Two patterns match
 - **WHEN** `corp-a` has `include: ["glm-*"]`, `corp-b` has `include: ["*"]`, and the custom pool lists `glm-4.7`
 - **THEN** `glm-4.7` is registered under `corp-a` only
+
+#### Scenario: Listed explicitly in two groups
+- **WHEN** the config, without any pattern, has `corp-z` listing `glm-4.7` and then `corp-a` listing `glm-4.7` and `glm-5`
+- **THEN** `glm-4.7` is registered under `corp-z` only, `corp-a` registers `glm-5`, and in `corp-a` the `glm-4.7` row is off with the reason `in corp-z`
 
 ### Requirement: discoveryExcludes keeps its meaning and precedes provider filters
 The top-level `discoveryExcludes` list SHALL keep its 0.5.0 behaviour and default (`["*:*"]`): it removes matching ids from the catalogue the extension builds itself from the proxy's plain model listing, and it uses the same glob grammar as provider patterns. Provider `include` and `exclude` patterns SHALL select only from the resulting catalogue, so an id removed by `discoveryExcludes`, or omitted by the bridge's own catalogue, SHALL NOT be registered by any `include` pattern. A provider's `exclude` list SHALL affect that provider only and SHALL NOT change the catalogue. The extension SHALL NOT deprecate, rewrite or merge `discoveryExcludes`.

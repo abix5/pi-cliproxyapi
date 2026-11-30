@@ -298,6 +298,18 @@ There is no default pattern: a provider without `include` registers exactly its
 `exclude` keys. Patterns are re-evaluated whenever a catalogue is applied, so a
 new matching model appears after the next refresh without a config edit.
 
+A custom-pool model is registered under **one** custom group. A group that
+lists it in `models` beats groups that only match it by pattern; when several
+groups list it explicitly, the first one in config order registers it and the
+others show it off as `in <group>` in the hub. Among pattern-only matches the
+group whose name sorts first wins.
+
+> **Changed since 0.5.0.** 0.5.0 registered a model listed explicitly in two
+> custom groups under both of them. From 0.6.0 only the first group in config
+> order registers it, also in configs without any pattern. A model listed twice
+> in the same group's `models` is still sent as 0.5.0 sent it when the config
+> has no pattern, and once when it has one.
+
 `discoveryExcludes` (top level, default `["*:*"]`) is a different, earlier
 stage and is not deprecated: it removes ids from the catalogue only when the
 extension builds it from the plain `/v1/models` listing (fallback path; the

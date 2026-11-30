@@ -23,7 +23,9 @@ is rebuilt around that.
   of an included family appears without touching the config.
 - **No behaviour change without patterns.** Existing explicit `models` lists keep working
   exactly as in 0.5.0; no default pattern is introduced by loading, saving or the setup
-  wizard; the config file is never rewritten to add the new keys.
+  wizard; the config file is never rewritten to add the new keys. One deliberate exception
+  (owner decision 2026-11-30): a model listed explicitly in two custom groups registers
+  once, under the first group in config order.
 - **`discoveryExcludes` stays as is** (not deprecated, default `["*:*"]` unchanged). It
   keeps filtering the catalogue itself on the `/v1/models` fallback path and therefore
   precedes provider filters: an id it removes can never be re-added by `include`. It now
@@ -88,7 +90,8 @@ exist in Pi.
   `src/quota-footer.ts`, `index.ts` (width budget, repaint on resize); `src/commands.ts`
   (open the hub on discovery failure).
 - Config: two new optional keys per provider. No migration; a 0.5.0 config loads and
-  behaves identically. Downgrading to 0.5.0 ignores the patterns (explicit lists still
+  behaves identically, except that a model listed in two custom groups registers only
+  under the first. Downgrading to 0.5.0 ignores the patterns (explicit lists still
   work).
 - No bridge or contract change: patterns are evaluated on the client against the catalogue
   the extension already fetches. No new dependency.

@@ -163,6 +163,15 @@ precedence rules drift, and the spec requires preview and registration to agree.
 - A pool model has one owner: an explicit listing beats any pattern; among pattern-only
   matches the group whose name sorts first wins. The loser shows `in <group>` in the hub
   and is named in Diagnostics.
+- Listed explicitly in two groups (owner decision 2026-11-30): the first group in config
+  order that can register owns it; the other group's row is off `in <group>`, exactly like
+  pattern ownership, and flipping it there moves the listing (the existing "take a model
+  from another group" action). This applies with or without patterns, so it is the one
+  deliberate difference from 0.5.0, which registered such a model under both groups. Config
+  order here, unlike the name order for pattern ties, keeps a hand-written duplicate where
+  the user wrote it first; the hub never creates such duplicates (pinning is exclusive).
+  Within one group a duplicate entry is sent as 0.5.0 sent it when the config has no
+  pattern, and once when it has one.
 
 *Alternative.* Config order as tie-break — rejected: JSON object order is fragile under
 hand edits and tools, and the hub already lists groups by name. Registering the model under
