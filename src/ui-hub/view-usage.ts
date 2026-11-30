@@ -86,6 +86,11 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		return renderUsage(doc, { collapsed, showDisabled, verbose, width });
 	}
 	const headers = (body: UsageRow[]) => body.flatMap((r, i) => "provider" in r ? [i] : []);
+	/** Rows [first, end) the focused header owns: an account runs to the next header. */
+	const block = (body: UsageRow[], focus: number[], at: number): [number, number] => {
+		const first = focus[at]!;
+		return [first, body[first]!.kind === "account" ? focus[at + 1] ?? body.length : first + 1];
+	};
 	const render = (width: number, height: number): string[] => {
 		lastWidth = width;
 		lastHeight = height;
@@ -94,8 +99,12 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		cursor = Math.min(cursor, Math.max(0, focus.length - 1));
 		const first = focus[cursor];
 		if (first !== undefined) {
-			const end = body[first]!.kind === "account" ? focus[cursor + 1] ?? body.length : first + 1;
-			offset = Math.min(first, Math.max(offset, end - height));
+			const [, end] = block(body, focus, cursor);
+			// A block taller than the view scrolls within itself; otherwise the
+			// header stays visible and as much of the block as fits is shown.
+			offset = end - first > height
+				? Math.max(first, Math.min(offset, end - height))
+				: Math.min(first, Math.max(offset, end - height));
 		}
 		offset = clampOffset(offset, height, body.length);
 		const lines = body.map((r, i) => `${i === first ? theme.fg("accent", "❯ ") : "  "}${r.text}`);
@@ -119,11 +128,20 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 			if (key("left") || (!key("right") && !collapsed.has(row.provider))) collapsed.add(row.provider);
 			else collapsed.delete(row.provider);
 		} else {
+			// Inside a block taller than the view, line and page keys scroll it
+			// before the cursor moves on, so its last line is reachable.
+			const [first, end] = block(body, focus, cursor);
+			const bottom = end - lastHeight;
+			const tall = end - first > lastHeight;
+			if (tall && (key("down") || key("j")) && offset < bottom) { offset++; return true; }
+			if (tall && (key("up") || key("k")) && offset > first) { offset--; return true; }
+			if (tall && (key("pageDown") || key("f")) && offset < bottom) { offset = Math.min(bottom, offset + lastHeight); return true; }
+			if (tall && (key("pageUp") || key("b")) && offset > first) { offset = Math.max(first, offset - lastHeight); return true; }
 			let next: number;
 			if (key("up") || key("k")) next = cursor - 1;
 			else if (key("down") || key("j")) next = cursor + 1;
-			else if (key("home") || key("g")) next = 0;
-			else if (key("end") || key("shift+g")) next = focus.length - 1;
+			else if (key("home") || key("g")) { next = 0; offset = 0; }
+			else if (key("end") || key("shift+g")) { next = focus.length - 1; offset = Number.MAX_SAFE_INTEGER; }
 			else if (key("pageDown") || key("f")) {
 				next = focus.findIndex(i => i >= focus[cursor]! + lastHeight);
 				if (next < 0) next = focus.length - 1;

@@ -58,4 +58,18 @@ await test("Legend moved: only key reference explains markers and pace", async (
 	const { text, view } = setup(); await loaded(); assert.doesNotMatch(text(), /legend:|routes new requests/);
 	for (const marker of ["●", "⚠", "⊘", "▶", "◆", "↻", "pace", "%/h"]) assert.ok(view.help().legend.includes(marker), marker);
 });
+await test("A tall account scrolls to its last window with Down, PgDn and End, and back up", async () => {
+	const windows = Array.from({ length: 20 }, (_, i) => ({
+		id: `w${i}`, label: `W${String(i + 1).padStart(2, "0")}`, remainingFraction: 0.5, resetTime: "",
+	}));
+	const tall = async () => ({ ...doc, accounts: [{ ...doc.accounts[0]!, groups: windows }] });
+	const H = 13;
+	for (const keys of [Array(40).fill("j"), ["\x1b[6~", "\x1b[6~", "\x1b[6~"], ["\x1b[F"]]) {
+		const { view, text } = setup("anthropic", tall); await loaded(); text(H);
+		for (const k of keys) view.handleInput(k);
+		assert.match(text(H), /W20/, `last window reachable with ${JSON.stringify(keys[0])}`);
+		for (let i = 0; i < 40; i++) view.handleInput("k");
+		assert.match(text(H), /^❯ .*claude/, "Up returns to the group header");
+	}
+});
 done("usage-view.test.ts");
