@@ -154,7 +154,13 @@ Two commands; everything else lives inside the hub as tabs and actions.
 
 ### The `/cliproxy` hub
 
-Global keys: `[` / `]` or `1` `2` `3` switch tabs · `r` refresh discovery + reapply · `e` setup · `s` save · `q` / `Esc` close.
+Use `[` / `]` to cycle through tabs, or jump directly with `1` (Models), `2` (Usage), or `3` (Diagnostics). `Tab` / `Shift+Tab` cycle tabs outside Models; inside Models they move between panels.
+
+Press `?` for all keys and markers on the current tab, including hints that did not fit in the footer. Any key returns to the same tab without firing its action. While typing a filter, `?` and `q` are text instead.
+
+`s` saves the draft, `r` refreshes discovery and reapplies providers, and `e` opens setup. `q`, `Esc`, or `Ctrl+C` closes the hub. If the draft has unsaved changes, the first close warns instead: press `s` to save or `q` again to discard without writing the config.
+
+If discovery fails, the hub opens with the last catalogue cached for the same proxy and API key. The header shows its age (for example, `4:40`). Without a matching cache, Models shows the error; Usage and Diagnostics still open. Press `r` to retry and replace the cached or missing catalogue.
 
 **Models tab** — three panels cycled with `Tab` / arrows:
 
@@ -166,7 +172,7 @@ Extra Models keys: `d` removes a custom group (with confirmation).
 
 **Usage tab** — per-account quota bars with reset countdown, pace, burn per hour and exhaustion forecast; the session's account is marked. `d` shows disabled accounts, `v` shows verbose errors.
 
-**Diagnostics tab** — connectivity, key resolution, and discovery shape.
+**Diagnostics tab** — endpoint and key checks, discovery source, and conflicts. The filter report shows matches per pattern, warns on zero matches, names models owned by another group, and shows whether `discoveryExcludes` applied.
 
 ## Prerequisites
 
