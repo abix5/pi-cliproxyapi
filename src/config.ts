@@ -166,11 +166,42 @@ const DEFAULT_CONFIG: ProxyConfig = {
 	usageCacheTtlMs: 15_000,
 };
 
-/** Validate the whole draft before persisting; invalid disk entries are isolated on load. */
-function normalizeAliases(raw: unknown, cfg: ProxyConfig, strict: boolean): LocalAlias[] {
+export const aliasName = (name: string) =>
+	name.includes("/") ? name : `latest/${name}`;
+export function reservedAliasPrefixes(cfg: ProxyConfig): Set<string> {
+	return new Set([
+		...getProviders(),
+		...Object.keys(cfg.builtinProviders),
+		...Object.keys(cfg.customProviders),
+	]);
+}
+export function aliasIssue(
+	def: LocalAlias,
+	names: Set<string>,
+	reserved: Set<string>,
+): string {
+	const name = typeof def?.name === "string" ? aliasName(def.name) : "";
+	if (!/^[^\s/]+\/[^\s/]+$/.test(name)) return "Name: use a name or prefix/id";
+	if (reserved.has(name.split("/")[0]!))
+		return `Name: ${name.split("/")[0]} is a reserved provider prefix`;
+	if (names.has(name)) return `Name: duplicate alias ${name} already exists`;
+	if (typeof def.provider !== "string" || !def.provider.trim())
+		return "Provider: select a provider";
+	if (typeof def.pattern !== "string" || !def.pattern)
+		return "Pattern: type a model name; * stands for the version";
+	if (/\s/.test(def.pattern)) return "Pattern: model names have no spaces";
+	if (def.pattern.length > MAX_PATTERN_LENGTH)
+		return `Pattern: maximum ${MAX_PATTERN_LENGTH} characters`;
+	return "";
+}
+function normalizeAliases(
+	raw: unknown,
+	cfg: ProxyConfig,
+	strict: boolean,
+): LocalAlias[] {
 	const result: LocalAlias[] = [];
 	const seen = new Set<string>();
-	const reserved = new Set<string>([...getProviders(), ...Object.keys(cfg.builtinProviders), ...Object.keys(cfg.customProviders)]);
+	const reserved = reservedAliasPrefixes(cfg);
 	function invalid(reason: string) {
 		if (strict) throw new Error(reason);
 		log.warn(reason);
@@ -180,13 +211,10 @@ function normalizeAliases(raw: unknown, cfg: ProxyConfig, strict: boolean): Loca
 		return result;
 	}
 	for (const entry of raw) {
-		const name = typeof entry?.name === "string" && !entry.name.includes("/") ? `latest/${entry.name}` : entry?.name;
-		if (typeof name !== "string" || !/^[^\s/]+\/[^\s/]+$/.test(name)) invalid("alias: expected a name or prefix/id");
-		else if (reserved.has(name.split("/")[0]!)) invalid(`alias ${name}: reserved provider prefix`);
-		else if (seen.has(name)) invalid(`duplicate alias ${name}`);
-		else if (typeof entry.provider !== "string" || !entry.provider.trim()) invalid(`alias ${name}: expected provider`);
-		else if (typeof entry.pattern !== "string" || !entry.pattern || /\s/.test(entry.pattern) || entry.pattern.length > MAX_PATTERN_LENGTH) invalid(`alias ${name}: invalid pattern`);
+		const issue = aliasIssue(entry, seen, reserved);
+		if (issue) invalid(issue);
 		else {
+			const name = aliasName(entry.name);
 			seen.add(name);
 			result.push({ name, provider: entry.provider, pattern: entry.pattern });
 		}

@@ -11,7 +11,12 @@ const keys: Record<string, string[]> = {
 		"N/D     create / delete group",
 		"/  o    filter by name / only on",
 	],
-	Aliases: [],
+	Aliases: [
+		"↑↓      select alias",
+		"n/e/d   new / edit / delete",
+		"a enter add suggestion",
+		"A       add all suggested",
+	],
 	Usage: [
 		"↑↓      move",
 		"←→      fold / open",

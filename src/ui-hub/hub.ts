@@ -26,6 +26,7 @@ import {
 	type CatalogueStatus,
 	type HubView,
 } from "./types.ts";
+import { buildAliasesView } from "./view-aliases.ts";
 import { buildDiagnosticsView } from "./view-diagnostics.ts";
 import { buildModelsView, type ModelsView } from "./view-models.ts";
 import { buildUsageView, type UsageView } from "./view-usage.ts";
@@ -100,14 +101,15 @@ export function buildHub(
 		cfg,
 		getDiscovery: () => discovery,
 	});
-	const placeholder = (label: string): HubView => ({
-		id: label.toLowerCase(),
-		label,
-		render: (_w, h) => takeSlice([` ${label}`], 0, h),
-		handleInput: () => false,
-		hints: () => [],
-		help: () => ({ keys: [], legend: "" }),
-	});
+	const aliases = buildAliasesView(
+		cfg,
+		() => discovery,
+		theme,
+		() => {
+			flash = "";
+			models.rebuild();
+		},
+	);
 	const settings = settingsView(
 		cfg,
 		() => firstRun,
@@ -122,13 +124,7 @@ export function buildHub(
 		done();
 	};
 	diagnostics.label = "Diag";
-	const views: HubView[] = [
-		models,
-		placeholder("Aliases"),
-		usage,
-		settings,
-		diagnostics,
-	];
+	const views: HubView[] = [models, aliases, usage, settings, diagnostics];
 	let activeIdx = deps.settings || firstRun ? 3 : 0;
 	const active = (): HubView => views[activeIdx]!;
 
