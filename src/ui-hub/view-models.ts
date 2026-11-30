@@ -12,20 +12,24 @@ import {
 } from "../model-filter.ts";
 import { buildCatalog } from "../ui-picker/catalog.ts";
 import {
-	addPattern,
 	apiCompatible,
 	deletePattern,
-	editPattern,
 	filterModelIds,
 	flipModel,
 	type PatternKind,
-	type PatternResult,
 } from "../ui-picker/mutate.ts";
 import { collectProviders } from "../ui-picker/providers.ts";
 import { confirmRemoveProvider } from "../ui-picker/prompt-confirm.ts";
 import { promptNewProviderName } from "../ui-picker/prompt-name.ts";
 import { pad } from "../ui-picker/render-text.ts";
-import { renderPatternInput, type PreviewMark } from "../ui-picker/rows.ts";
+import {
+	familyGlob,
+	renderRuleForm,
+	ruleIssue,
+	stageRule,
+	type Rule,
+	type RuleForm,
+} from "./models-rule.ts";
 import { columns, heading, reason, strip } from "./models-rows.ts";
 import type {
 	CatalogIndex,
@@ -53,12 +57,6 @@ export interface ModelsView extends HubView {
 	rebuild(): void;
 }
 
-interface Rule {
-	kind: PatternKind;
-	pattern: string;
-	index: number;
-}
-
 export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	const { tui, theme, ctx, cfg } = deps;
 	const onChange = deps.onChange ?? ((): void => {});
@@ -74,13 +72,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	let filterEditing = false;
 	let onOnly = false;
 
-	/** The inline pattern editor; `index` is set when editing a rule. */
-	let input: {
-		kind: PatternKind;
-		index?: number;
-		text: string;
-		error?: string;
-	} | null = null;
+	let input: RuleForm | null = null;
 
 	// ----- derived state ----------------------------------------------------
 	const selectedProvider = (): ProviderEntry | null =>
@@ -117,10 +109,14 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		if (prov.kind === "builtin")
 			return catalog.builtinModelIds.get(prov.name) ?? [];
 		const api = cfg.customProviders[prov.name]?.api ?? prov.api;
-		return deps
-			.getDiscovery()
-			.customPool.filter((m) => apiCompatible(api, m.api))
-			.map((m) => m.id);
+		return [
+			...new Set(
+				deps
+					.getDiscovery()
+					.customPool.filter((m) => apiCompatible(api, m.api))
+					.map((m) => m.id),
+			),
+		];
 	};
 
 	const matchCount = (prov: ProviderEntry, pattern: string): number =>
@@ -167,11 +163,16 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		cursor = Math.max(0, Math.min(cursor, rules.length + items.length - 1));
 	};
 	const refresh = () => {
+		const old = selectedProvider();
 		providers = collectProviders(cfg, catalog);
-		providerCursor = Math.max(
-			0,
-			Math.min(providerCursor, providers.length - 1),
+		const index = providers.findIndex(
+			(p) => p.kind === old?.kind && p.name === old.name,
 		);
+		if (index < 0) input = null;
+		providerCursor =
+			index >= 0
+				? index
+				: Math.max(0, Math.min(providerCursor, providers.length - 1));
 		clamp();
 	};
 	const rebuild = () => {
@@ -179,63 +180,6 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		refresh();
 	};
 	firstModel();
-
-	/** Write the typed pattern into `draft` (the real one or a copy). */
-	const writePattern = (
-		draft: ProxyConfig,
-		prov: ProviderEntry,
-	): PatternResult => {
-		if (!input) return { kind: "unchanged" };
-		return input.index === undefined
-			? addPattern(draft, prov, input.kind, input.text)
-			: editPattern(draft, prov, input.kind, input.index, input.text);
-	};
-
-	/**
-	 * The D4 preview: the resolver run on a copy of the draft with the typed
-	 * pattern written in, diffed against the draft. Every candidate the text
-	 * matches is marked — changed ones as newly on / turning off, unchanged
-	 * ones as already on / stays off (include) or stays on / already off
-	 * (exclude) — so the count and the marks agree. No network access.
-	 */
-	const previewOf = (
-		prov: ProviderEntry,
-		rows: SelectionRow[],
-	): { matches?: number; marks: Map<string, PreviewMark> } => {
-		const marks = new Map<string, PreviewMark>();
-		const text = input?.text.trim() ?? "";
-		if (!input || !text) return { marks };
-		const kind = input.kind;
-		const copy = structuredClone(cfg);
-		writePattern(copy, prov);
-		const next = new Map(
-			rowsOf(resolveSelection(copy, deps.getDiscovery()), prov).map((r) => [
-				r.id,
-				r.on,
-			]),
-		);
-		const matched = new Set(
-			candidatesOf(prov).filter((id) => globMatch(text, id)),
-		);
-		for (const r of rows) {
-			const on = next.get(r.id) ?? false;
-			if (on && !r.on) marks.set(r.id, { on, label: "newly on" });
-			else if (!on && r.on) marks.set(r.id, { on, label: "turning off" });
-			else if (matched.has(r.id))
-				marks.set(r.id, {
-					on,
-					label:
-						kind === "include"
-							? on
-								? "already on"
-								: "stays off"
-							: on
-								? "stays on"
-								: "already off",
-				});
-		}
-		return { matches: matched.size, marks };
-	};
 
 	const changed = (): void => {
 		onChange();
@@ -323,7 +267,11 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				row.reason === "exclude" && row.by === row.id
 					? "space turns it on: removes the exact exclusion"
 					: "space turns it on by hand" +
-						(row.reason === "exclude" ? " · by hand beats rules" : ""),
+						(row.reason === "exclude"
+							? " · by hand beats rules"
+							: familyGlob(row.id)
+								? ` · n makes a rule for every ${familyGlob(row.id)}`
+								: ""),
 			];
 		const trial = structuredClone(cfg),
 			result = flipModel(trial, prov, row, deps.getDiscovery());
@@ -382,8 +330,31 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 					!rulesOf(p).length &&
 					!rowsOf(sel, p).some((r) => r.on || r.reason === "not-on-proxy"),
 			);
-		const preview = prov && input ? previewOf(prov, rows) : undefined;
-		if (start && !input && rows.length) {
+		if (input && prov) {
+			const issue = ruleIssue(cfg, prov, input);
+			let after = rows;
+			if (!issue) {
+				const copy = structuredClone(cfg);
+				stageRule(copy, prov, input);
+				after = rowsOf(resolveSelection(copy, d), prov);
+			}
+			return [
+				pad(top, width),
+				...renderRuleForm(
+					theme,
+					width,
+					height - 1,
+					prov.name,
+					input,
+					issue,
+					rows,
+					after,
+					new Set(candidatesOf(prov)),
+				),
+			];
+		}
+		const effects = new Map<Rule, string>();
+		if (start && rows.length) {
 			body.push(
 				heading(
 					theme,
@@ -391,7 +362,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 					width,
 				),
 				"    space   turn on the model under the cursor",
-				"    i       add a rule: claude-* = every Claude model, now and later",
+				"    n       add a rule: claude-* = every Claude model, now and later",
 				"    2       Aliases: stable names such as latest/opus",
 			);
 		} else {
@@ -412,32 +383,36 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 					width,
 				),
 			);
-			if (input)
-				body.push(
-					renderPatternInput(
-						theme,
-						input.kind,
-						input.text,
-						input.error
-							? { error: input.error }
-							: { matches: preview?.matches },
-						width,
-					),
-				);
-			else if (rules.length && prov)
-				for (const r of rules.slice(ruleScroll, ruleScroll + cap))
+			if (rules.length && prov) {
+				for (const r of rules.slice(ruleScroll, ruleScroll + cap)) {
+					// A rule's marginal effect changes when other rules or pins change.
+					const copy = structuredClone(cfg);
+					deletePattern(copy, prov, r.kind, r.index);
+					const without = new Set(
+						rowsOf(resolveSelection(copy, d), prov)
+							.filter((row) => row.on)
+							.map((row) => row.id),
+					);
+					const count = rows.filter((row) =>
+						r.kind === "include"
+							? row.on && !without.has(row.id)
+							: !row.on && without.has(row.id),
+					).length;
+					const effect = `${r.kind === "include" ? "turns on" : "keeps off"} ${count}`;
+					effects.set(r, effect);
 					body.push(
 						columns(
 							theme,
 							width,
 							r === rule,
 							`${r.kind === "include" ? "+" : "−"} ${r.pattern}`,
-							`${matchCount(prov, r.pattern)} match`,
+							`${matchCount(prov, r.pattern)} match · ${effect}`,
 						),
 					);
-			else
+				}
+			} else
 				body.push(
-					"    none yet · add an include rule, e.g. claude-opus-* for every Opus version",
+					"    none yet · n adds one, e.g. claude-opus-* for every Opus version",
 				);
 		}
 		const cap = Math.max(1, height - body.length - 4);
@@ -458,8 +433,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			),
 		);
 		for (const item of items.slice(modelScroll, modelScroll + cap)) {
-			const mark = preview?.marks.get(item.id),
-				on = mark?.on ?? item.on;
+			const on = item.on;
 			const m = catalog.byId.get(item.id);
 			const warn =
 				prov?.kind === "custom" &&
@@ -470,9 +444,9 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				columns(
 					theme,
 					width,
-					!input && row === item,
+					row === item,
 					`${item.reason === "not-on-proxy" ? "✕" : on ? "●" : "○"} ${item.id}`,
-					mark?.label ?? reason(item) + (warn ? " · ⚠ API mismatch" : ""),
+					reason(item) + (warn ? " · ⚠ API mismatch" : ""),
 				),
 			);
 		}
@@ -493,8 +467,8 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		body.push(heading(theme, "Selected", width));
 		if (rule)
 			body.push(
-				` ${rule.kind} rule · ${rule.pattern}`,
-				" Enter edits · d deletes the rule",
+				` ${rule.pattern} · ${rule.kind} rule · ${effects.get(rule)} models`,
+				" e edit · d delete · s saves and applies",
 			);
 		else if (prov && row) body.push(...selected(prov, row).map((s) => " " + s));
 		while (body.length < height) body.push("");
@@ -527,36 +501,38 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			return true;
 		}
 		if (matchesKey(data, "enter") || matchesKey(data, "return")) {
-			const editing = input;
-			const result = writePattern(cfg, prov);
-			if (result.kind === "rejected") {
-				input.error = result.message;
-				return true;
-			}
+			if (ruleIssue(cfg, prov, input)) return true;
+			const result = stageRule(cfg, prov, input),
+				pattern = input.text.trim(),
+				kind = input.kind;
 			input = null;
-			if (result.kind === "added" || result.kind === "edited") {
-				changed();
-				const pattern = editing.text.trim();
-				const at = rulesOf(prov).findIndex(
-					(r) => r.kind === editing.kind && r.pattern === pattern,
-				);
-				if (at >= 0) cursor = at;
-			}
+			if (result.kind === "edited" || result.kind === "added") changed();
+			const at = rulesOf(prov).findIndex(
+				(r) => r.kind === kind && r.pattern === pattern,
+			);
+			if (at >= 0) cursor = at;
 			return true;
 		}
-		if (matchesKey(data, "backspace") || matchesKey(data, "delete")) {
+		if (matchesKey(data, "up")) input.field = "kind";
+		else if (matchesKey(data, "down")) input.field = "pattern";
+		else if (input.field === "kind") {
+			if (matchesKey(data, "right") || matchesKey(data, "left"))
+				input.kind = input.kind === "include" ? "exclude" : "include";
+		} else if (matchesKey(data, "backspace") || matchesKey(data, "delete"))
 			input.text = input.text.slice(0, -1);
-			input.error = undefined;
-		} else if (printable(data)) {
-			input.text += data;
-			input.error = undefined;
-		}
-		return true; // swallow everything while editing
+		else if (printable(data)) input.text += data;
+		return true;
 	}
-
-	const openInput = (kind: PatternKind, index?: number, text = ""): boolean => {
+	const openInput = (kind: PatternKind, original?: Rule, id?: string) => {
 		if (!selectedProvider()) return false;
-		input = { kind, index, text };
+		const text = original?.pattern ?? (id ? familyGlob(id) : "");
+		input = {
+			kind,
+			original,
+			text,
+			source: id && text ? id : undefined,
+			field: "pattern",
+		};
 		return true;
 	};
 
@@ -592,8 +568,13 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			return true;
 		}
 		const { prov, rule, row } = current();
-		if (matchesKey(data, "enter") || matchesKey(data, "return")) {
-			if (rule) return openInput(rule.kind, rule.index, rule.pattern);
+		if (matchesKey(data, "n")) return openInput("include", undefined, row?.id);
+		if (
+			matchesKey(data, "e") ||
+			matchesKey(data, "enter") ||
+			matchesKey(data, "return")
+		) {
+			if (rule) return openInput(rule.kind, rule);
 			return true;
 		}
 		if (matchesKey(data, "space")) {
@@ -620,8 +601,14 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	const hints = (): KeyHint[] => {
 		if (input)
 			return [
-				{ key: "enter", label: "commit", priority: 0 },
-				{ key: "esc", label: "cancel", priority: 1 },
+				{
+					key: "enter",
+					label: input.original ? "stage edit" : "add rule",
+					priority: 0,
+				},
+				{ key: "↑↓", label: "field", priority: 1 },
+				{ key: "←→", label: "kind", priority: 2 },
+				{ key: "esc", label: "cancel", priority: 3 },
 			];
 		if (filterEditing)
 			return [
@@ -629,11 +616,13 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				{ key: "esc", label: "clear", priority: 1 },
 			];
 		return [
-			rulesOf(selectedProvider())[cursor]
-				? { key: "enter", label: "edit", priority: 0 }
-				: { key: "space", label: "on/off", priority: 0 },
-			{ key: "i", label: "include", priority: 1 },
-			{ key: "x", label: "exclude", priority: 2 },
+			...(rulesOf(selectedProvider())[cursor]
+				? [
+						{ key: "e", label: "edit", priority: 0 },
+						{ key: "d", label: "delete", priority: 1 },
+					]
+				: [{ key: "space", label: "on/off", priority: 0 }]),
+			{ key: "n", label: "new rule", priority: 2 },
 			{ key: "←→", label: "provider", priority: 3 },
 			{ key: "/", label: "filter", priority: 4 },
 		];
@@ -653,7 +642,8 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				"PgUp/PgDn/b/f page",
 				"Space flip model",
 				"i/x include/exclude",
-				"Enter edit rule",
+				"n new rule",
+				"e/Enter edit rule",
 				"d/Delete delete rule",
 				"N new group",
 				"D remove custom group (confirmed)",

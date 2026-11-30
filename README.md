@@ -156,7 +156,7 @@ installing it into CliProxyAPI.
 - **Exclusive model pool** — a model assigned to one group automatically disappears from others, grouped by `owned_by` with type-to-filter (`/`)
 - **Live save state** — the header shows `● unsaved` while you edit and `✓ settings saved` after `s`, no console noise
 - **Model filters** — `include` / `exclude` glob patterns per provider register every served model that matches (e.g. `claude-opus-*`), with a live match preview in the hub
-- **Reworked hub** — Models tab with providers, rules and models panels (flip a model on or off with one key), grouped Usage tab whose summary equals the footer, per-tab `?` key reference, and a footer that refits narrow terminals
+- **Reworked hub** — Models tab with a provider strip, selection reasons and live rule previews, grouped Usage tab whose summary equals the footer, per-tab `?` key reference, and a footer that refits narrow terminals
 - **Settings** — `/cliproxy-setup` opens the connection tab in that same hub.
 
 ## Commands
@@ -178,7 +178,7 @@ Press `?` for all keys and markers on the current tab, including hints that did 
 
 If discovery fails, the hub opens with the last catalogue cached for the same proxy and API key. The header shows its age (for example, `4:40`). Without a matching cache, Models shows the error; Usage and Diagnostics still open. Press `r` to retry and replace the cached or missing catalogue.
 
-**Models tab** — `←` / `→` (`h` / `l`) select a provider. The strip counts enabled/served models. Move through its rules and sorted models with `↑` / `↓` (`k` / `j`); page with `PgUp` / `PgDn` (`b` / `f`). **Selected** explains why the current model is on or off and what `Space` does. `/` filters by id or name; `o` shows only enabled models. `i` / `x` add include/exclude rules, `Enter` edits and `d` / `Delete` removes the focused rule. `Enter` stages an input, `Esc` cancels. `N` creates a custom group; `D` removes the current group after confirmation. Save to apply the draft.
+**Models tab** — `←` / `→` (`h` / `l`) select a provider. The strip counts enabled/served models. Move through its rules and sorted models with `↑` / `↓` (`k` / `j`); page with `PgUp` / `PgDn` (`b` / `f`). **Selected** explains why the current model is on or off and what `Space` does. `/` filters by id or name; `o` shows only enabled models. `n` opens New rule, prefilled with a family pattern on a versioned model. Choose Kind with `↑` then `←` / `→`; `↓` returns to Pattern. Effect distinguishes matches from actual changes, using the loaded catalogue without fetching. An exact id matches only itself; `*` stands for any text. `i` / `x` open an empty include/exclude form. `e` or `Enter` edits and `d` / `Delete` removes the focused rule. `Enter` stages an input, `Esc` cancels. `N` creates a custom group; `D` removes the current group after confirmation. Save to apply the draft.
 
 A missing manual choice is marked `✕ not on proxy`: it never counts, and Space removes it. Includes and excludes never override a manual choice. A kept model supports earlier sessions; turning it off can prevent them resuming.
 
@@ -381,7 +381,7 @@ src/
   ui-picker/        picker building blocks reused by the Models view
     types.ts        shared TS types
     catalog.ts      build a model lookup from discovery
-    providers.ts    resolve the providers shown in the left panel
+    providers.ts    resolve the providers shown in the Models strip
     mutate.ts       attach / detach / claim + pool grouping + display order
     render-text.ts  ANSI-aware pad / truncate
     rows.ts         per-row renderers for left / right panels

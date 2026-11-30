@@ -1,4 +1,4 @@
-// Models tab: providers | rules | models rendered from the resolver, at 80 and
+// Models tab: provider strip, rules and sorted rows from the resolver, at 80 and
 // 120 columns, plus the narrowing keys, empty states and the agreement
 // between what the list shows as on and what a save registers.
 import { done, plain, test } from "./_env.ts";
@@ -403,147 +403,192 @@ await test("Preview agrees with registration for every provider", async () => {
 	assert.equal(fetchCalls, 0);
 });
 
-// ---- 5.3 the inline pattern input and its live preview ---------------------
-
-const typeText = async (t: ReturnType<typeof view>, text: string) => {
-	for (const ch of text) await t.key(ch);
-};
-const inputLine = (lines: string[]) => lines.find((l) => l.includes("█")) ?? "";
-
-await test("Preview narrows as the user types", async () => {
+function solFixture() {
 	const f = fixture();
-	f.discovery.builtinProviders[0]!.models = [
-		"claude-haiku-5-5",
-		"claude-opus-5-4",
-		"claude-opus-5-6",
-		"claude-opus-5-7",
-		"claude-sonnet-5-5",
-	].map(entry);
-	f.cfg.builtinProviders.anthropic = {
-		enabled: true,
-		models: ["claude-haiku-5-5"],
+	f.cfg.proxy = {
+		endpoint: "http://proxy.test/v1",
+		apiKey: "test",
+		providerPrefix: "proxy",
 	};
-	const t = view(f);
-	const before = fetchCalls;
-	await t.key("i");
-	assert.equal(t.v.inputActive?.(), true);
+	f.cfg.customProviders = {};
+	f.discovery.builtinProviders = [
+		{
+			name: "openai",
+			api: "openai-responses",
+			models: [
+				"gpt-6.2-sol",
+				"gpt-6-sol",
+				"gpt-5.6-sol",
+				"gpt-6.1-sol",
+				"gpt-6.1-terra",
+			].map(entry),
+		},
+	];
+	f.cfg.builtinProviders = {
+		openai: { enabled: true, models: ["gpt-5.6-sol"] },
+	};
+	return f;
+}
+const UP = "\x1b[A",
+	DOWN = "\x1b[B",
+	RIGHT = "\x1b[C",
+	ESC = "\x1b";
+await test("New family rule: live ordered net effect, stage, edit kind, save", async () => {
+	const f = solFixture();
+	const h = screen(f);
+	const calls = fetchCalls;
+	h.key("/", "gpt-6.1-sol", "\r", "n");
+	const s = h.text("5.4-new-include");
+	assert.match(s, /New rule for openai/);
+	assert.match(s, /Kind.*‹ \+ include ›/);
+	assert.match(s, /Pattern +gpt-\*-sol█.*gpt-6.1-sol/);
+	assert.match(s, /Effect +4 match · 3 turn on · 1 already on/);
+	const rows = modelRows(s.split("\n"));
+	assert.equal(rows.length, 4);
 	assert.deepEqual(
-		t.v.hints().map((h) => h.label),
-		["commit", "cancel"],
+		rows.map((r) => r.reason),
+		["turns on", "turns on", "turns on", "already on · by hand"],
 	);
-	await typeText(t, "claude-o");
-	assert.match(inputLine(t.lines()), /\+ claude-o█ +0 match/);
-	assert.ok(modelRows(t.lines()).every((r) => r.reason !== "newly on"));
-	await typeText(t, "pus-*");
-	const lines = t.lines();
-	assert.match(inputLine(lines), /\+ claude-opus-\*█ +3 match/);
-	assert.deepEqual(
-		modelRows(lines)
-			.filter((r) => r.reason === "newly on")
-			.map((r) => r.id),
-		["claude-opus-5-4", "claude-opus-5-6", "claude-opus-5-7"],
+	assert.match(s, /1 other model does not match/);
+	assert.match(s, /enter add rule.*↑↓ field.*←→ kind.*esc cancel/);
+	assert.doesNotMatch(s, /unsaved|q close/);
+	h.key("\r");
+	assert.match(h.text(), /▶ \+ gpt-\*-sol +4 match · turns on 3/);
+	assert.match(h.text(), /on save: \+3 models/);
+	h.key("e", UP, RIGHT, DOWN);
+	const edit = h.text("5.4-edit-rule");
+	assert.match(edit, /Edit rule for openai/);
+	assert.match(edit, /‹ − exclude ›/);
+	assert.match(edit, /4 match · 3 turn off · 1 stays on/);
+	assert.deepEqual(f.cfg.builtinProviders.openai!.include, ["gpt-*-sol"]);
+	h.key(ESC);
+	assert.match(h.text(), /▶ \+ gpt-\*-sol/);
+	h.key("n", UP, RIGHT, DOWN, "gpt-6*");
+	assert.match(
+		h.text("5.4-new-exclude"),
+		/4 match · 3 turn off · 1 already off/,
 	);
-	assert.equal(fetchCalls, before, "typing never fetches");
-	assert.equal(t.changes(), 0, "typing never changes the draft");
-	assert.equal(f.cfg.builtinProviders.anthropic!.include, undefined);
-	await t.key("\r");
-	const after = t.lines().join("\n");
-	assert.match(after, /\+ claude-opus-\* +3 match/);
-	assert.deepEqual(f.cfg.builtinProviders.anthropic!.include, [
-		"claude-opus-*",
+	h.key("\r");
+	const both = h.text();
+	assert.match(both, /gpt-\*-sol +4 match · turns on 0/);
+	assert.match(both, /▶ − gpt-6\* +4 match · keeps off 3/);
+	h.key("d");
+	assert.match(h.text(), /gpt-\*-sol +4 match · turns on 3/);
+	assert.equal(fetchCalls, calls);
+	h.key("s");
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(loadConfig().builtinProviders.openai!.include, [
+		"gpt-*-sol",
 	]);
-	assert.equal(f.cfg.builtinProviders.anthropic!.enabled, true);
-	assert.equal(t.changes(), 1);
-	assert.equal(t.v.inputActive?.(), false);
-	assert.equal(fetchCalls, before);
+	assert.match(h.text(), /✓ saved/);
 });
-
-await test("Preview marks every match: newly on, already on, stays off", async () => {
-	const f = fixture();
-	f.discovery.builtinProviders[0]!.models = [
-		"alpha-one",
-		"alpha-preview",
-		"alpha-two",
-		"zeta",
-	].map(entry);
-	f.cfg.builtinProviders.anthropic = {
-		enabled: true,
-		models: ["alpha-one"],
-		exclude: ["*-preview"],
-	};
+await test("Empty, future, duplicate, exact and overlong text are diagnosed while typing", async () => {
+	const f = solFixture();
 	const t = view(f);
-	await t.key("i");
-	await typeText(t, "alpha-*");
-	const lines = t.lines();
-	assert.match(inputLine(lines), /\+ alpha-\*█ +3 match/);
-	const rows = new Map(
-		modelRows(lines).map((r) => [r.id, `${r.on ? "on" : "off"} ${r.reason}`]),
-	);
-	assert.equal(rows.get("alpha-two"), "on newly on");
-	assert.equal(rows.get("alpha-one"), "on already on");
-	assert.equal(rows.get("alpha-preview"), "off stays off");
-	assert.equal(rows.get("zeta"), "off ", "a non-match is not marked");
-	assert.equal(t.changes(), 0);
-});
-
-await test("Preview of an exclude pattern", async () => {
-	const f = fixture();
-	f.cfg.builtinProviders.anthropic!.exclude = [];
-	const t = view(f);
-	assert.equal(
-		modelRows(t.lines()).find((r) => r.id === "claude-opus-5-7-preview")!
-			.reason,
-		"+ claude-opus-*",
-	);
-	await t.key("x");
-	await typeText(t, "*-preview");
-	const lines = t.lines();
-	assert.match(inputLine(lines), /− \*-preview█ +1 match/);
-	const marked = modelRows(lines).filter((r) => r.reason === "turning off");
-	assert.deepEqual(
-		marked.map((r) => `${r.id} ${r.on}`),
-		["claude-opus-5-7-preview false"],
-	);
-	assert.deepEqual(f.cfg.builtinProviders.anthropic!.exclude, []);
-});
-
-await test("Cancel restores the list and leaves the draft unchanged", async () => {
-	const f = fixture();
-	const t = view(f);
-	const draft = JSON.stringify(f.cfg);
-	const before = t.lines();
-	await t.key("i");
-	await typeText(t, "claude-*");
-	assert.notDeepEqual(t.lines(), before);
-	await t.key("\x1b");
-	assert.equal(JSON.stringify(f.cfg), draft);
-	assert.equal(t.changes(), 0);
-	// Focus moved to the rules panel; the model list itself is as before.
-	assert.deepEqual(modelRows(t.lines()), modelRows(before));
-});
-
-await test("Edit a rule in place; an over-long pattern keeps the input open", async () => {
-	const t = view();
-	await t.key("k", "k", "\r"); // rules panel, edit `+ claude-opus-*`
-	assert.match(inputLine(t.lines()), /\+ claude-opus-\*█ +2 match/);
-	await t.key("\x7f", "\x7f");
-	await typeText(t, "*");
-	assert.match(inputLine(t.lines()), /\+ claude-opus\*█ +2 match/);
-	await typeText(t, "x".repeat(130));
+	const text = (w = 80) => t.lines(w, 14).join("\n");
+	const calls = fetchCalls;
+	await t.key("i", "\r");
+	assert.match(text(), /Pattern.*\* = any text/);
+	assert.match(text(), /nothing yet/);
+	assert.equal(t.v.inputActive?.(), true);
+	await t.key("future-*");
+	assert.match(text(), /matches nothing today.*future models/);
+	await t.key("\r", "n", "future-*");
+	assert.match(text(), /already exists for openai/);
 	await t.key("\r");
 	assert.equal(t.v.inputActive?.(), true);
-	assert.match(inputLine(t.lines()), /128/);
-	for (const w of [58, 80, 120])
-		assert.ok(
-			t.lines(w).every((l) => visibleWidth(l) === w),
-			`input at ${w}`,
-		);
-	assert.deepEqual(t.f.cfg.builtinProviders.anthropic!.include, [
-		"claude-opus-*",
-	]);
-	await t.key("\x1b", "d"); // delete the focused rule
-	assert.deepEqual(t.f.cfg.builtinProviders.anthropic!.include, []);
 	assert.equal(t.changes(), 1);
+	await t.key(ESC, "n", "gpt-6.1-sol");
+	assert.match(text(), /1 match · 1 turns on.*exactly this one model/);
+	await t.key("x".repeat(130), "\r");
+	assert.match(text(), /128/);
+	for (const w of [58, 78, 118])
+		assert.ok(t.lines(w, 14).every((l) => visibleWidth(l) === w));
+	await t.key(ESC);
+	assert.equal(t.changes(), 1);
+	assert.equal(fetchCalls, calls);
+});
+await test("At 80×24 a nonversioned row opens an empty labelled form; literals update Effect immediately", () => {
+	const f = solFixture();
+	f.cfg.builtinProviders = {};
+	f.discovery.builtinProviders[0]!.models = [
+		entry("aurora"),
+		entry("aurora-preview"),
+	];
+	const h = screen(f);
+	assert.match(h.text("5.3-onboarding"), /Start here/);
+	h.key("n");
+	assert.match(h.text("5.4-empty"), /Effect +nothing yet/);
+	h.key("aurora");
+	assert.match(
+		h.text("5.4-exact"),
+		/1 match · 1 turns on.*exactly this one model/,
+	);
+	h.key("-");
+	assert.match(h.text("5.4-future"), /matches nothing today/);
+	h.key("*");
+	assert.match(h.text(), /1 match · 1 turns on/);
+	h.key("\r", "n", "aurora-*");
+	assert.match(h.text("5.4-duplicate"), /already exists/);
+	h.key("a".repeat(129));
+	assert.match(h.text("5.4-overlong"), /128/);
+	h.key(ESC);
+	assert.match(h.text(), /▶ \+ aurora-\*/);
+});
+await test("Repeated catalogue ids count once in the form, provider strip and staged rule", async () => {
+	const f = solFixture();
+	f.cfg.builtinProviders = {};
+	f.discovery.builtinProviders[0]!.models = [entry("z-1"), entry("z-1")];
+	const t = view(f);
+	assert.match(t.lines().join("\n"), /openai 0\/1/);
+	await t.key("n");
+	assert.match(t.lines().join("\n"), /1 match · 1 turns on/);
+	await t.key("\r");
+	assert.match(t.lines().join("\n"), /z-\* +1 match · turns on 1/);
+});
+await test("A catalogue refresh must not redirect an open rule form to a different provider", async () => {
+	const f = solFixture(),
+		t = view(f);
+	await t.key("n");
+	f.discovery.builtinProviders.unshift({
+		name: "anthropic",
+		api: "anthropic-messages",
+		models: [entry("other")],
+	});
+	t.v.rebuild();
+	assert.match(t.lines().join("\n"), /New rule for openai/);
+	await t.key("\r");
+	assert.deepEqual(f.cfg.builtinProviders.openai!.include, ["gpt-*-sol"]);
+	assert.equal(f.cfg.builtinProviders.anthropic, undefined);
+});
+await test("Editing kind is atomic; an existing opposite-kind rule is not overwritten", async () => {
+	const f = solFixture();
+	f.cfg.builtinProviders.openai!.include = ["gpt-6*"];
+	f.cfg.builtinProviders.openai!.exclude = ["gpt-6*"];
+	const t = view(f);
+	await t.key("k", "k", "\r", UP, RIGHT, "\r");
+	assert.match(t.lines().join("\n"), /already exists/);
+	assert.equal(t.changes(), 0);
+	await t.key(DOWN, "-sol", "\r");
+	assert.deepEqual(f.cfg.builtinProviders.openai!.include, []);
+	assert.deepEqual(f.cfg.builtinProviders.openai!.exclude, [
+		"gpt-6*",
+		"gpt-6*-sol",
+	]);
+	assert.match(t.lines().join("\n"), /▶ − gpt-6\*-sol/);
+});
+await test("Include enables a previously disabled provider and editing reports changed nonmatches", async () => {
+	const f = solFixture();
+	f.cfg.builtinProviders.openai = { enabled: false, models: [] };
+	const t = view(f);
+	await t.key("i", "gpt-6*", "\r");
+	assert.equal(f.cfg.builtinProviders.openai.enabled, true);
+	await t.key("e", "-sol");
+	const text = t.lines(80, 30).join("\n");
+	assert.match(text, /gpt-6.1-terra +turns off/);
+	assert.doesNotMatch(text, /gpt-6.1-terra +already off/);
+	await t.key(ESC);
+	assert.deepEqual(f.cfg.builtinProviders.openai.include, ["gpt-6*"]);
 });
 
 // ---- 5.4 existing flows inside the new view --------------------------------
