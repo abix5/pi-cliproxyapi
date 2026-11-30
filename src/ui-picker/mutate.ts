@@ -3,7 +3,18 @@
 
 import type { Api } from "@earendil-works/pi-ai";
 
-import type { CustomProviderModelConfig, ProxyConfig } from "../config.ts";
+import type {
+	CustomProviderModelConfig,
+	ModelFilterConfig,
+	ProxyConfig,
+} from "../config.ts";
+import type { Discovery } from "../fetch-models.ts";
+import {
+	MAX_PATTERN_LENGTH,
+	resolveSelection,
+	type SelectionRow,
+} from "../model-filter.ts";
+import { buildCatalog } from "./catalog.ts";
 import type { CatalogIndex, ModelEntry, ProviderEntry } from "./types.ts";
 
 /** model id \u2192 custom-provider slug that has claimed it (single owner). */
@@ -169,4 +180,164 @@ export function poolDisplayOrder(
 ): string[] {
 	const ids = filterModelIds(poolFor(cfg, prov, catalog), catalog, filter);
 	return groupPoolByOwnedBy(ids, catalog).flatMap((g) => g.ids);
+}
+
+// --------------------------------------------------------------------------- filters
+
+/** The rows the resolver returns for one provider of the draft. */
+export function providerRows(
+	cfg: ProxyConfig,
+	prov: Pick<ProviderEntry, "kind" | "name">,
+	discovery: Discovery,
+): SelectionRow[] {
+	const sel = resolveSelection(cfg, discovery);
+	return (prov.kind === "builtin" ? sel.builtin : sel.custom).get(prov.name) ?? [];
+}
+
+function filterEntry(
+	cfg: ProxyConfig,
+	prov: Pick<ProviderEntry, "kind" | "name">,
+): ModelFilterConfig | undefined {
+	return prov.kind === "builtin"
+		? cfg.builtinProviders[prov.name]
+		: cfg.customProviders[prov.name];
+}
+
+function modelEntryFor(id: string, discovery: Discovery): ModelEntry {
+	return (
+		buildCatalog(discovery).byId.get(id) ?? {
+			id,
+			name: id,
+			suggestedApi: "openai-completions",
+			reasoning: false,
+			contextWindow: 0,
+			maxTokens: 0,
+		}
+	);
+}
+
+/**
+ * Flip one model of the draft with the smallest change (models-view spec,
+ * "One key flips a model on or off"). Patterns the user wrote are never
+ * rewritten; only exact-id `exclude` entries are added or removed.
+ * A pinned model the proxy no longer serves has nothing to turn on; flipping
+ * it drops the stale pin.
+ */
+export function flipModel(
+	cfg: ProxyConfig,
+	prov: ProviderEntry,
+	row: SelectionRow,
+	discovery: Discovery,
+): void {
+	const isOn = () =>
+		providerRows(cfg, prov, discovery).find((r) => r.id === row.id)?.on === true;
+	const pin = () => attachModel(cfg, prov, modelEntryFor(row.id, discovery));
+
+	if (row.on) {
+		if (row.reason === "pinned") detachModel(cfg, prov, row.id);
+		if (isOn()) {
+			const entry = filterEntry(cfg, prov);
+			if (entry && !entry.exclude?.includes(row.id))
+				entry.exclude = [...(entry.exclude ?? []), row.id];
+		}
+		return;
+	}
+	if (row.reason === "not-on-proxy") {
+		detachModel(cfg, prov, row.id);
+		return;
+	}
+	if (row.reason === "exclude" && row.by === row.id) {
+		const entry = filterEntry(cfg, prov);
+		if (entry?.exclude) entry.exclude = entry.exclude.filter((p) => p !== row.id);
+		if (prov.kind === "builtin" && entry) (entry as { enabled: boolean }).enabled = true;
+		if (isOn()) return;
+	}
+	// none, wildcard exclude, other group, api mismatch, disabled provider.
+	pin();
+}
+
+export type PatternKind = "include" | "exclude";
+
+export type PatternResult =
+	| { kind: "added" | "edited" | "deleted" }
+	| { kind: "unchanged" | "cancelled" }
+	| { kind: "rejected"; message: string };
+
+function checkPattern(text: string): PatternResult | string {
+	const pattern = text.trim();
+	if (!pattern) return { kind: "cancelled" };
+	if (pattern.length > MAX_PATTERN_LENGTH)
+		return {
+			kind: "rejected",
+			message: `pattern longer than ${MAX_PATTERN_LENGTH} characters`,
+		};
+	return pattern;
+}
+
+function ensureEntry(
+	cfg: ProxyConfig,
+	prov: ProviderEntry,
+): ModelFilterConfig {
+	if (prov.kind === "builtin") {
+		cfg.builtinProviders[prov.name] ??= { enabled: false, models: [] };
+		return cfg.builtinProviders[prov.name]!;
+	}
+	cfg.customProviders[prov.name] ??= { api: prov.api, models: [] };
+	return cfg.customProviders[prov.name]!;
+}
+
+/**
+ * Add an include / exclude pattern. Empty text cancels, a pattern the list
+ * already holds leaves it unchanged, one over MAX_PATTERN_LENGTH is rejected.
+ * An include on a built-in provider enables it.
+ */
+export function addPattern(
+	cfg: ProxyConfig,
+	prov: ProviderEntry,
+	kind: PatternKind,
+	text: string,
+): PatternResult {
+	const checked = checkPattern(text);
+	if (typeof checked !== "string") return checked;
+	const entry = ensureEntry(cfg, prov);
+	const list = entry[kind] ?? [];
+	if (list.includes(checked)) return { kind: "unchanged" };
+	entry[kind] = [...list, checked];
+	if (kind === "include" && prov.kind === "builtin")
+		cfg.builtinProviders[prov.name]!.enabled = true;
+	return { kind: "added" };
+}
+
+/** Replace the pattern at `index`; same rules as addPattern. */
+export function editPattern(
+	cfg: ProxyConfig,
+	prov: ProviderEntry,
+	kind: PatternKind,
+	index: number,
+	text: string,
+): PatternResult {
+	const checked = checkPattern(text);
+	if (typeof checked !== "string") return checked;
+	const entry = ensureEntry(cfg, prov);
+	const list = entry[kind] ?? [];
+	if (index < 0 || index >= list.length) return { kind: "unchanged" };
+	if (list.includes(checked)) return { kind: "unchanged" };
+	entry[kind] = list.map((p, i) => (i === index ? checked : p));
+	if (kind === "include" && prov.kind === "builtin")
+		cfg.builtinProviders[prov.name]!.enabled = true;
+	return { kind: "edited" };
+}
+
+/** Remove the pattern at `index`. */
+export function deletePattern(
+	cfg: ProxyConfig,
+	prov: ProviderEntry,
+	kind: PatternKind,
+	index: number,
+): PatternResult {
+	const entry = filterEntry(cfg, prov);
+	const list = entry?.[kind] ?? [];
+	if (!entry || index < 0 || index >= list.length) return { kind: "unchanged" };
+	entry[kind] = list.filter((_, i) => i !== index);
+	return { kind: "deleted" };
 }
