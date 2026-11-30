@@ -152,17 +152,32 @@ export function buildHub(
 		flash = theme.fg("dim", "refreshing\u2026");
 		tui.requestRender();
 		try {
+			const endpoint = cfg.proxy.endpoint;
 			const key = resolveConfigValue(cfg.proxy.apiKey);
 			discovery = await fetchDiscovery(cfg, key);
 			catalogueStatus = { kind: "live" };
 			models.rebuild();
 			// The preview uses the fresh catalogue with the draft, but only the
-			// saved config is registered: nothing in an unsaved draft goes live.
-			const rep = await applyAll(pi, dirty ? loadConfig() : cfg, discovery);
-			flash = theme.fg(
-				"success",
-				`\u2713 refreshed \u00b7 ${rep.registered.length} providers (${discovery.source})`,
-			);
+			// config saved NOW is registered: nothing in an unsaved draft goes
+			// live, and a save made elsewhere since the hub opened is not undone.
+			// A catalogue fetched for other proxy settings than the saved ones
+			// is not applied at all.
+			const saved = loadConfig();
+			if (
+				saved.proxy.endpoint !== endpoint ||
+				resolveConfigValue(saved.proxy.apiKey) !== key
+			) {
+				flash = theme.fg(
+					"warning",
+					"\u2713 refreshed \u00b7 not applied: saved proxy settings changed",
+				);
+			} else {
+				const rep = await applyAll(pi, saved, discovery);
+				flash = theme.fg(
+					"success",
+					`\u2713 refreshed \u00b7 ${rep.registered.length} providers (${discovery.source})`,
+				);
+			}
 		} catch (e) {
 			refreshError = `refresh failed: ${(e as Error).message}`;
 			flash = theme.fg("error", refreshError);

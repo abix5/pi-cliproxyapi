@@ -254,7 +254,12 @@ today when the id is deleted from the list.
 - **Refresh with unsaved edits (owner decision 2026-11-30).** `r` fetches a fresh
   catalogue, re-renders the draft against it, and registers the *saved* config (re-read
   from disk), never the draft; the draft and the `● unsaved` marker stay until `s` or a
-  discarding close. Nothing in an unsaved draft goes live.
+  discarding close. Nothing in an unsaved draft goes live. The saved config is re-read
+  after the fetch also when the hub is clean, so a save made by another session since the
+  hub opened is not undone; when the saved endpoint or key no longer match the ones the
+  catalogue was fetched with, nothing is applied (`✓ refreshed · not applied: saved proxy
+  settings changed`). The periodic refresh goes through the same single-flight refresher
+  as boot revalidation and the alias pin, which re-reads the config after the fetch.
 
 Sketch at 80 columns (illustrative, not pixel-exact):
 

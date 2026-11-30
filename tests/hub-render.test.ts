@@ -222,6 +222,71 @@ await test("refresh registers the saved config, never the unsaved draft, and kee
 		globalThis.fetch = before;
 	}
 });
+
+await test("refresh in a clean hub registers what is saved now, not the copy loaded when it opened", async () => {
+	const data = fixture();
+	saveConfig(data.cfg);
+	const registered = new Map<string, string[]>();
+	const pi = {
+		registerProvider(name: string, c: { models?: Array<{ id: string }> }) {
+			registered.set(name, (c.models ?? []).map((m) => m.id));
+		},
+		unregisterProvider(name: string) {
+			registered.delete(name);
+		},
+	} as unknown as ExtensionAPI;
+	const h = buildHub({ ...data, ctx, pi, tui: { rows: 24, requestRender() {} }, theme, done() {} });
+	// Another session saves a config without alpha's pin while this hub is open.
+	const saved = loadConfig();
+	saved.customProviders.alpha!.models = [];
+	saveConfig(saved);
+	const before = globalThis.fetch;
+	globalThis.fetch = async (url) =>
+		String(url).endsWith("/v1/models")
+			? Response.json({ data: ["pin", "a-0"].map((id) => ({ id, owned_by: "test" })) })
+			: new Response(null, { status: 404 });
+	try {
+		h.handleInput("r");
+		for (let i = 0; i < 200 && !/refreshed/.test(plain(h.render(80)[1]!)); i++)
+			await new Promise((r) => setImmediate(r));
+		assert.deepEqual(registered.get("alpha"), ["a-0"], "the pin removed on disk is not registered");
+	} finally {
+		globalThis.fetch = before;
+	}
+});
+
+await test("refresh does not apply when the saved proxy changed during the request", async () => {
+	const data = fixture();
+	saveConfig(data.cfg);
+	const registered = new Map<string, string[]>();
+	const pi = {
+		registerProvider(name: string, c: { models?: Array<{ id: string }> }) {
+			registered.set(name, (c.models ?? []).map((m) => m.id));
+		},
+		unregisterProvider(name: string) {
+			registered.delete(name);
+		},
+	} as unknown as ExtensionAPI;
+	const h = buildHub({ ...data, ctx, pi, tui: { rows: 24, requestRender() {} }, theme, done() {} });
+	const before = globalThis.fetch;
+	globalThis.fetch = async (url) => {
+		if (!String(url).endsWith("/v1/models")) return new Response(null, { status: 404 });
+		// Another session switches the key while this catalogue is in flight.
+		const saved = loadConfig();
+		saved.proxy.apiKey = "another-key";
+		saveConfig(saved);
+		return Response.json({ data: ["pin", "a-0"].map((id) => ({ id, owned_by: "test" })) });
+	};
+	try {
+		h.handleInput("r");
+		for (let i = 0; i < 200 && !/refreshed|refresh failed/.test(plain(h.render(80)[1]!)); i++)
+			await new Promise((r) => setImmediate(r));
+		assert.equal(registered.size, 0, "a catalogue fetched with the old key is not registered");
+		assert.match(plain(h.render(80)[1]!), /refreshed.*not applied/);
+	} finally {
+		globalThis.fetch = before;
+	}
+});
 // Exercise the actual slash command, namespace lookup, and overlay factory.
 async function openOffline(
 	cached: boolean,
