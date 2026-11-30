@@ -151,6 +151,35 @@ await test("model retired: a pattern-only model the catalogue drops is no longer
 	assert.deepEqual(f.ids("anthropic"), ["claude-opus-5-5"]);
 });
 
+await test("last model retired or excluded: the provider is no longer registered", async () => {
+	const f = fakePi();
+	f.pi.registerProvider("someone-else", { models: [{ id: "x" }] });
+	await applyAll(
+		f.pi as never,
+		loaded(),
+		catalogue(["claude-opus-5-5"], ["gpt-6.1-sol"], [pool("glm-4.7", 200_000)]),
+	);
+	assert.deepEqual(f.ids("corp-glm"), ["glm-4.7"]);
+	assert.deepEqual(f.ids("anthropic"), ["claude-opus-5-5"]);
+	// Retired from the catalogue: the custom pool and anthropic's opus are gone.
+	const report = await applyAll(f.pi as never, loaded(), catalogue(["claude-sonnet-5-5"], ["gpt-6.1-sol"]));
+	assert.ok(report.skipped.some((s) => s.provider === "corp-glm"));
+	assert.equal(f.registered.has("corp-glm"), false, "retired pool model unregistered");
+	assert.equal(f.registered.has("anthropic"), false, "retired built-in model unregistered");
+	assert.deepEqual(f.ids("openai"), ["gpt-6.1-sol"], "still-selected provider kept");
+	// Excluded / group removed in the saved config.
+	const cfg = loaded();
+	cfg.builtinProviders.openai = { enabled: true, models: [], include: ["gpt-*-sol"], exclude: ["gpt-6.1-sol"] };
+	delete cfg.customProviders["corp-glm"];
+	await applyAll(f.pi as never, loaded(), catalogue([], ["gpt-6.1-sol"], [pool("glm-4.7", 200_000)]));
+	assert.deepEqual(f.ids("corp-glm"), ["glm-4.7"]);
+	await applyAll(f.pi as never, cfg, catalogue([], ["gpt-6.1-sol"], [pool("glm-4.7", 200_000)]));
+	assert.equal(f.registered.has("openai"), false, "last model excluded");
+	assert.equal(f.registered.has("corp-glm"), false, "removed group");
+	assert.deepEqual(f.ids("someone-else"), ["x"], "providers this extension never registered are untouched");
+	assert.equal(f.setModelCalls.length, 0);
+});
+
 await test("pattern-selected models take catalogue metadata and overrides", async () => {
 	const f = fakePi();
 	await applyAll(

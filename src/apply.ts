@@ -29,6 +29,26 @@ import { resolveSelection, type SelectionRow } from "./model-filter.ts";
 /** Pattern-selected ids of the previous apply, per provider, to log new ones. */
 let lastPatternSelected = new Map<string, Set<string>>();
 
+/**
+ * Providers the previous apply registered, per extension handle. Pi replaces
+ * a provider's models only when it is registered again, so a provider that
+ * now selects nothing (last model retired or excluded, group removed) is
+ * unregistered explicitly. Only names this extension registered are touched;
+ * `latest` is reconciled by the alias code.
+ */
+const lastRegistered = new WeakMap<object, Set<string>>();
+
+function unregisterStale(pi: ExtensionAPI, now: ReadonlySet<string>): void {
+	for (const name of lastRegistered.get(pi) ?? []) {
+		if (now.has(name)) continue;
+		pi.unregisterProvider(name);
+		log.info(`${name}: unregistered — it no longer selects any model`);
+	}
+	const kept = new Set(now);
+	kept.delete(ALIAS_PROVIDER);
+	lastRegistered.set(pi, kept);
+}
+
 function hasPatterns(list: readonly string[] | undefined): boolean {
 	return Array.isArray(list) && list.length > 0;
 }
@@ -356,6 +376,8 @@ export async function applyAll(
 			api: c.api,
 		});
 	}
+
+	unregisterStale(pi, new Set(registeredModels.keys()));
 
 	// -------- `latest/*` aliases, mirroring models registered above
 	if (
