@@ -1,28 +1,34 @@
-// Models view — the three-panel picker, rewritten as a body-only hub view.
+// Models view — providers | rules | models.
 //
-//   \u2502 providers      \u2502 assigned to <prov> \u2502
-//   \u2502 list \u2026         \u251c\u2500 available pool \u2500\u2500\u2524
-//   \u2502                \u2502 grouped by owned_by \u2502
+//   │ providers ─────│ rules · anthropic ──────────────────── │
+//   │▶ B anthropic  4│   + claude-opus-*              3 match │
+//   │  C corp-glm   0│ models ── 4 on · 5 off ─────────────── │
+//   │  ＋ new group… │ ▶ ● claude-haiku-5-5            pinned │
 //
-// Bug fix vs. the old picker: navigation + activation index the pool through a
-// SINGLE ordering (poolDisplayOrder = flatten(groupPoolByOwnedBy(poolFor))),
-// the exact order the renderer iterates. The highlighted row therefore always
-// maps to the model that gets toggled.
+// Every state and reason comes from resolveSelection, the resolver that
+// registration and Diagnostics use, so what the list shows as on is what a
+// save registers. Navigation and activation index the model list through one
+// ordering (displayItems), the order the renderer iterates.
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
 
-import type { ProxyConfig } from "../config.ts";
+import type { ModelFilterConfig, ProxyConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
+import {
+	globMatch,
+	resolveSelection,
+	type Selection,
+	type SelectionRow,
+} from "../model-filter.ts";
 import { buildCatalog } from "../ui-picker/catalog.ts";
 import {
 	apiCompatible,
-	assignedIdsFor,
-	attachModel,
-	detachModel,
+	deletePattern,
 	filterModelIds,
+	flipModel,
 	groupPoolByOwnedBy,
-	poolFor,
+	type PatternKind,
 } from "../ui-picker/mutate.ts";
 import { collectProviders } from "../ui-picker/providers.ts";
 import { confirmRemoveProvider } from "../ui-picker/prompt-confirm.ts";
@@ -32,18 +38,18 @@ import {
 	renderEmpty,
 	renderModelRow,
 	renderNewProviderRow,
-	renderPanelHeader,
+	renderPanelBar,
 	renderProviderRow,
+	renderRuleRow,
 	renderSubheader,
 } from "../ui-picker/rows.ts";
 import type {
 	CatalogIndex,
 	OverlayTui,
-	PanelId,
 	ProviderEntry,
 	Theme,
 } from "../ui-picker/types.ts";
-import { clampScroll, takeSlice, visibleWidth } from "./shell.ts";
+import { clampScroll, type KeyHint, takeSlice } from "./shell.ts";
 import type { HubView } from "./types.ts";
 
 export interface ModelsViewDeps {
@@ -52,7 +58,7 @@ export interface ModelsViewDeps {
 	ctx: ExtensionCommandContext;
 	cfg: ProxyConfig;
 	getDiscovery: () => Discovery;
-	/** Called whenever the user mutates the config (attach/detach/new/delete). */
+	/** Called whenever the user mutates the draft. */
 	onChange?: () => void;
 }
 
@@ -61,6 +67,24 @@ export interface ModelsView extends HubView {
 	rebuild(): void;
 }
 
+type Focus = "providers" | "rules" | "models";
+const PANELS: Focus[] = ["providers", "rules", "models"];
+
+interface Rule {
+	kind: PatternKind;
+	pattern: string;
+	index: number;
+}
+
+interface Item {
+	row: SelectionRow;
+	/** Owner label of a custom-pool row; undefined for built-in rows. */
+	group?: string;
+}
+
+/** Visible rule rows (the panel scrolls beyond that). */
+const RULE_ROWS = 4;
+
 export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	const { tui, theme, ctx, cfg } = deps;
 	const onChange = deps.onChange ?? ((): void => {});
@@ -68,44 +92,119 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	let catalog: CatalogIndex = buildCatalog(deps.getDiscovery());
 	let providers: ProviderEntry[] = collectProviders(cfg, catalog);
 
-	let focus: PanelId = "providers";
+	let focus: Focus = "providers";
 	let providerCursor = 0;
-	let assignedCursor = 0;
-	let poolCursor = 0;
+	let ruleCursor = 0;
+	let modelCursor = 0;
 	let providerScroll = 0;
-	let assignedScroll = 0;
-	let poolScroll = 0;
+	let ruleScroll = 0;
+	let modelScroll = 0;
 
 	let filter = "";
 	let filterEditing = false;
+	let onOnly = false;
 
-	const selectedProvider = (): ProviderEntry | null => {
-		if (providers.length === 0) return null;
-		const idx = Math.max(0, Math.min(providerCursor, providers.length - 1));
-		return providers[idx] ?? null;
+	// ----- derived state ----------------------------------------------------
+	const selectedProvider = (): ProviderEntry | null =>
+		providerCursor < providers.length ? (providers[providerCursor] ?? null) : null;
+
+	const rowsOf = (sel: Selection, prov: ProviderEntry): SelectionRow[] =>
+		(prov.kind === "builtin" ? sel.builtin : sel.custom).get(prov.name) ?? [];
+
+	const filterOf = (prov: ProviderEntry): ModelFilterConfig | undefined =>
+		prov.kind === "builtin"
+			? cfg.builtinProviders[prov.name]
+			: cfg.customProviders[prov.name];
+
+	const rulesOf = (prov: ProviderEntry | null): Rule[] => {
+		const f = prov ? filterOf(prov) : undefined;
+		if (!f) return [];
+		const out: Rule[] = [];
+		for (const kind of ["include", "exclude"] as const)
+			(f[kind] ?? []).forEach((pattern, index) =>
+				out.push({ kind, pattern, index }),
+			);
+		return out;
 	};
 
-	// ----- pool ordering (single source of truth) ---------------------------
-	const poolGroups = (
-		prov: ProviderEntry,
-	): Array<{ label: string; ids: string[] }> => {
-		const ids = filterModelIds(poolFor(cfg, prov, catalog), catalog, filter);
-		return groupPoolByOwnedBy(ids, catalog);
+	/** The ids a provider's patterns are matched against (models-view D5). */
+	const candidatesOf = (prov: ProviderEntry): string[] => {
+		if (prov.kind === "builtin")
+			return catalog.builtinModelIds.get(prov.name) ?? [];
+		const api = cfg.customProviders[prov.name]?.api ?? prov.api;
+		return deps
+			.getDiscovery()
+			.customPool.filter((m) => apiCompatible(api, m.api))
+			.map((m) => m.id);
 	};
-	const poolOrder = (prov: ProviderEntry): string[] =>
-		poolGroups(prov).flatMap((g) => g.ids);
+
+	const matchCount = (prov: ProviderEntry, pattern: string): number =>
+		candidatesOf(prov).filter((id) => globMatch(pattern, id)).length;
+
+	/**
+	 * Every row of the provider in a stable order: catalogue order for a
+	 * built-in provider, owner groups for a custom pool; ids the catalogue does
+	 * not list come last. Flipping a row never moves it.
+	 */
+	const orderedItems = (prov: ProviderEntry, rows: SelectionRow[]): Item[] => {
+		const byId = new Map(rows.map((r) => [r.id, r]));
+		if (prov.kind === "builtin") {
+			const order = catalog.builtinModelIds.get(prov.name) ?? [];
+			const seen = new Set<string>();
+			const out: Item[] = [];
+			for (const id of order) {
+				const r = byId.get(id);
+				if (r && !seen.has(id)) {
+					seen.add(id);
+					out.push({ row: r });
+				}
+			}
+			for (const r of rows) if (!seen.has(r.id)) out.push({ row: r });
+			return out;
+		}
+		const poolOrder = new Map(catalog.customPoolIds.map((id, i) => [id, i]));
+		const ids = rows
+			.map((r) => r.id)
+			.sort(
+				(a, b) =>
+					(poolOrder.get(a) ?? Number.MAX_SAFE_INTEGER) -
+					(poolOrder.get(b) ?? Number.MAX_SAFE_INTEGER),
+			);
+		return groupPoolByOwnedBy(ids, catalog).flatMap((g) =>
+			g.ids.map((id) => ({ row: byId.get(id)!, group: g.label })),
+		);
+	};
+
+	/** The rows the list shows, after the text filter and `o`. */
+	const displayItems = (prov: ProviderEntry, rows: SelectionRow[]): Item[] => {
+		const items = orderedItems(prov, rows);
+		const keep = new Set(
+			filterModelIds(
+				items.map((i) => i.row.id),
+				catalog,
+				filter,
+			),
+		);
+		return items.filter((i) => keep.has(i.row.id) && (!onOnly || i.row.on));
+	};
+
+	const currentItems = (): Item[] => {
+		const prov = selectedProvider();
+		if (!prov) return [];
+		return displayItems(prov, rowsOf(resolveSelection(cfg, deps.getDiscovery()), prov));
+	};
+
+	const clampCursors = (): void => {
+		providerCursor = Math.max(0, Math.min(providerCursor, providers.length));
+		const rules = rulesOf(selectedProvider()).length;
+		ruleCursor = Math.max(0, Math.min(ruleCursor, rules - 1));
+		const items = currentItems().length;
+		modelCursor = Math.max(0, Math.min(modelCursor, items - 1));
+	};
 
 	const refresh = (): void => {
 		providers = collectProviders(cfg, catalog);
-		const maxProv = Math.max(0, providers.length); // +1 "new" row
-		if (providerCursor > maxProv) providerCursor = maxProv;
-		const prov = selectedProvider();
-		if (prov) {
-			const aLen = assignedIdsFor(cfg, prov).length;
-			const pLen = poolOrder(prov).length;
-			if (assignedCursor >= aLen) assignedCursor = Math.max(0, aLen - 1);
-			if (poolCursor >= pLen) poolCursor = Math.max(0, pLen - 1);
-		}
+		clampCursors();
 	};
 
 	const rebuild = (): void => {
@@ -113,415 +212,336 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		refresh();
 	};
 
-	// ----- navigation -------------------------------------------------------
-	const onTab = (back: boolean): void => {
-		const order: PanelId[] = ["providers", "assigned", "pool"];
-		const i = order.indexOf(focus);
-		focus = back
-			? order[(i - 1 + order.length) % order.length]!
-			: order[(i + 1) % order.length]!;
+	const changed = (): void => {
+		onChange();
+		refresh();
 	};
 
+	// ----- navigation -------------------------------------------------------
 	const moveCursor = (delta: number): void => {
 		if (focus === "providers") {
-			const total = providers.length + 1; // +1 "new" row
-			providerCursor = Math.max(0, Math.min(providerCursor + delta, total - 1));
+			const before = providerCursor;
+			providerCursor = Math.max(0, Math.min(providerCursor + delta, providers.length));
+			if (providerCursor !== before) {
+				ruleCursor = 0;
+				modelCursor = 0;
+				ruleScroll = 0;
+				modelScroll = 0;
+			}
 			return;
 		}
-		const prov = selectedProvider();
-		if (!prov) return;
-		if (focus === "assigned") {
-			const total = assignedIdsFor(cfg, prov).length;
-			if (total === 0) return;
-			assignedCursor = Math.max(0, Math.min(assignedCursor + delta, total - 1));
+		if (focus === "rules") {
+			const n = rulesOf(selectedProvider()).length;
+			ruleCursor = Math.max(0, Math.min(ruleCursor + delta, n - 1));
 			return;
 		}
-		const total = poolOrder(prov).length;
-		if (total === 0) return;
-		poolCursor = Math.max(0, Math.min(poolCursor + delta, total - 1));
+		const n = currentItems().length;
+		modelCursor = Math.max(0, Math.min(modelCursor + delta, n - 1));
+	};
+
+	const createGroup = async (): Promise<void> => {
+		const name = await promptNewProviderName(ctx, cfg.proxy.providerPrefix);
+		if (name && !cfg.customProviders[name]) {
+			cfg.customProviders[name] = { api: "openai-completions", models: [] };
+			changed();
+			const idx = providers.findIndex(
+				(p) => p.kind === "custom" && p.name === name,
+			);
+			providerCursor = idx >= 0 ? idx : providers.length - 1;
+			modelCursor = 0;
+			ruleCursor = 0;
+			focus = "models";
+		}
+		tui.requestRender();
 	};
 
 	const onActivate = async (): Promise<void> => {
 		if (focus === "providers") {
-			if (providerCursor === providers.length) {
-				const name = await promptNewProviderName(ctx, cfg.proxy.providerPrefix);
-				if (name && !cfg.customProviders[name]) {
-					cfg.customProviders[name] = { api: "openai-completions", models: [] };
-					onChange();
-					refresh();
-					providerCursor = providers.findIndex(
-						(p) => p.kind === "custom" && p.name === name,
-					);
-					if (providerCursor < 0) providerCursor = providers.length - 1;
-					focus = "pool";
-				}
-				tui.requestRender();
-				return;
-			}
-			focus = "pool";
+			if (providerCursor === providers.length) return createGroup();
+			focus = "models";
 			return;
 		}
 		const prov = selectedProvider();
 		if (!prov) return;
-		if (focus === "assigned") {
-			const id = assignedIdsFor(cfg, prov)[assignedCursor];
-			if (!id) return;
-			detachModel(cfg, prov, id);
-			onChange();
-			refresh();
-			return;
+		if (focus === "models") {
+			const item = currentItems()[modelCursor];
+			if (!item) return;
+			flipModel(cfg, prov, item.row, deps.getDiscovery());
+			changed();
 		}
-		const id = poolOrder(prov)[poolCursor];
-		if (!id) return;
-		const m = catalog.byId.get(id);
-		if (!m) return;
-		attachModel(cfg, prov, m);
-		onChange();
-		refresh();
 	};
 
 	const onDelete = async (): Promise<void> => {
-		if (focus !== "providers") return;
 		const prov = selectedProvider();
-		if (!prov || prov.kind !== "custom") return;
-		const ok = await confirmRemoveProvider(ctx, prov.name);
-		if (!ok) {
-			tui.requestRender();
+		if (!prov) return;
+		if (focus === "rules") {
+			const rule = rulesOf(prov)[ruleCursor];
+			if (!rule) return;
+			if (deletePattern(cfg, prov, rule.kind, rule.index).kind === "deleted")
+				changed();
 			return;
 		}
-		delete cfg.customProviders[prov.name];
-		onChange();
-		refresh();
-		if (providerCursor >= providers.length)
-			providerCursor = Math.max(0, providers.length - 1);
+		if (focus !== "providers" || prov.kind !== "custom") return;
+		const ok = await confirmRemoveProvider(ctx, prov.name);
+		if (ok) {
+			delete cfg.customProviders[prov.name];
+			changed();
+		}
 		tui.requestRender();
 	};
 
 	// ----- render -----------------------------------------------------------
-	const render = (width: number, height: number): string[] =>
-		renderBody(width, height);
-
-	function renderBody(width: number, height: number): string[] {
-		const inner = width;
-		const leftW = Math.min(56, Math.max(34, Math.floor(inner * 0.4)));
-		const rightW = inner - leftW - 1; // -1 for the vertical splitter
-		const bodyH = Math.max(8, height);
-		const upperH = Math.max(5, Math.floor((bodyH - 1) / 2));
-		const lowerH = bodyH - upperH;
-
+	function render(width: number, height: number): string[] {
+		const discovery = deps.getDiscovery();
+		const sel = resolveSelection(cfg, discovery);
+		const longest = Math.max(0, ...providers.map((p) => p.name.length));
+		const leftW = Math.max(24, Math.min(32, longest + 9));
+		const rightW = width - leftW - 1;
+		const bodyH = Math.max(6, height);
 		const prov = selectedProvider();
-
-		let leftCursorLine = 0;
-		let leftCursorTop = 0;
-		let assignedCursorLine = 0;
-		let assignedCursorTop = 0;
-		let poolCursorLine = 0;
-		let poolCursorTop = 0;
+		const noCatalogue = discovery.source === "unavailable";
+		const emptyCatalogue =
+			!noCatalogue &&
+			discovery.builtinProviders.every((p) => p.models.length === 0) &&
+			discovery.customPool.length === 0;
 
 		// LEFT — providers
-		const leftLines: string[] = [];
-		leftLines.push(panelHeaderBar(" providers ", leftW, focus === "providers"));
-		for (let i = 0; i < providers.length; i++) {
-			const p = providers[i]!;
-			const isCursor = focus === "providers" && i === providerCursor;
-			if (isCursor) {
-				leftCursorLine = leftLines.length;
-				leftCursorTop = leftCursorLine;
-			}
-			leftLines.push(
-				renderProviderRow(p, cfg, {
+		const left: string[] = [];
+		let leftCursor = 0;
+		if (noCatalogue) left.push(renderEmpty(theme, "no catalogue · r retry", leftW));
+		else if (emptyCatalogue)
+			left.push(renderEmpty(theme, "no models · r refresh", leftW));
+		providers.forEach((p, i) => {
+			const isCursor = i === providerCursor;
+			if (isCursor) leftCursor = left.length;
+			const count = rowsOf(sel, p).filter((r) => r.on).length;
+			left.push(
+				renderProviderRow(p, count, {
 					theme,
 					width: leftW,
 					isCursor,
 					isFocused: focus === "providers",
 				}),
 			);
-		}
-		{
-			const isCursor =
-				focus === "providers" && providerCursor === providers.length;
-			if (isCursor) {
-				leftCursorLine = leftLines.length;
-				leftCursorTop = leftCursorLine;
-			}
-			leftLines.push(
-				renderNewProviderRow(theme, isCursor, focus === "providers", leftW),
-			);
-		}
+		});
+		if (providerCursor === providers.length) leftCursor = left.length;
+		left.push(
+			renderNewProviderRow(
+				theme,
+				providerCursor === providers.length,
+				focus === "providers",
+				leftW,
+			),
+		);
+		providerScroll = clampScroll(leftCursor, leftCursor, providerScroll, bodyH - 1, left.length, 0);
+		const leftLines = [
+			renderPanelBar(theme, "providers", "", leftW, focus === "providers"),
+			...takeSlice(left, providerScroll, bodyH - 1),
+		];
 
-		// RIGHT TOP — assigned
-		const assignedLines: string[] = [];
-		const assignedHeader = prov
-			? `assigned to ${theme.bold(prov.name)}  ${theme.fg("dim", `\u00b7 ${prov.api}`)}`
-			: theme.fg("dim", "no provider selected");
-		assignedLines.push(
-			panelHeaderBar(" assigned ", rightW, focus === "assigned"),
-		);
-		assignedLines.push(
-			renderPanelHeader(theme, assignedHeader, rightW, focus === "assigned"),
-		);
-		if (prov) {
-			const ids = assignedIdsFor(cfg, prov);
-			if (ids.length === 0)
-				assignedLines.push(
-					renderEmpty(theme, "(nothing assigned yet)", rightW),
-				);
-			for (let i = 0; i < ids.length; i++) {
-				const id = ids[i]!;
-				const m = catalog.byId.get(id);
-				const isCursor = focus === "assigned" && i === assignedCursor;
-				if (isCursor) {
-					assignedCursorLine = assignedLines.length;
-					assignedCursorTop = assignedCursorLine;
+		// RIGHT TOP — rules
+		const rules = rulesOf(prov);
+		const ruleLines: string[] = [];
+		if (!prov) ruleLines.push(renderEmpty(theme, "Enter creates a custom group", rightW));
+		else if (rules.length === 0)
+			ruleLines.push(renderEmpty(theme, "no patterns · i include · x exclude", rightW));
+		else
+			rules.forEach((r, i) =>
+				ruleLines.push(
+					renderRuleRow(r.kind, r.pattern, matchCount(prov, r.pattern), {
+						theme,
+						width: rightW,
+						isCursor: i === ruleCursor,
+						isFocused: focus === "rules",
+					}),
+				),
+			);
+		const ruleVisible = Math.max(1, Math.min(ruleLines.length, RULE_ROWS, bodyH - 4));
+		ruleScroll = clampScroll(ruleCursor, ruleCursor, ruleScroll, ruleVisible, ruleLines.length, 0);
+		const rulesBlock = [
+			renderPanelBar(
+				theme,
+				prov ? `rules · ${prov.name}` : "rules",
+				"",
+				rightW,
+				focus === "rules",
+			),
+			...takeSlice(ruleLines, ruleScroll, ruleVisible),
+		];
+
+		// RIGHT BOTTOM — models
+		const modelH = bodyH - rulesBlock.length - 1;
+		const rows = prov ? rowsOf(sel, prov) : [];
+		const items = prov ? displayItems(prov, rows) : [];
+		const on = rows.filter((r) => r.on).length;
+		const chips = [
+			prov ? `${on} on · ${rows.length - on} off` : "",
+			filterEditing
+				? theme.fg("accent", `/${filter}█`)
+				: filter
+					? theme.fg("warning", `/${filter}`)
+					: "",
+			onOnly ? theme.fg("warning", "on only") : "",
+		].filter(Boolean);
+		const modelLines: string[] = [];
+		let cursorTop = 0;
+		let cursorLine = 0;
+		if (!prov) {
+			/* the rules panel already says what Enter does */
+		} else if (emptyCatalogue)
+			modelLines.push(renderEmpty(theme, "the proxy offers no models · r refresh", rightW));
+		else if (rows.length === 0)
+			modelLines.push(
+				renderEmpty(
+					theme,
+					prov.kind === "builtin"
+						? `no models for ${prov.name}`
+						: "no compatible models in the pool",
+					rightW,
+				),
+			);
+		else if (items.length === 0)
+			modelLines.push(
+				renderEmpty(
+					theme,
+					filter ? `no models match "${filter}"` : "no models on · o shows all",
+					rightW,
+				),
+			);
+		else {
+			let lastGroup: string | undefined;
+			items.forEach((item, i) => {
+				const groupLine = modelLines.length;
+				if (item.group !== undefined && item.group !== lastGroup) {
+					modelLines.push(renderSubheader(theme, item.group, rightW));
+					lastGroup = item.group;
 				}
-				const compatWarn = m ? !apiCompatible(prov.api, m.suggestedApi) : false;
-				assignedLines.push(
-					renderModelRow(id, m, "assigned", compatWarn, {
+				const isCursor = i === modelCursor;
+				if (isCursor) {
+					cursorLine = modelLines.length;
+					cursorTop = groupLine;
+				}
+				const m = catalog.byId.get(item.row.id);
+				const warn =
+					prov.kind === "custom" &&
+					item.row.reason === "pinned" &&
+					m !== undefined &&
+					!apiCompatible(prov.api, m.suggestedApi);
+				modelLines.push(
+					renderModelRow(item.row, { warn }, {
 						theme,
 						width: rightW,
 						isCursor,
-						isFocused: focus === "assigned",
+						isFocused: focus === "models",
 					}),
 				);
-			}
+			});
 		}
+		modelScroll = clampScroll(cursorTop, cursorLine, modelScroll, modelH, modelLines.length, 0);
+		const modelsBlock = [
+			renderPanelBar(theme, "models", chips.join(theme.fg("dim", " · ")), rightW, focus === "models"),
+			...takeSlice(modelLines, modelScroll, modelH),
+		];
 
-		// RIGHT BOTTOM — pool, grouped by ownedBy
-		const poolLines: string[] = [];
-		poolLines.push(poolHeaderBar(rightW, focus === "pool"));
-		if (prov) {
-			const groups = poolGroups(prov);
-			const flatCount = groups.reduce((n, g) => n + g.ids.length, 0);
-			if (flatCount === 0) {
-				poolLines.push(
-					renderEmpty(
-						theme,
-						filter ? `(no matches for "${filter}")` : "(no models available)",
-						rightW,
-					),
-				);
-			} else {
-				let cursorIdx = 0;
-				for (const grp of groups) {
-					const groupHeaderLine = poolLines.length;
-					poolLines.push(renderSubheader(theme, grp.label, rightW));
-					for (let gi = 0; gi < grp.ids.length; gi++) {
-						const id = grp.ids[gi]!;
-						const m = catalog.byId.get(id);
-						const isCursor = focus === "pool" && cursorIdx === poolCursor;
-						if (isCursor) {
-							poolCursorLine = poolLines.length;
-							poolCursorTop = gi === 0 ? groupHeaderLine : poolCursorLine;
-						}
-						const compatWarn = m
-							? !apiCompatible(prov.api, m.suggestedApi)
-							: false;
-						poolLines.push(
-							renderModelRow(id, m, "pool", compatWarn, {
-								theme,
-								width: rightW,
-								isCursor,
-								isFocused: focus === "pool",
-							}),
-						);
-						cursorIdx++;
-					}
-				}
-			}
-		}
-
-		// scroll
-		const poolUsableH = Math.max(1, lowerH - 1); // -1 horizontal divider
-		const leftScroll = clampScroll(
-			leftCursorTop,
-			leftCursorLine,
-			providerScroll,
-			bodyH,
-			leftLines.length,
-			1,
-		);
-		const aScroll = clampScroll(
-			focus === "assigned" ? assignedCursorTop : 0,
-			focus === "assigned" ? assignedCursorLine : 0,
-			assignedScroll,
-			upperH,
-			assignedLines.length,
-			2,
-		);
-		const pScroll = clampScroll(
-			focus === "pool" ? poolCursorTop : 0,
-			focus === "pool" ? poolCursorLine : 0,
-			poolScroll,
-			poolUsableH,
-			poolLines.length,
-			1,
-		);
-		providerScroll = leftScroll;
-		assignedScroll = aScroll;
-		poolScroll = pScroll;
-
-		const leftSlice = takeSlice(leftLines, leftScroll, bodyH);
-		const aSlice = takeSlice(assignedLines, aScroll, upperH);
-		const pSlice = takeSlice(poolLines, pScroll, lowerH);
-
-		const vsplit = theme.fg("borderAccent", "\u2502");
+		const right = [...rulesBlock, ...modelsBlock];
+		const vsplit = theme.fg("borderAccent", "│");
 		const out: string[] = [];
-		for (let i = 0; i < bodyH; i++) {
-			const l = pad(leftSlice[i] ?? "", leftW);
-			const rRaw = i < upperH ? aSlice[i]! : pSlice[i - upperH]!;
-			const r = pad(rRaw, rightW);
-			out.push(`${l}${vsplit}${r}`);
-		}
-		const divIdx = upperH;
-		if (divIdx > 0 && divIdx < bodyH) {
-			const left = pad(leftSlice[divIdx] ?? "", leftW);
-			const horiz = theme.fg("borderAccent", "\u2500".repeat(rightW));
-			out[divIdx] = `${left}${vsplit}${horiz}`;
-		}
+		for (let i = 0; i < bodyH; i++)
+			out.push(`${pad(leftLines[i] ?? "", leftW)}${vsplit}${pad(right[i] ?? "", rightW)}`);
 		return out;
 	}
 
-	function panelHeaderBar(
-		label: string,
-		width: number,
-		isFocused: boolean,
-	): string {
-		const bar = isFocused
-			? theme.bold(theme.fg("accent", label))
-			: theme.fg("muted", label);
-		const fill = theme.fg(
-			"borderAccent",
-			"\u2500".repeat(Math.max(0, width - visibleWidth(label) - 1)),
-		);
-		return pad(`${bar}${fill}`, width);
-	}
-
-	function poolHeaderBar(width: number, isFocused: boolean): string {
-		const label = " available pool ";
-		const bar = isFocused
-			? theme.bold(theme.fg("accent", label))
-			: theme.fg("muted", label);
-		let filterChip = "";
-		if (filterEditing) {
-			filterChip = `${theme.fg("dim", " /")}${theme.fg("accent", filter)}${theme.fg("accent", "\u2588")} `;
-		} else if (filter) {
-			filterChip = `${theme.fg("dim", " /")}${theme.fg("warning", filter)} `;
-		}
-		const used = visibleWidth(label) + visibleWidth(filterChip);
-		const fill = theme.fg(
-			"borderAccent",
-			"\u2500".repeat(Math.max(0, width - used - 1)),
-		);
-		return pad(`${bar}${filterChip}${fill}`, width);
-	}
-
 	// ----- input ------------------------------------------------------------
-	function handleInput(data: string): boolean | Promise<boolean> {
-		// Filter editing captures text first.
-		if (filterEditing) {
-			if (matchesKey(data, "escape")) {
-				filter = "";
-				filterEditing = false;
-				poolCursor = 0;
-				return true;
-			}
-			if (matchesKey(data, "enter") || matchesKey(data, "return")) {
-				filterEditing = false;
-				return true;
-			}
-			if (matchesKey(data, "backspace") || matchesKey(data, "delete")) {
-				filter = filter.slice(0, -1);
-				poolCursor = 0;
-				return true;
-			}
-			if (data.length === 1 && data >= " " && data !== "\x7f") {
-				filter += data;
-				poolCursor = 0;
-				return true;
-			}
-			return true; // swallow everything while editing
-		}
+	const printable = (data: string): boolean =>
+		data.length > 0 && !/[\x00-\x1f\x7f]/.test(data);
 
-		if (matchesKey(data, "tab")) {
-			onTab(false);
-			return true;
+	function handleFilterInput(data: string): boolean {
+		if (matchesKey(data, "escape")) {
+			filter = "";
+			filterEditing = false;
+		} else if (matchesKey(data, "enter") || matchesKey(data, "return")) {
+			filterEditing = false;
+		} else if (matchesKey(data, "backspace") || matchesKey(data, "delete")) {
+			filter = filter.slice(0, -1);
+		} else if (printable(data)) {
+			filter += data;
 		}
-		if (matchesKey(data, "shift+tab")) {
-			onTab(true);
-			return true;
-		}
-		if (matchesKey(data, "/")) {
-			focus = "pool";
-			filterEditing = true;
-			return true;
-		}
-		if (
-			matchesKey(data, "enter") ||
-			matchesKey(data, "return") ||
-			matchesKey(data, "space")
-		) {
-			return onActivate().then(() => true);
-		}
-		if (
-			focus === "providers" &&
-			(matchesKey(data, "d") ||
-				matchesKey(data, "delete") ||
-				matchesKey(data, "backspace"))
-		) {
-			return onDelete().then(() => true);
-		}
-		if (matchesKey(data, "up") || matchesKey(data, "k")) {
-			moveCursor(-1);
-			return true;
-		}
-		if (matchesKey(data, "down") || matchesKey(data, "j")) {
-			moveCursor(1);
-			return true;
-		}
-		if (matchesKey(data, "pageUp") || matchesKey(data, "b")) {
-			moveCursor(-8);
-			return true;
-		}
-		if (matchesKey(data, "pageDown") || matchesKey(data, "f")) {
-			moveCursor(8);
+		modelCursor = 0;
+		modelScroll = 0;
+		return true; // swallow everything while editing
+	}
+
+	function handleInput(data: string): boolean | Promise<boolean> {
+		if (filterEditing) return handleFilterInput(data);
+
+		if (matchesKey(data, "tab") || matchesKey(data, "shift+tab")) {
+			const i = PANELS.indexOf(focus);
+			const step = matchesKey(data, "tab") ? 1 : PANELS.length - 1;
+			focus = PANELS[(i + step) % PANELS.length]!;
 			return true;
 		}
 		if (matchesKey(data, "left") || matchesKey(data, "h")) {
-			focus = "providers";
+			focus = PANELS[Math.max(0, PANELS.indexOf(focus) - 1)]!;
 			return true;
 		}
 		if (matchesKey(data, "right") || matchesKey(data, "l")) {
-			if (focus === "providers") focus = "assigned";
-			else if (focus === "assigned") focus = "pool";
+			focus = PANELS[Math.min(PANELS.length - 1, PANELS.indexOf(focus) + 1)]!;
 			return true;
 		}
-		return false;
+		if (matchesKey(data, "/")) {
+			filterEditing = true;
+			focus = "models";
+			return true;
+		}
+		if (matchesKey(data, "o")) {
+			onOnly = !onOnly;
+			modelCursor = 0;
+			modelScroll = 0;
+			return true;
+		}
+		if (matchesKey(data, "enter") || matchesKey(data, "return") || matchesKey(data, "space"))
+			return onActivate().then(() => true);
+		if (
+			matchesKey(data, "d") ||
+			matchesKey(data, "delete") ||
+			(focus === "providers" && matchesKey(data, "backspace"))
+		)
+			return onDelete().then(() => true);
+		if (matchesKey(data, "up") || matchesKey(data, "k")) moveCursor(-1);
+		else if (matchesKey(data, "down") || matchesKey(data, "j")) moveCursor(1);
+		else if (matchesKey(data, "pageUp") || matchesKey(data, "b")) moveCursor(-8);
+		else if (matchesKey(data, "pageDown") || matchesKey(data, "f")) moveCursor(8);
+		else return false;
+		return true;
 	}
 
-	const hints = () =>
-		filterEditing
-			? [
-					{ key: "enter", label: "apply", priority: 0 },
-					{ key: "esc", label: "clear", priority: 1 },
-				]
-			: [
-					{
-						key: "enter",
-						label:
-							focus === "providers"
-								? "select"
-								: focus === "assigned"
-									? "detach"
-									: "attach",
-						priority: 0,
-					},
-					{ key: "tab", label: "panel", priority: 1 },
-					{ key: "↑↓", label: "move", priority: 2 },
-					{ key: "/", label: "filter", priority: 3 },
-					...(focus === "providers"
-						? [{ key: "d", label: "remove group", priority: 4 }]
-						: []),
-				];
+	const hints = (): KeyHint[] => {
+		if (filterEditing)
+			return [
+				{ key: "enter", label: "apply", priority: 0 },
+				{ key: "esc", label: "clear", priority: 1 },
+			];
+		const prov = selectedProvider();
+		const out: KeyHint[] = [{ key: "↑↓", label: "nav", priority: 0 }];
+		if (focus === "providers")
+			out.push(
+				prov
+					? { key: "⏎", label: "models", priority: 1 }
+					: { key: "⏎", label: "new group", priority: 1 },
+				...(prov?.kind === "custom"
+					? [{ key: "d", label: "remove group", priority: 4 }]
+					: []),
+			);
+		else if (focus === "rules")
+			out.push({ key: "d", label: "delete", priority: 1 });
+		else out.push({ key: "␣", label: "flip", priority: 1 });
+		out.push(
+			{ key: "/", label: "filter", priority: 5 },
+			{ key: "o", label: "on only", priority: 6 },
+			{ key: "tab", label: "panel", priority: 7 },
+		);
+		return out;
+	};
 
 	return {
 		id: "models",
@@ -532,16 +552,18 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		inputActive: () => filterEditing,
 		help: () => ({
 			keys: [
-				"tab/shift+tab panel",
-				"←→/h/l focus",
-				"↑↓/k/j move",
+				"Tab/Shift+Tab panel",
+				"←/→/h/l panel",
+				"↑/↓/k/j move",
 				"PgUp/PgDn/b/f page",
-				"enter/space select, attach or detach",
-				"d/delete/backspace remove group",
-				"/ filter (enter apply, esc clear, backspace/delete erase)",
+				"Space/Enter flip model, open provider or new group",
+				"d delete pattern or custom group (confirmed)",
+				"Delete/Backspace remove custom group",
+				"/ filter models (Enter apply, Esc clear)",
+				"o on only",
 			],
 			legend:
-				"▶/▸ cursor · ●/○ nonempty/empty · ☑/☐ assigned/pool · ⚠ API mismatch · ✨ reasoning",
+				"▶/▸ cursor · B/C built-in/custom · ●/○ on/off · pinned · + include · − exclude · latest family · in <group> · ⚠ API mismatch",
 		}),
 		rebuild,
 	};

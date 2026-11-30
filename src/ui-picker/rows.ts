@@ -1,77 +1,85 @@
-// Row renderers for left + right panels. Each function returns a string that
-// is guaranteed to fit into `width` visible cells (via marquee on the focused
-// row, and pad/truncate otherwise).
+// Row renderers for the Models tab panels: providers | rules | models.
+// Every function returns a string of exactly `width` visible cells.
 //
-// The renderers also draw the cursor differently for the active panel
-// (\u25b6 accent) vs an inactive panel where the cursor row is highlighted
-// but more muted (\u00b7 dim) \u2014 this gives users a hint where focus is
-// without losing track of selection across panels.
+// The cursor is drawn differently for the focused panel (▶ accent) and an
+// unfocused one (▸ muted), so the selection stays visible across panels.
 
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
-import type { ProxyConfig } from "../config.ts";
-import { pad, truncateAnsi } from "./render-text.ts";
-import type { ModelEntry, ProviderEntry, Theme } from "./types.ts";
+import type { SelectionRow } from "../model-filter.ts";
+import { pad } from "./render-text.ts";
+import type { ProviderEntry, Theme } from "./types.ts";
 
-interface RowCtx {
+export interface RowCtx {
 	theme: Theme;
 	width: number;
 	isCursor: boolean;
 	isFocused: boolean;
 }
 
-function cursorMark(
-	theme: Theme,
-	isCursor: boolean,
-	isFocused: boolean,
-): string {
+function cursorMark(theme: Theme, isCursor: boolean, isFocused: boolean): string {
 	if (!isCursor) return "  ";
-	if (isFocused) return theme.fg("accent", "\u25b6 ");
-	return theme.fg("muted", "\u25b8 ");
+	if (isFocused) return theme.fg("accent", "▶ ");
+	return theme.fg("muted", "▸ ");
 }
 
-function fitLine(line: string, width: number): string {
-	const w = visibleWidth(line);
-	if (w === width) return line;
-	if (w > width) return truncateAnsi(line, width);
-	return pad(line, width);
+/** Cut plain text to `width` cells with `…`; empty when there is no room. */
+function cut(text: string, width: number): string {
+	if (width <= 0) return "";
+	return truncateToWidth(text, width, "…");
 }
 
-// --------------------------------------------------------------------------- left panel rows
+/** `left` and `right` on one line, `right` flush with the right edge. */
+function spread(left: string, right: string, width: number): string {
+	const gap = width - visibleWidth(left) - visibleWidth(right);
+	if (gap < 1) return pad(left, width);
+	return `${left}${" ".repeat(gap)}${right}`;
+}
+
+/** The reason column of a model row (models-view spec wording). */
+export function reasonText(row: SelectionRow): string {
+	switch (row.reason) {
+		case "pinned":
+			return "pinned";
+		case "include":
+			return `+ ${row.by ?? ""}`;
+		case "family":
+			return "latest family";
+		case "exclude":
+			return `− ${row.by ?? ""}`;
+		case "other-group":
+			return `in ${row.by ?? ""}`;
+		case "api-mismatch":
+			return "api mismatch";
+		case "not-on-proxy":
+			return "not on proxy";
+		default:
+			return "";
+	}
+}
+
+// --------------------------------------------------------------------------- providers
 
 export function renderProviderRow(
 	p: ProviderEntry,
-	cfg: ProxyConfig,
+	count: number,
 	ctx: RowCtx,
 ): string {
 	const { theme, width, isCursor, isFocused } = ctx;
 	const mark = cursorMark(theme, isCursor, isFocused);
-	const count =
-		p.kind === "builtin"
-			? (cfg.builtinProviders[p.name]?.models.length ?? 0)
-			: (cfg.customProviders[p.name]?.models.length ?? 0);
-
 	const tag =
 		p.kind === "builtin" ? theme.fg("accent", "B") : theme.fg("warning", "C");
-	const tagBracket = `${theme.fg("dim", "[")}${tag}${theme.fg("dim", "]")}`;
-
-	const dot =
-		count > 0 ? theme.fg("success", "\u25cf") : theme.fg("dim", "\u25cb");
-	const countStr =
-		count > 0
-			? theme.fg("success", String(count).padStart(2))
-			: theme.fg("dim", " 0");
-
+	const countText = String(count).padStart(3);
+	const nameText = cut(p.name, width - 2 - 2 - countText.length - 1);
 	const name =
-		isCursor && isFocused
-			? theme.bold(theme.fg("accent", p.name))
-			: isCursor
-				? theme.bold(p.name)
-				: p.name;
-	const api = theme.fg("dim", p.api);
-
-	const line = `${mark}${tagBracket} ${name}  ${dot}${countStr}  ${api}`;
-	return fitLine(line, width);
+		count === 0
+			? theme.fg("dim", nameText)
+			: isCursor && isFocused
+				? theme.bold(theme.fg("accent", nameText))
+				: nameText;
+	const right =
+		count === 0 ? theme.fg("dim", countText) : theme.fg("success", countText);
+	return spread(`${mark}${tag} ${name}`, right, width);
 }
 
 export function renderNewProviderRow(
@@ -81,71 +89,129 @@ export function renderNewProviderRow(
 	width: number,
 ): string {
 	const mark = cursorMark(theme, isCursor, isFocused);
+	const label = "＋ new group…";
 	const body =
 		isCursor && isFocused
-			? theme.bold(theme.fg("accent", "\uff0b  new custom group\u2026"))
-			: theme.fg("accent", "\uff0b  new custom group\u2026");
+			? theme.bold(theme.fg("accent", label))
+			: theme.fg("accent", label);
 	return pad(`${mark}${body}`, width);
 }
 
-// --------------------------------------------------------------------------- right panel rows
+// --------------------------------------------------------------------------- rules
 
-export function renderModelRow(
-	id: string,
-	m: ModelEntry | undefined,
-	side: "assigned" | "pool",
-	compatWarn: boolean,
+export function renderRuleRow(
+	kind: "include" | "exclude",
+	pattern: string,
+	matches: number,
 	ctx: RowCtx,
 ): string {
 	const { theme, width, isCursor, isFocused } = ctx;
 	const mark = cursorMark(theme, isCursor, isFocused);
-
-	const box =
-		side === "assigned"
-			? theme.fg("success", "\u2611")
-			: theme.fg("dim", "\u2610");
-
-	const warn = compatWarn ? ` ${theme.fg("warning", "\u26a0")}` : "";
-	const idStr = isCursor && isFocused ? theme.fg("accent", id) : id;
-	const reasoning = m?.reasoning ? ` ${theme.fg("accent", "\u2728")}` : "";
-	const apiTag = m
-		? theme.fg("muted", ` \u00b7 ${m.suggestedApi}`)
-		: theme.fg("error", " \u00b7 not on proxy");
-
-	const line = `${mark}${box}  ${idStr}${warn}${reasoning}${apiTag}`;
-	return fitLine(line, width);
+	const sign =
+		kind === "include" ? theme.fg("success", "+") : theme.fg("error", "−");
+	const countText = `${matches} match`;
+	const right =
+		matches === 0 ? theme.fg("warning", countText) : theme.fg("dim", countText);
+	const text = cut(pattern, width - 4 - countText.length - 1);
+	const body = isCursor && isFocused ? theme.fg("accent", text) : text;
+	return spread(`${mark}${sign} ${body}`, right, width);
 }
 
-// --------------------------------------------------------------------------- panel subheaders
-
-export function renderSubheader(
+/**
+ * The inline pattern editor: sign, typed text with a block cursor (its tail
+ * when it does not fit) and the match count or an error on the right.
+ */
+export function renderPatternInput(
 	theme: Theme,
-	label: string,
-	width: number,
-): string {
-	// Compact "── label ──" tag, not a full-width rule. We don't want it to
-	// look like another panel frame.
-	const tag = `${theme.fg("borderAccent", "\u2500\u2500")} ${theme.fg("warning", label)} ${theme.fg("borderAccent", "\u2500\u2500")}`;
-	return pad(`  ${tag}`, width);
-}
-
-export function renderEmpty(
-	theme: Theme,
-	label: string,
-	width: number,
-): string {
-	return pad(`  ${theme.fg("dim", label)}`, width);
-}
-
-/** Decorate a header line ("assigned to <name>") with focus emphasis. */
-export function renderPanelHeader(
-	theme: Theme,
+	kind: "include" | "exclude",
 	text: string,
+	status: { matches?: number; error?: string },
+	width: number,
+): string {
+	const sign =
+		kind === "include" ? theme.fg("success", "+") : theme.fg("error", "−");
+	const right =
+		status.error !== undefined
+			? theme.fg("error", cut(status.error, Math.max(0, width - 12)))
+			: status.matches === undefined
+				? ""
+				: status.matches === 0
+					? theme.fg("warning", "0 match")
+					: theme.fg("accent", `${status.matches} match`);
+	const room = Math.max(1, width - 4 - visibleWidth(right) - 2);
+	let shown = text;
+	while (shown.length > 0 && visibleWidth(shown) > room) shown = shown.slice(1);
+	const typed = `${shown !== text ? "…" : ""}${shown}`;
+	return spread(
+		`${theme.fg("accent", "› ")}${sign} ${theme.fg("accent", typed)}${theme.fg("accent", "█")}`,
+		right,
+		width,
+	);
+}
+
+// --------------------------------------------------------------------------- models
+
+/** Longest id a model row always shows in full. */
+export const MODEL_ID_CELLS = 40;
+
+export function renderModelRow(
+	row: SelectionRow,
+	opts: { preview?: "on" | "off"; warn?: boolean },
+	ctx: RowCtx,
+): string {
+	const { theme, width, isCursor, isFocused } = ctx;
+	const mark = cursorMark(theme, isCursor, isFocused);
+	const on = opts.preview ? opts.preview === "on" : row.on;
+	const dot = on ? theme.fg("success", "●") : theme.fg("dim", "○");
+	const warn = opts.warn ? " ⚠" : "";
+	const avail = width - 4 - warn.length;
+	const idCells = Math.min(visibleWidth(row.id), MODEL_ID_CELLS, Math.max(1, avail));
+	const idText = cut(row.id, idCells);
+	const reasonRaw =
+		opts.preview === "on"
+			? "newly on"
+			: opts.preview === "off"
+				? "turning off"
+				: reasonText(row);
+	const reason = cut(reasonRaw, avail - visibleWidth(idText) - 1);
+	const id = isCursor && isFocused ? theme.fg("accent", idText) : idText;
+	const reasonStyled = opts.preview
+		? theme.bold(theme.fg("accent", reason))
+		: row.on
+			? theme.fg("muted", reason)
+			: theme.fg("dim", reason);
+	return spread(
+		`${mark}${dot} ${id}${warn ? theme.fg("warning", warn) : ""}`,
+		reasonStyled,
+		width,
+	);
+}
+
+// --------------------------------------------------------------------------- chrome
+
+/** Panel title bar: `label ── extra ───────`, accent when focused. */
+export function renderPanelBar(
+	theme: Theme,
+	label: string,
+	extra: string,
 	width: number,
 	isFocused: boolean,
 ): string {
-	const prefix = isFocused
-		? theme.bold(theme.fg("accent", "\u275a "))
-		: theme.fg("dim", "  ");
-	return pad(`${prefix}${text}`, width);
+	const title = isFocused
+		? theme.bold(theme.fg("accent", ` ${label} `))
+		: theme.fg("muted", ` ${label} `);
+	const mid = extra ? `${theme.fg("borderAccent", "──")} ${extra} ` : "";
+	const used = visibleWidth(title) + visibleWidth(mid);
+	const fill = theme.fg("borderAccent", "─".repeat(Math.max(0, width - used)));
+	return pad(`${title}${mid}${fill}`, width);
+}
+
+/** Owner subheader inside the custom-pool list. */
+export function renderSubheader(theme: Theme, label: string, width: number): string {
+	return pad(`  ${theme.fg("warning", cut(label, width - 2))}`, width);
+}
+
+/** One dim line explaining why a panel is empty. */
+export function renderEmpty(theme: Theme, label: string, width: number): string {
+	return pad(`  ${theme.fg("dim", cut(label, width - 2))}`, width);
 }

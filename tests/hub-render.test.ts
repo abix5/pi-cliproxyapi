@@ -112,8 +112,10 @@ await test("counts include nine pattern matches and one pin; unsaved close needs
 	const h = hub();
 	assert.match(h.render()[1]!, /2 providers · 10 models/);
 	h.key("\t");
-	h.key("\r");
-	await new Promise((r) => setImmediate(r)); // detach pin
+	h.key("\t"); // providers → rules → models
+	h.key(" ");
+	await new Promise((r) => setImmediate(r)); // unpin the first row
+	assert.match(h.render()[1]!, /9 models/);
 	assert.match(h.render()[1]!, /● unsaved/);
 	assert.match(h.render().at(-1)!, /s save.*\? keys.*q close/);
 	h.key("q");

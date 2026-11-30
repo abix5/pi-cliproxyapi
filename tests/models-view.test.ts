@@ -1,0 +1,315 @@
+// Models tab: providers | rules | models rendered from the resolver, at 80 and
+// 120 columns, plus the narrowing keys, empty states and the agreement
+// between what the list shows as on and what a save registers.
+import { done, plain, test } from "./_env.ts";
+
+import assert from "node:assert/strict";
+import type {
+	ExtensionAPI,
+	ExtensionCommandContext,
+} from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
+
+import { applyAll } from "../src/apply.ts";
+import { loadConfig, type ProxyConfig } from "../src/config.ts";
+import type { Discovery, DiscoveryCustomEntry } from "../src/fetch-models.ts";
+import { buildHub } from "../src/ui-hub/hub.ts";
+import { buildModelsView } from "../src/ui-hub/view-models.ts";
+
+let fetchCalls = 0;
+globalThis.fetch = async () => {
+	fetchCalls++;
+	throw Error("offline test");
+};
+
+const theme = { fg: (_: string, s: string) => s, bold: (s: string) => s };
+const entry = (id: string) => ({
+	id,
+	name: id,
+	reasoning: false,
+	contextWindow: 1000,
+	maxTokens: 100,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+});
+const pool = (id: string, ownedBy = "zhipu"): DiscoveryCustomEntry => ({
+	...entry(id),
+	api: "openai-completions",
+	suggestedProvider: "corp",
+	ownedBy,
+});
+
+const ANTHROPIC = [
+	"claude-haiku-5-5",
+	"claude-opus-5-6",
+	"claude-opus-5-7-preview",
+	"claude-sonnet-5-5",
+];
+function fixture(): { cfg: ProxyConfig; discovery: Discovery } {
+	const cfg = loadConfig();
+	cfg.proxy = { endpoint: "http://proxy.test", apiKey: "test" };
+	cfg.builtinProviders = {
+		anthropic: {
+			enabled: true,
+			models: ["claude-haiku-5-5"],
+			include: ["claude-opus-*"],
+			exclude: ["*-preview"],
+		},
+	};
+	cfg.customProviders = {
+		"corp-a": { api: "openai-completions", models: [{ id: "glm-4.7" }] },
+		"corp-b": { api: "openai-completions", models: [], include: ["glm-*", "qwen-*"] },
+	};
+	const discovery: Discovery = {
+		source: "well-known",
+		upstreamVersion: null,
+		upstreamTotal: 8,
+		serverDiscoveryExcludes: [],
+		builtinProviders: [
+			{ name: "anthropic", api: "anthropic-messages", models: ANTHROPIC.map(entry) },
+		],
+		customPool: [
+			pool("glm-4.7"),
+			pool("qwen-3", "alibaba"),
+			pool("glm-5"),
+			pool("kimi-2", "moonshot"),
+		],
+	};
+	return { cfg, discovery };
+}
+type Fixture = ReturnType<typeof fixture>;
+
+/** Prompt answers handed out in order by the stubbed `ctx.ui.custom`. */
+function makeCtx(answers: unknown[] = []) {
+	const asked: number[] = [];
+	const ctx = {
+		hasUI: true,
+		sessionManager: { getSessionId: () => undefined },
+		ui: {
+			notify() {},
+			custom: async () => {
+				asked.push(answers.length);
+				return answers.shift();
+			},
+		},
+	} as unknown as ExtensionCommandContext;
+	return { ctx, asked };
+}
+
+function view(f: Fixture = fixture(), answers: unknown[] = []) {
+	let changes = 0;
+	const { ctx, asked } = makeCtx(answers);
+	const v = buildModelsView({
+		tui: { requestRender() {} },
+		theme,
+		ctx,
+		cfg: f.cfg,
+		getDiscovery: () => f.discovery,
+		onChange: () => changes++,
+	});
+	const key = async (...keys: string[]) => {
+		for (const k of keys) await v.handleInput(k);
+	};
+	const lines = (w = 80, h = 20) => v.render(w, h).map(plain);
+	return { v, f, key, lines, changes: () => changes, asked };
+}
+
+/** Model rows of the list: `{ id, on, reason, cursor }`. */
+function modelRows(lines: string[]) {
+	const out: Array<{ id: string; on: boolean; reason: string; cursor: boolean }> = [];
+	for (const l of lines) {
+		const m = /│([▶▸ ]) ([●○]) (\S+)(?: ⚠)?\s*(.*?)\s*│?$/.exec(l);
+		if (m) out.push({ cursor: m[1] !== " ", on: m[2] === "●", id: m[3]!, reason: m[4]! });
+	}
+	return out;
+}
+
+await test("Mixed states at 80 and 120 columns", () => {
+	const t = view();
+	for (const w of [80, 120]) {
+		const lines = t.lines(w);
+		assert.ok(lines.every((l) => visibleWidth(l) === w), `width ${w}`);
+		const text = lines.join("\n");
+		assert.match(text, /2 on · 2 off/);
+		assert.deepEqual(
+			modelRows(lines).map((r) => `${r.id} ${r.on ? "on" : "off"} ${r.reason}`),
+			[
+				"claude-haiku-5-5 on pinned",
+				"claude-opus-5-6 on + claude-opus-*",
+				"claude-opus-5-7-preview off − *-preview",
+				"claude-sonnet-5-5 off ",
+			],
+		);
+		assert.match(text, /B anthropic +2/);
+		assert.match(text, /\+ claude-opus-\* +2 match/);
+		assert.match(text, /− \*-preview +1 match/);
+	}
+	// Wider widths give the extra room to the model list.
+	const at80 = t.lines(80)[0]!.indexOf("│");
+	const at120 = t.lines(120)[0]!.indexOf("│");
+	assert.equal(at80, at120);
+});
+
+await test("Provider counts include pattern matches; nothing selected is 0", () => {
+	const f = fixture();
+	f.cfg.builtinProviders.anthropic!.exclude = [];
+	f.discovery.builtinProviders.push({
+		name: "openai",
+		api: "openai-responses",
+		models: [entry("gpt-6")],
+	});
+	const text = view(f).lines().join("\n");
+	assert.match(text, /B anthropic +3/);
+	assert.match(text, /B openai +0/);
+	assert.match(text, /C corp-a +1/);
+	assert.match(text, /C corp-b +2/);
+	assert.match(text, /＋ new group…/);
+});
+
+await test("Model owned by another group; pool rows grouped by owner", async () => {
+	const t = view();
+	await t.key("j", "j"); // anthropic → corp-a → corp-b
+	const lines = t.lines();
+	const rows = modelRows(lines);
+	const glm = rows.find((r) => r.id === "glm-4.7")!;
+	assert.equal(`${glm.on ? "on" : "off"} ${glm.reason}`, "off in corp-a");
+	assert.deepEqual(
+		rows.map((r) => r.id),
+		["qwen-3", "kimi-2", "glm-4.7", "glm-5"],
+	);
+	const text = lines.join("\n");
+	assert.ok(text.indexOf("alibaba") < text.indexOf("moonshot"));
+	assert.ok(text.indexOf("moonshot") < text.indexOf("zhipu"));
+});
+
+await test("80 columns: focused row shows full id and reason inside the hub", async () => {
+	const f = fixture();
+	const hub = buildHub({
+		...f,
+		ctx: makeCtx().ctx,
+		pi: {} as ExtensionAPI,
+		tui: { rows: 24, requestRender() {} },
+		theme,
+		done() {},
+	});
+	for (const k of ["\t", "\t", "j", "j"]) hub.handleInput(k);
+	await new Promise((r) => setImmediate(r));
+	const lines = hub.render(80).map(plain);
+	assert.ok(lines.every((l) => visibleWidth(l) === 80));
+	const focused = modelRows(lines).find((r) => r.cursor)!;
+	assert.equal(focused.id, "claude-opus-5-7-preview");
+	assert.equal(focused.reason, "− *-preview");
+	// The footer of the unsaved draft still carries save, keys and close.
+	hub.handleInput(" ");
+	await new Promise((r) => setImmediate(r));
+	assert.match(plain(hub.render(80).at(-1)!), /␣ flip.*s save.*\? keys.*q close/);
+});
+
+await test("Long reason is cut before a 36-character id", async () => {
+	const f = fixture();
+	const id = "claude-opus-5-6-extended-thinking-xl";
+	assert.equal(id.length, 36);
+	f.discovery.builtinProviders[0]!.models.push(entry(id));
+	f.cfg.builtinProviders.anthropic!.include = ["claude-opus-5-6-extended-thinking-*"];
+	const t = view(f);
+	await t.key("\t", "\t");
+	for (let i = 0; i < 4; i++) await t.key("j");
+	const lines = t.lines(78);
+	assert.ok(lines.every((l) => visibleWidth(l) === 78));
+	const focused = modelRows(lines).find((r) => r.cursor)!;
+	assert.equal(focused.id, id);
+	assert.match(focused.reason, /^\+ claude-.*…$/);
+});
+
+await test("Text filter keeps the whole-provider counts", async () => {
+	const t = view();
+	await t.key("/", "o", "p", "u", "s");
+	const lines = t.lines();
+	assert.deepEqual(
+		modelRows(lines).map((r) => r.id),
+		["claude-opus-5-6", "claude-opus-5-7-preview"],
+	);
+	assert.match(lines.join("\n"), /2 on · 2 off/);
+	await t.key("\r");
+	assert.equal(t.changes(), 0, "narrowing never changes the draft");
+});
+
+await test("On only shows the 4 rows that are on out of 34", async () => {
+	const f = fixture();
+	const ids = Array.from({ length: 34 }, (_, i) => `m-${String(i).padStart(2, "0")}`);
+	f.discovery.builtinProviders[0]!.models = ids.map(entry);
+	f.cfg.builtinProviders.anthropic = {
+		enabled: true,
+		models: ["m-03"],
+		include: ["m-1*"],
+		exclude: ["m-11", "m-12", "m-13", "m-14", "m-15", "m-16", "m-17"],
+	};
+	const t = view(f);
+	await t.key("o");
+	const lines = t.lines(80, 30);
+	assert.match(lines.join("\n"), /4 on · 30 off/);
+	assert.deepEqual(
+		modelRows(lines).map((r) => r.id),
+		["m-03", "m-10", "m-18", "m-19"],
+	);
+	assert.match(lines.join("\n"), /on only/);
+	assert.equal(t.changes(), 0);
+});
+
+await test("Filter without matches names the filter", async () => {
+	const t = view();
+	await t.key("/", "z", "z", "z", "\r");
+	assert.match(t.lines().join("\n"), /no models match "zzz"/);
+});
+
+await test("Empty catalogue: provider panel names the refresh key", () => {
+	const f = fixture();
+	f.discovery.builtinProviders = [];
+	f.discovery.customPool = [];
+	const lines = view(f).lines();
+	assert.ok(lines.every((l) => visibleWidth(l) === 80));
+	const leftPanel = lines.map((l) => l.slice(0, l.indexOf("│"))).join("\n");
+	assert.match(leftPanel, /no models · r refresh/);
+});
+
+await test("Preview agrees with registration for every provider", async () => {
+	const f = fixture();
+	f.discovery.builtinProviders.push({
+		name: "openai",
+		api: "openai-responses",
+		models: ["gpt-6", "gpt-6-mini", "gpt-6-preview"].map(entry),
+	});
+	f.cfg.builtinProviders.openai = {
+		enabled: true,
+		models: ["gpt-6-preview"],
+		include: ["gpt-*"],
+		exclude: ["*-preview", "gpt-6-mini"],
+	};
+	const t = view(f);
+	// Flip a couple of rows first so the draft is not just the fixture.
+	await t.key("\t", "\t", "j", "j", "j", " ");
+	const shown = new Map<string, string[]>();
+	await t.key("h", "h");
+	for (let i = 0; i < 4; i++) {
+		const lines = t.lines(120, 40);
+		const name = /[▶▸] [BC] (\S+)/.exec(lines.join("\n"))![1]!;
+		shown.set(name, modelRows(lines).filter((r) => r.on).map((r) => r.id).sort());
+		await t.key("j");
+	}
+	const registered = new Map<string, string[]>();
+	await applyAll(
+		{
+			registerProvider(name: string, c: { models?: Array<{ id: string }> }) {
+				registered.set(name, (c.models ?? []).map((m) => m.id).sort());
+			},
+			unregisterProvider() {},
+		} as unknown as ExtensionAPI,
+		f.cfg,
+		f.discovery,
+	);
+	for (const [name, ids] of shown)
+		assert.deepEqual(registered.get(name) ?? [], ids, name);
+	assert.deepEqual([...shown.keys()].sort(), ["anthropic", "corp-a", "corp-b", "openai"]);
+	assert.equal(fetchCalls, 0);
+});
+
+done("models-view");

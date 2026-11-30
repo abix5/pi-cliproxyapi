@@ -14,6 +14,8 @@ import {
 	providerRows,
 } from "../src/ui-picker/mutate.ts";
 import type { ProviderEntry } from "../src/ui-picker/types.ts";
+import { buildModelsView } from "../src/ui-hub/view-models.ts";
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 const entry = (id: string) => ({
 	id,
@@ -294,6 +296,23 @@ await test("Edit a pattern re-evaluates the rows", () => {
 		"on include claude-sonnet-*",
 	);
 	assert.equal(state(row(f, anthropic, "claude-opus-5-6")), "off none");
+});
+
+await test("No patterns yet", () => {
+	const f = fixture();
+	const v = buildModelsView({
+		tui: { requestRender() {} },
+		theme: { fg: (_: string, s: string) => s, bold: (s: string) => s },
+		ctx: {} as ExtensionCommandContext,
+		cfg: f.cfg,
+		getDiscovery: () => f.discovery,
+	});
+	v.handleInput("j"); // anthropic → corp-a, which has no patterns
+	const lines = v.render(80, 12);
+	const rules = lines.filter((l) => l.includes("no patterns"));
+	assert.equal(rules.length, 1);
+	assert.match(rules[0]!, /no patterns · i include · x exclude/);
+	assert.ok(!lines.some((l) => /match$/.test(l.trimEnd())));
 });
 
 done("models-flip");
