@@ -172,7 +172,7 @@ Use `[` / `]` to cycle through tabs, or jump directly with `1` (Models), `2` (Us
 
 Press `?` for all keys and markers on the current tab, including hints that did not fit in the footer. Any key returns to the same tab without firing its action. While typing a filter, `?` and `q` are text instead.
 
-`s` saves the draft, `r` refreshes discovery and reapplies providers, and `e` opens setup. `q`, `Esc`, or `Ctrl+C` closes the hub. If the draft has unsaved changes, the first close warns instead: press `s` to save or `q` again to discard without writing the config.
+`s` saves the draft, `r` refreshes discovery and reapplies providers, and `e` opens setup. With unsaved edits, `r` reapplies the *saved* config: the draft is previewed against the fresh catalogue but nothing of it is registered, and it stays `● unsaved` until `s`. `q`, `Esc`, or `Ctrl+C` closes the hub. If the draft has unsaved changes, the first close warns instead: press `s` to save or `q` again to discard without writing the config.
 
 If discovery fails, the hub opens with the last catalogue cached for the same proxy and API key. The header shows its age (for example, `4:40`). Without a matching cache, Models shows the error; Usage and Diagnostics still open. Press `r` to retry and replace the cached or missing catalogue.
 

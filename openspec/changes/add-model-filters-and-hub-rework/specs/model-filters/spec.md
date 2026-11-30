@@ -91,7 +91,7 @@ When no provider has `include` or `exclude` patterns, the registered providers, 
 - **THEN** no provider has any pattern and nothing is registered until the user lists a model or adds a pattern
 
 ### Requirement: Newly served models that match a pattern appear without a config edit
-Patterns SHALL be evaluated against the catalogue every time a catalogue is applied: at startup from the cached catalogue, after the background revalidation, on a hub refresh, on the periodic refresh, and on the revalidation that precedes an alias pin. A model that newly appears in the catalogue and is selected by a pattern SHALL be registered by that apply; a pattern-selected model the catalogue no longer lists SHALL no longer be registered. Evaluation SHALL NOT need network access beyond the catalogue fetch itself and SHALL NOT modify the config file.
+Patterns SHALL be evaluated against the catalogue every time a catalogue is applied: at startup from the cached catalogue, after the background revalidation, on a hub refresh, on the periodic refresh, and on the revalidation that precedes an alias pin. A model that newly appears in the catalogue and is selected by a pattern SHALL be registered by that apply; a pattern-selected model the catalogue no longer lists SHALL no longer be registered. Evaluation SHALL NOT need network access beyond the catalogue fetch itself and SHALL NOT modify the config file. A hub refresh SHALL apply the saved config: while the hub holds unsaved edits, the refresh SHALL NOT register the draft, and the draft and the `● unsaved` marker SHALL be kept.
 
 #### Scenario: New version appears
 - **WHEN** `anthropic` has `include: ["claude-opus-*"]`, `claude-opus-5-5` is registered, and a refreshed catalogue additionally lists `claude-opus-5-6`
@@ -100,6 +100,10 @@ Patterns SHALL be evaluated against the catalogue every time a catalogue is appl
 #### Scenario: Model retired
 - **WHEN** a refreshed catalogue no longer lists `claude-opus-5-4`, which was selected only by `claude-opus-*`
 - **THEN** `claude-opus-5-4` is no longer registered
+
+#### Scenario: Hub refresh with unsaved edits
+- **WHEN** the saved config pins `pin` in `alpha`, the user unpins it in the hub without saving, and presses `r`
+- **THEN** the refresh registers `pin` under `alpha` as saved, the draft still has it unpinned, and the header still shows `● unsaved`
 
 #### Scenario: Headless run
 - **WHEN** a JSON-mode child starts with a fresh discovery cache and `openai` has `include: ["gpt-*-sol"]`

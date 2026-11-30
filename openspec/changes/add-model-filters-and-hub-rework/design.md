@@ -251,6 +251,10 @@ today when the id is deleted from the list.
   and shows it in the header; `r` retries.
 - **Unsaved guard.** The first close with a dirty draft sets a warning flash and arms a
   flag; the second close discards. Any other key disarms it.
+- **Refresh with unsaved edits (owner decision 2026-11-30).** `r` fetches a fresh
+  catalogue, re-renders the draft against it, and registers the *saved* config (re-read
+  from disk), never the draft; the draft and the `● unsaved` marker stay until `s` or a
+  discarding close. Nothing in an unsaved draft goes live.
 
 Sketch at 80 columns (illustrative, not pixel-exact):
 
