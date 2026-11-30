@@ -176,6 +176,32 @@ await test("saving a 0.5.0 config unchanged writes the same bytes as before", ()
 	assert.equal(readFileSync(CONFIG_PATH, "utf8"), before);
 });
 
+await test("provider keys named __proto__ survive a save byte-for-byte", () => {
+	// Hand-written JSON: an object literal would set the prototype instead.
+	const text = `${JSON.stringify(
+		JSON.parse(`{
+			"proxy": { "endpoint": "https://proxy.example/v1", "apiKey": "sk-test" },
+			"builtinProviders": {
+				"__proto__": { "enabled": false, "models": [] },
+				"anthropic": { "enabled": true, "models": ["claude-opus-5-5"] }
+			},
+			"customProviders": {
+				"a-first": { "api": "openai-completions", "models": [{ "id": "x" }] },
+				"__proto__": { "api": "openai-completions", "models": [{ "id": "glm-4.7" }] }
+			},
+			"discoveryExcludes": ["*:*"],
+			"overrides": {},
+			"refreshIntervalMinutes": 0,
+			"usageCacheTtlMs": 15000
+		}`),
+		null,
+		2,
+	)}\n`;
+	writeFileSync(CONFIG_PATH, text);
+	saveConfig(loadConfig());
+	assert.equal(readFileSync(CONFIG_PATH, "utf8"), text);
+});
+
 await test("empty pattern lists are not written", () => {
 	writeConfigFile({
 		proxy,

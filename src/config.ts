@@ -191,20 +191,19 @@ export function saveConfig(cfg: ProxyConfig): void {
 function withoutEmptyFilters<T extends ModelFilterConfig>(
 	providers: Record<string, T>,
 ): Record<string, T> {
-	const out: Record<string, T> = {};
-	for (const [name, entry] of Object.entries(providers)) {
-		if (!entry || typeof entry !== "object") {
-			out[name] = entry;
-			continue;
-		}
-		const copy: T = { ...entry };
-		for (const key of ["include", "exclude"] as const) {
-			const v = copy[key];
-			if (v === undefined || (Array.isArray(v) && v.length === 0)) delete copy[key];
-		}
-		out[name] = copy;
-	}
-	return out;
+	// Object.fromEntries defines own properties, so a provider named
+	// `__proto__` stays a key instead of hitting the prototype setter.
+	return Object.fromEntries(
+		Object.entries(providers).map(([name, entry]) => {
+			if (!entry || typeof entry !== "object") return [name, entry];
+			const copy: T = { ...entry };
+			for (const key of ["include", "exclude"] as const) {
+				const v = copy[key];
+				if (v === undefined || (Array.isArray(v) && v.length === 0)) delete copy[key];
+			}
+			return [name, copy];
+		}),
+	) as Record<string, T>;
 }
 
 function normalizeConfig(raw: unknown): ProxyConfig {
