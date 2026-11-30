@@ -8,7 +8,7 @@ import { autoAllowedModels, upstreamForBuiltin, upstreamForCustom } from "./alia
 import { ALLOWED_APIS } from "./apis.ts";
 import { loadConfig, saveImportedAliases, type LocalAlias, type ProxyConfig } from "./config.ts";
 import type { Discovery } from "./fetch-models.ts";
-import { catalogueIds, MAX_PATTERN_LENGTH } from "./model-filter.ts";
+import { catalogueIds, MAX_PATTERN_LENGTH, resolveSelection } from "./model-filter.ts";
 import type { RetainedModel } from "./local-alias-selection.ts";
 
 interface UpgradeSnapshot {
@@ -90,7 +90,11 @@ function legacySnapshot(cfg: ProxyConfig, d: Discovery): UpgradeSnapshot {
 			);
 			const provider = providers.find((p) => upstreamForBuiltin(p).includes(key)) ?? providers[0];
 			if (!provider) continue;
-			const pattern = importedPattern(id, a.pattern);
+			let pattern = importedPattern(id, a.pattern);
+			if (pattern) {
+				const trial = { ...cfg, aliases: [...aliases, { name, provider, pattern }] };
+				if (resolveSelection(trial, d).aliases.get(name)?.target !== a.model) pattern = undefined;
+			}
 			if (!pattern) fallback.push(`${name} → ${a.model}`);
 			aliases.push({ name, provider, pattern: pattern ?? a.model });
 			seen.add(name);

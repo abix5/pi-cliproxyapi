@@ -49,6 +49,23 @@ for (const i of [0, 1, 2, 3])
 			assert.match(report.migration, /latest\/gpt.*latest\/glm/);
 		}
 	});
+await test("upgrade retains the actual legacy picker for an upstream-prefixed target", async () => {
+	const {cfg,d} = prepare(2);
+	const id = "claude/claude-opus-5-5";
+	cfg.builtinProviders.anthropic.models = [id];
+	d.builtinProviders[0].models = [{...d.builtinProviders[0].models[0], id}];
+	d.aliases = [{alias:"opus",provider:"claude",model:id}];
+	saveConfig(cfg);
+	const selectable = new Set();
+	const recorder = {...pi, registerProvider(name, config) {
+		for (const model of config.models) selectable.add(`${name}/${model.id}`);
+	}};
+	const report = await applyAll(recorder,cfg,d,{live:true});
+	assert.ok(selectable.has(`anthropic/${id}`));
+	assert.ok(selectable.has("latest/opus"));
+	assert.match(report.migration, /exact-id fallback/);
+	assert.equal(loadConfig().aliases[0].pattern,id);
+});
 await test("all eight known names and valid non-table glob; only exact fallbacks are reported", async () => {
 	const { cfg, d } = prepare();
 	d.aliases = [];
