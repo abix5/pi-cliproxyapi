@@ -411,4 +411,91 @@ await test("Edit a rule in place; an over-long pattern keeps the input open", as
 	assert.equal(t.changes(), 1);
 });
 
+// ---- 5.4 existing flows inside the new view --------------------------------
+
+await test("Create a custom group from the new-group row", async () => {
+	const t = view(fixture(), ["corp-new"]);
+	await t.key("j", "j", "j"); // anthropic, corp-a, corp-b → ＋ new group…
+	assert.match(t.lines().join("\n"), /▶ ＋ new group…/);
+	await t.key("\r");
+	assert.equal(t.asked.length, 1, "name prompt shown once");
+	assert.deepEqual(t.f.cfg.customProviders["corp-new"], {
+		api: "openai-completions",
+		models: [],
+	});
+	assert.equal(t.changes(), 1);
+	const lines = t.lines();
+	assert.match(lines.join("\n"), /rules · corp-new/);
+	assert.match(lines.join("\n"), /C corp-new +0/);
+	// The new group is selected with the model list focused: flip pins there.
+	await t.key(" ");
+	assert.equal(t.f.cfg.customProviders["corp-new"]!.models.length, 1);
+});
+
+await test("Cancelled or existing group name changes nothing", async () => {
+	const t = view(fixture(), [null, "corp-a"]);
+	const draft = JSON.stringify(t.f.cfg);
+	await t.key("j", "j", "j", "\r", "\r");
+	assert.equal(t.asked.length, 2);
+	assert.equal(JSON.stringify(t.f.cfg), draft);
+	assert.equal(t.changes(), 0);
+});
+
+await test("Delete a custom group only after confirmation", async () => {
+	const t = view(fixture(), [false, true]);
+	await t.key("j"); // corp-a
+	await t.key("d");
+	assert.ok(t.f.cfg.customProviders["corp-a"], "declined keeps the group");
+	assert.equal(t.changes(), 0);
+	await t.key("d");
+	assert.equal(t.f.cfg.customProviders["corp-a"], undefined);
+	assert.ok(t.f.cfg.customProviders["corp-b"]);
+	assert.equal(t.changes(), 1);
+	assert.equal(t.asked.length, 2);
+	// A built-in provider is never offered for removal.
+	await t.key("k", "d");
+	assert.equal(t.asked.length, 2);
+	assert.ok(t.f.cfg.builtinProviders.anthropic);
+});
+
+await test("Setup from the hub keeps the draft", async () => {
+	const f = fixture();
+	const { ctx, asked } = makeCtx([
+		"http://proxy2.test/v1",
+		"new-key",
+		"corp",
+	]);
+	const hub = buildHub({
+		...f,
+		ctx,
+		pi: { registerProvider() {}, unregisterProvider() {} } as unknown as ExtensionAPI,
+		tui: { rows: 24, requestRender() {} },
+		theme,
+		done() {},
+	});
+	const settle = () => new Promise((r) => setTimeout(r, 10));
+	for (const k of ["i", ..."gpt-*", "\r"]) hub.handleInput(k);
+	hub.handleInput("\t");
+	hub.handleInput(" "); // flip the pinned haiku off
+	await settle();
+	const draft = JSON.stringify({
+		builtin: f.cfg.builtinProviders,
+		custom: f.cfg.customProviders,
+	});
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.include, ["claude-opus-*", "gpt-*"]);
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.models, []);
+	hub.handleInput("e");
+	await settle();
+	assert.equal(asked.length, 3, "three setup steps");
+	assert.equal(f.cfg.proxy.endpoint, "http://proxy2.test/v1");
+	assert.equal(f.cfg.proxy.apiKey, "new-key");
+	assert.equal(
+		JSON.stringify({ builtin: f.cfg.builtinProviders, custom: f.cfg.customProviders }),
+		draft,
+	);
+	// Still unsaved: the footer keeps the save hint.
+	assert.match(plain(hub.render(80).at(-1)!), /s save/);
+	assert.ok(hub.render(80).every((l) => visibleWidth(plain(l)) === 80));
+});
+
 done("models-view");
