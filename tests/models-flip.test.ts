@@ -157,6 +157,26 @@ await test("Take a model from another group", () => {
 	assert.deepEqual(f.cfg.customProviders["corp-a"]!.models, []);
 });
 
+await test("Turn off and back on a pattern match another group could take", () => {
+	const f = fixture();
+	f.cfg.customProviders = {
+		"corp-a": { api: "openai-completions", models: [], include: ["*"] },
+		"corp-b": { api: "openai-completions", models: [], include: ["*"] },
+	};
+	const corpA: ProviderEntry = { ...corpB, name: "corp-a" };
+	assert.equal(state(row(f, corpA, "glm-5")), "on include *");
+	assert.equal(state(flip(f, corpA, "glm-5")), "off exclude glm-5");
+	assert.equal(state(row(f, corpB, "glm-5")), "on include *", "corp-b takes it");
+	assert.equal(state(flip(f, corpA, "glm-5")), "on include *");
+	assert.deepEqual(f.cfg.customProviders["corp-a"], {
+		api: "openai-completions",
+		models: [],
+		include: ["*"],
+		exclude: [],
+	});
+	assert.equal(state(row(f, corpB, "glm-5")), "off other-group corp-a", "ownership-only loss keeps `in corp-a`");
+});
+
 // ---- the remaining rows of the six-case table ------------------------------
 
 await test("Unpin a pinned model nothing else selects", () => {

@@ -341,7 +341,10 @@ function resolveBuiltin(
  * explicitly beats any pattern; among pattern-only matches the group whose
  * name sorts first (ordinal order) wins.
  */
-function poolOwners(cfg: ProxyConfig, discovery: Discovery): Map<string, string> {
+function poolOwners(
+	cfg: ProxyConfig,
+	discovery: Discovery,
+): { owner: Map<string, string>; explicit: Set<string> } {
 	// Default sort compares UTF-16 code units: ordinal order, locale-independent.
 	// A group whose API cannot be registered owns nothing: registration skips
 	// it, so it must not keep a model from a group that can register it.
@@ -352,6 +355,7 @@ function poolOwners(cfg: ProxyConfig, discovery: Discovery): Map<string, string>
 	for (const slug of groups) {
 		for (const id of explicitIds(cfg, slug)) if (!owner.has(id)) owner.set(id, slug);
 	}
+	const explicit = new Set(owner.keys());
 	for (const m of discovery.customPool) {
 		if (owner.has(m.id)) continue;
 		const winner = groups.find((slug) => {
@@ -365,7 +369,7 @@ function poolOwners(cfg: ProxyConfig, discovery: Discovery): Map<string, string>
 		});
 		if (winner) owner.set(m.id, winner);
 	}
-	return owner;
+	return { owner, explicit };
 }
 
 function canRegister(api: Api | undefined): boolean {
@@ -384,7 +388,7 @@ function resolveCustom(
 	proxyIds: ReadonlySet<string>,
 ): Map<string, SelectionRow[]> {
 	const out = new Map<string, SelectionRow[]>();
-	const owner = poolOwners(cfg, discovery);
+	const { owner, explicit: listedSomewhere } = poolOwners(cfg, discovery);
 	const pool = new Map<string, Api>();
 	for (const m of discovery.customPool) if (!pool.has(m.id)) pool.set(m.id, m.api);
 	for (const [slug, g] of Object.entries(cfg.customProviders)) {
@@ -400,7 +404,13 @@ function resolveCustom(
 			const own = owner.get(id);
 			const inc = firstMatch(g.include, id);
 			const exc = inc ? firstMatch(g.exclude, id) : undefined;
+			// This group's own exclude is the actionable reason when, without it,
+			// the group would win the model: no explicit owner elsewhere and no
+			// pattern owner sorting first. Then flipping removes the exclude.
+			const lostToExclude =
+				exc !== undefined && !listedSomewhere.has(id) && (own === undefined || slug < own);
 			if (!apiCompatible(g.api, api)) rest.push({ id, on: false, reason: "api-mismatch" });
+			else if (lostToExclude) rest.push({ id, on: false, reason: "exclude", by: exc });
 			else if (own !== undefined && own !== slug) rest.push({ id, on: false, reason: "other-group", by: own });
 			else if (exc) rest.push({ id, on: false, reason: "exclude", by: exc });
 			else if (inc && own === slug) rows.push({ id, on: true, reason: "include", by: inc });
