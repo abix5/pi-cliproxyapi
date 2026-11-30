@@ -25,7 +25,6 @@ import { registerCommands } from "./src/commands.ts";
 import { loadConfig, resolveConfigValue } from "./src/config.ts";
 import { detectConflicts } from "./src/conflicts.ts";
 import { fetchDiscovery } from "./src/fetch-models.ts";
-import type { ProxyConfig } from "./src/config.ts";
 import {
 	lastUsageContract,
 	lastUsageSource,
@@ -69,17 +68,30 @@ export function isHeadlessRun(argv = process.argv): boolean {
  * The extension handle captured at startup becomes invalid once pi replaces or
  * reloads the session, so a slow refresh that finishes afterwards must not try
  * to register providers with it. That case is expected, not an error.
+ * The config is read from disk when the fetch starts and again just before
+ * the apply, never taken from startup: a hub save made in between must not be
+ * overwritten by an older generation of the filters. A save that changed the
+ * endpoint or key in the meantime applies its own catalogue, so this one is
+ * dropped.
+ *
  * Resolves true when a fresh catalogue was applied (false when its aliases
  * had to be carried over from the cache). Never rejects.
  */
-async function revalidateDiscovery(
-	pi: ExtensionAPI,
-	cfg: ProxyConfig,
-	resolvedKey: string,
-): Promise<boolean> {
+async function revalidateDiscovery(pi: ExtensionAPI): Promise<boolean> {
 	try {
-		const fresh = await fetchDiscovery(cfg, resolvedKey);
-		await applyAll(pi, cfg, fresh);
+		const atFetch = loadConfig();
+		const key = resolveConfigValue(atFetch.proxy.apiKey);
+		if (!key) return false;
+		const fresh = await fetchDiscovery(atFetch, key);
+		const current = loadConfig();
+		if (
+			current.proxy.endpoint !== atFetch.proxy.endpoint ||
+			resolveConfigValue(current.proxy.apiKey) !== key
+		) {
+			log.debug("discovery revalidate dropped: proxy settings changed meanwhile");
+			return false;
+		}
+		await applyAll(pi, current, fresh);
 		log.debug("discovery revalidated from network");
 		// Aliases carried over from an older catalogue are not fresh: report
 		// failure so the pin does not wait for another refresh right away.
@@ -250,9 +262,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		for (const c of conflicts) log.warn(`conflict (${c.kind}): ${c.detail}`);
 	}
 
-	const refresher = createDiscoveryRefresher(() =>
-		revalidateDiscovery(pi, cfg, resolvedKey),
-	);
+	const refresher = createDiscoveryRefresher(() => revalidateDiscovery(pi));
 	ensureAliasesFresh = refresher.ensureAliasesFresh;
 
 	try {
