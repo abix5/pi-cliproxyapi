@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { loadConfig, saveConfig } from "../src/config.ts";
-import { clearUsageCache, type UsageAccount, type UsageDocument } from "../src/fetch-usage.ts";
+import { fetchUsage, clearUsageCache, type UsageAccount, type UsageDocument } from "../src/fetch-usage.ts";
 import { buildHub } from "../src/ui-hub/hub.ts";
 
 const now = Date.parse("2026-11-30T10:00:00Z");
@@ -103,6 +103,22 @@ await test("80×24: no accounts is distinct from an account with no active windo
 	const windows = hub({ ...snap, accounts: [{ ...active, groups: [] }] }); await loaded();
 	const text = windows.render("no-windows"); assert.match(text, /no active quota windows.*r refresh.*4 Settings/);
 	assert.doesNotMatch(text, /proxy reports no accounts/);
+});
+for (const check of ["cached document", "account focus"]) await test(`overlapping Usage replies preserve ${check}`,async()=>{
+	const pending:Array<(r:Response)=>void>=[];
+	const h=hub(snap,"openai",async url=>String(url).includes("/usage")
+		? new Promise<Response>(r=>pending.push(r)) : new Response(null,{status:404}));
+	const respond=(n:number,accounts:UsageAccount[])=>pending[n]!(Response.json({...snap,accounts}));
+	respond(0,[active,bound]); await loaded(); h.key("j");
+	assert.match(h.render(),/Selected[\s\S]*routing · codex/);
+	h.key("r"); h.render(); h.key("r");
+	respond(2,[{...bound,priority:200},active]); await loaded();
+	respond(1,[{...active,label:"stale"}]); await loaded();
+	if(check==="account focus") assert.match(h.render(),/Selected[\s\S]*routing · codex/);
+	else {
+		const doc=await fetchUsage(loadConfig(),"",{session:{id:"fixture"}});
+		assert.deepEqual(doc.accounts.map(a=>a.label),["bound","routing"]);
+	}
 });
 await test("A legacy usage-key-only setup can retry even without a discovery API key", async () => {
 	let attempts = 0;

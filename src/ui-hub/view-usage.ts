@@ -65,7 +65,16 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 	const sessionProvider = () => providerToUsageKey(deps.provider?.() ?? "");
 	const providers = () => new Set(doc?.accounts.map(a => a.provider));
 
+	let focusBeforeLoad: string | undefined;
+	function identity(row: UsageRow | undefined) {
+		if (row && "provider" in row) return JSON.stringify([row.kind, row.provider,
+			row.kind === "account" ? row.account?.authIndex || row.account?.account : null]);
+	}
 	const load = (force: boolean): void => {
+		if (status === "ready") {
+			const body = rows();
+			focusBeforeLoad = identity(body[headers(body)[cursor]!]);
+		}
 		const request = ++generation;
 		status = "loading";
 		tui.requestRender();
@@ -81,6 +90,11 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 						? [...groups].filter(p => p !== current) : []);
 				}
 				status = "ready";
+				if (focusBeforeLoad) {
+					const body = rows();
+					const at = headers(body).findIndex(i => identity(body[i]) === focusBeforeLoad);
+					if (at >= 0) cursor = at;
+				}
 				offset = 0;
 				tui.requestRender();
 			})
