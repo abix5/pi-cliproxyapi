@@ -14,6 +14,7 @@
 import type { Api } from "@earendil-works/pi-ai";
 import { getModels } from "@earendil-works/pi-ai";
 
+import { addLocalSelections, type AliasResolution, type RetainedModel } from "./local-alias-selection.ts";
 import { autoAllowedModels } from "./aliases.ts";
 import type { ProxyConfig } from "./config.ts";
 import type { Discovery } from "./fetch-models.ts";
@@ -137,6 +138,8 @@ export type SelectionReason =
 	| "include"
 	/** A version of an alias family the selection already contains. */
 	| "family"
+	| "alias"
+	| "kept"
 	/** Would be selected, but an `exclude` pattern (`by`) removes it. */
 	| "exclude"
 	/** A custom-pool model another custom group (`by`) registers. */
@@ -155,6 +158,8 @@ export interface SelectionRow {
 	/** Registered by this provider. */
 	on: boolean;
 	reason: SelectionReason;
+	aliases?: string[];
+	kept?: string | true;
 	/** The pattern (include / exclude) or the owning group (other-group). */
 	by?: string;
 }
@@ -167,6 +172,7 @@ export interface SelectionRow {
  * follow. A disabled built-in provider gets the rows it would have, all off.
  */
 export interface Selection {
+	aliases: Map<string,AliasResolution>;
 	builtin: Map<string, SelectionRow[]>;
 	custom: Map<string, SelectionRow[]>;
 	/**
@@ -179,6 +185,7 @@ export interface Selection {
 }
 
 export interface ResolveOptions {
+	kept?: readonly RetainedModel[];
 	/**
 	 * Ids the pi-ai catalogue knows for a built-in provider. A listed id the
 	 * proxy serves is registered when pi-ai knows it or the catalogue lists it
@@ -254,15 +261,40 @@ export function resolveSelection(
 	discovery: Discovery,
 	opts: ResolveOptions = {},
 ): Selection {
+	cfg = withImplicitProviders(cfg, discovery, opts.kept ?? []);
 	const proxyIds = catalogueIds(discovery);
 	const builtinUnsupportedApi = new Map<string, Api>();
 	const customUnsupportedApi = new Map<string, string>();
-	return {
+	const selection: Selection = {
+		aliases: new Map(),
 		builtin: resolveBuiltin(cfg, discovery, proxyIds, opts.knownIds, builtinUnsupportedApi),
 		custom: resolveCustom(cfg, discovery, proxyIds, customUnsupportedApi),
 		builtinUnsupportedApi,
 		customUnsupportedApi,
 	};
+	if (cfg.aliases?.length || opts.kept?.length) {
+		addLocalSelections(cfg, discovery, selection, opts.kept ?? []);
+		for (const [name, rows] of selection.builtin) {
+			const first = rows.find(r=>r.on);
+			if (!first || !rows.some(r=>r.aliases || r.kept)) continue;
+			const api = builtinApi(name,cfg.builtinProviders[name]?.apiOverride,first.id,opts.knownIds ? new Map() : piAiApis(name));
+			if (api && !ALLOWED_APIS.has(api)) {
+				builtinUnsupportedApi.set(name,api);
+				selection.builtin.set(name,unsupportedRows(rows,api));
+				for (const a of cfg.aliases ?? []) if (a.provider===name) {
+					const r=selection.aliases.get(a.name)!; r.status='unavailable'; delete r.target;
+				}
+			}
+		}
+	}
+	return selection;
+}
+
+/** An alias may select from a discovered provider with no saved row yet. Never change the draft. */
+function withImplicitProviders(cfg: ProxyConfig, discovery: Discovery, kept: readonly RetainedModel[]): ProxyConfig {
+	const needed = new Set([...(cfg.aliases ?? []).map(a=>a.provider), ...kept.map(k=>k.provider)]);
+	const additions = discovery.builtinProviders.filter(p=>needed.has(p.name) && !Object.hasOwn(cfg.builtinProviders,p.name) && !Object.hasOwn(cfg.customProviders,p.name));
+	return additions.length ? { ...cfg, builtinProviders: { ...cfg.builtinProviders, ...Object.fromEntries(additions.map(p=>[p.name,{enabled:true,models:[]}])) } } : cfg;
 }
 
 /** Built-in providers: candidates are the models the catalogue lists for it. */
@@ -306,7 +338,7 @@ function resolveBuiltin(
 
 		// The family rule sees the filtered selection as its whitelist, and its
 		// additions pass through `exclude` like pattern matches do.
-		const familyIds = autoAllowedModels(
+		const familyIds = cfg.aliases !== undefined ? [] : autoAllowedModels(
 			discovery.aliases,
 			name,
 			[...explicit, ...included.map((r) => r.id)],

@@ -214,8 +214,9 @@ await test("Unpin a model a pattern still selects adds its exact exclude", () =>
 	assert.deepEqual(p.include, ["claude-opus-*"]);
 });
 
-await test("Turn off an alias-family version adds its exact exclude", () => {
+await test("Turn off a pending legacy alias-family version adds its exact exclude", () => {
 	const f = fixture();
+	delete f.cfg.aliases;
 	f.discovery.aliases = [
 		{
 			alias: "opus",

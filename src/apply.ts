@@ -147,14 +147,15 @@ export async function applyAll(
 		);
 	}
 
-	for (const [name, p] of Object.entries(cfg.builtinProviders)) {
+	for (const name of selection.builtin.keys()) {
+		const p = cfg.builtinProviders[name] ?? { enabled: true, models: [] };
 		if (!p?.enabled) {
 			report.skipped.push({ provider: name, reason: "disabled" });
 			continue;
 		}
 		if (
 			(!Array.isArray(p.models) || p.models.length === 0) &&
-			!hasPatterns(p.include)
+			!hasPatterns(p.include) && !selection.builtin.get(name)?.some(r => r.on)
 		) {
 			report.skipped.push({ provider: name, reason: "empty whitelist" });
 			continue;
@@ -327,7 +328,7 @@ export async function applyAll(
 		logNewlySelected(`custom:${name}`, name, rows, patternSelected);
 		const pinnedOn = new Set(rows.filter((r) => r.on && r.reason === "pinned").map((r) => r.id));
 		const present: CustomProviderModelConfig[] = legacy
-			? c.models.filter((m) => pinnedOn.has(m.id) && proxyIds.has(m.id))
+			? [...c.models.filter((m) => pinnedOn.has(m.id) && proxyIds.has(m.id)), ...rows.filter(r=>r.on && r.reason!=="pinned").map(r=>({id:r.id}))]
 			: rows
 					.filter((r) => r.on && proxyIds.has(r.id))
 					.map(
@@ -422,7 +423,7 @@ export async function applyAll(
 		forgetAliases(pi, registeredModels.has(ALIAS_PROVIDER));
 	} else {
 		const built = buildAliasProvider(
-			discovery.aliases,
+			cfg.aliases === undefined ? discovery.aliases : undefined,
 			registeredModels,
 			resolvedKey,
 		);
