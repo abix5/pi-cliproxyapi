@@ -1,4 +1,5 @@
 import { done, test } from "./_env.ts";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { fitSegment, type SegmentParts } from "../src/status-quota.ts";
@@ -39,5 +40,10 @@ await test("Even ANSI-styled wide labels never exceed half the columns", () => {
 		const budget = Math.floor(columns / 2);
 		assert.ok(visibleWidth(fitSegment(wide, budget) ?? "") <= budget, `${columns} columns`);
 	}
+});
+await test("README quota section includes the exact 80- and 50-column examples", () => {
+	const section = readFileSync(new URL("../README.md", import.meta.url), "utf8")
+		.split("## Quota in the status line\n")[1]?.split("\n## ")[0];
+	for (const text of [at80, at50]) assert.ok(section?.includes(`${gauge} ${text}`), text);
 });
 done("quota-fit.test.ts");

@@ -28,6 +28,20 @@ claude-fable-5    󰘧 5h ⣶69 ↻4:40  7d ⣷81 ↻2д4ч  Fable ⣾91 ↻2д4
 burning too fast  󰘧 5h ⣀31 ↻4:40 2.1x  7d ⣷81 ↻2д4ч
 ```
 
+The segment uses at most half the terminal width and adjusts immediately on
+resize. For example, at 80 columns it can keep a pace warning and all three
+windows; at 50 columns two healthy windows fit without their countdowns:
+
+```text
+80 columns   󰘧 5h ⣤31 ↻4:40 2.1x  7d ⣷81  Fable ⣷81
+50 columns   󰘧 5h ⣶69  7d ⣷81
+```
+
+Countdowns for windows without warnings go first, then all countdowns, then
+the gauge icon. If necessary only the highest pace warning (or, without a
+warning, the least remaining window) stays. If that cannot fit, the segment
+is hidden. With an unknown terminal width, nothing is removed.
+
 Each window shows what is left and the time until it resets: `↻4:40` under a
 day, `↻2д4ч` (days and hours) beyond. Durations round down. When everything is
 fine that is all you see. Only when the current pace would exhaust a window
@@ -38,8 +52,8 @@ every Pi instance sees the same number; an older bridge simply shows no
 multiplier.
 
 The figures are for the account your session is actually bound to when the
-bridge knows it; otherwise for the account with the most headroom, which is
-where the router sends the next request.
+bridge knows it; otherwise they follow the router’s active tier, weighted by
+share. Without routing information they show the maximum remaining per period.
 
 Windows are read live, not guessed. Anthropic caps some models against a slice
 of the weekly pool — Fable may draw down half of it, and draws faster than other
