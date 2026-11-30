@@ -5,7 +5,27 @@ import { done, test } from "./_env.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { globMatch, globMatchStats } from "../src/model-filter.ts";
+import { setLogSink } from "../src/log.ts";
+import {
+	globMatch,
+	globMatchStats,
+	normalizePatterns,
+} from "../src/model-filter.ts";
+
+/** Run `fn` with the log sink capturing warnings. */
+function captureWarnings<T>(fn: () => T): { result: T; warnings: string[] } {
+	const warnings: string[] = [];
+	setLogSink({
+		notify(message, type) {
+			if (type === "warning") warnings.push(message);
+		},
+	});
+	try {
+		return { result: fn(), warnings };
+	} finally {
+		setLogSink(null);
+	}
+}
 
 await test("prefix pattern matches the whole id only", () => {
 	assert.equal(globMatch("claude-opus-*", "claude-opus-5-5"), true);
@@ -77,6 +97,61 @@ await test("pathological pattern is bounded by pattern × id steps", () => {
 await test("the matcher never builds a RegExp", () => {
 	const src = readFileSync(new URL("../src/model-filter.ts", import.meta.url), "utf8");
 	assert.doesNotMatch(src, /RegExp\s*\(|\.test\(|\.match\(|\.replace\(/);
+});
+
+await test("normalizePatterns keeps valid entries and warns once per invalid one", () => {
+	const { result, warnings } = captureWarnings(() =>
+		normalizePatterns(["gpt-*", 42, "  "], { provider: "openai", key: "include" }),
+	);
+	assert.deepEqual(result, ["gpt-*"]);
+	assert.equal(warnings.length, 2, warnings.join("\n"));
+	for (const w of warnings) {
+		assert.match(w, /openai/);
+		assert.match(w, /include/);
+	}
+	assert.ok(warnings.some((w) => w.includes("42")), "names the non-string entry");
+	assert.ok(warnings.some((w) => w.includes('"  "')), "names the blank entry");
+});
+
+await test("normalizePatterns trims and dedupes, keeping first-seen order", () => {
+	const { result, warnings } = captureWarnings(() =>
+		normalizePatterns([" claude-opus-* ", "*-preview", "claude-opus-*", "*-preview"], {
+			provider: "anthropic",
+			key: "exclude",
+		}),
+	);
+	assert.deepEqual(result, ["claude-opus-*", "*-preview"]);
+	assert.deepEqual(warnings, []);
+});
+
+await test("normalizePatterns drops entries over 128 characters with a warning", () => {
+	const long = "a".repeat(129);
+	const { result, warnings } = captureWarnings(() =>
+		normalizePatterns(["a".repeat(128), long], { provider: "corp-glm", key: "include" }),
+	);
+	assert.deepEqual(result, ["a".repeat(128)]);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0], /corp-glm/);
+	assert.match(warnings[0], /include/);
+	assert.ok(warnings[0].includes(long), "names the entry");
+});
+
+await test("normalizePatterns: an absent or empty list means no patterns, silently", () => {
+	const { result, warnings } = captureWarnings(() => [
+		normalizePatterns(undefined, { provider: "openai", key: "include" }),
+		normalizePatterns([], { provider: "openai", key: "exclude" }),
+	]);
+	assert.deepEqual(result, [[], []]);
+	assert.deepEqual(warnings, []);
+});
+
+await test("normalizePatterns: a non-list value is ignored with one warning", () => {
+	const { result, warnings } = captureWarnings(() =>
+		normalizePatterns("gpt-*", { provider: "openai", key: "include" }),
+	);
+	assert.deepEqual(result, []);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0], /openai/);
 });
 
 done("model-filter-glob.test.ts");
