@@ -50,6 +50,10 @@ The hub SHALL offer the historical `latest/` names opus, sonnet, haiku, fable (a
 ### Requirement: Upgrade imports only effective legacy aliases once
 For an existing 0.5.0 config with no `aliases` key, the first usable live legacy catalogue SHALL seed local definitions for the aliases actually selectable under the old config and catalogue, using the old names. In the same migration the extension SHALL seed retention with all concrete provider/id pairs registered by 0.5.0 in that snapshot, including former family-only versions. The migration SHALL remain retryable until both the seed and alias import are durable. The extension SHALL persist the collection even if empty and notify the user how many were imported and where to edit them. An unavailable legacy catalogue SHALL NOT complete migration as an empty result. A fresh config SHALL start with an explicit empty collection. Subsequent runs SHALL NOT restore deleted aliases or consume server resolutions as local choices.
 
+#### Scenario: Non-suggestion alias
+- **WHEN** an effective legacy alias is outside the eight suggestions
+- **THEN** import it under its old name with its concrete registration provider and supplied local-grammar pattern; if missing or invalid, use its exact concrete id and identify that fallback in the migration notice
+
 #### Scenario: Same-snapshot migration
 - **WHEN** the old registry contains three concrete Opus versions but only one effective alias `latest/opus`
 - **THEN** one local definition is imported and all three concrete versions seed history, regardless of evidence of a session binding; models never registered by 0.5.0 do not seed history

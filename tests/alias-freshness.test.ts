@@ -143,13 +143,13 @@ await test("stale cache: revalidated before pinning, pinned to the new target", 
 	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.2-sol" });
 });
 
-await test("current cache: no network, pinned to the cached target", async () => {
+await test("current cache: no network, imported alias picks newest concrete evidence not old bridge target", async () => {
 	cacheFile("gpt-6.1-sol", Date.now());
 	discoveryGets = 0;
 	bridgeTarget = "gpt-6.2-sol";
 	const { selected } = await bootAndStart();
 	assert.equal(discoveryGets, 0);
-	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.1-sol" });
+	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.2-sol" });
 });
 
 await test("stale cache, bridge down: last known resolution, no hang", async () => {
@@ -158,10 +158,10 @@ await test("stale cache, bridge down: last known resolution, no hang", async () 
 		throw new Error("bridge down");
 	}) as typeof fetch;
 	const { selected } = await bootAndStart();
-	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.1-sol" });
+	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.2-sol" });
 });
 
-await test("stale cache, bridge 503 but /v1/models up: cached aliases kept, pin still works", async () => {
+await test("stale cache, bridge 503 but /v1/models up: local alias picks newest from listing, not carried-over bridge resolution", async () => {
 	cacheFile("gpt-6.1-sol", 1);
 	let listings = 0;
 	globalThis.fetch = (async (input: string | URL) => {
@@ -182,7 +182,7 @@ await test("stale cache, bridge 503 but /v1/models up: cached aliases kept, pin 
 	}) as typeof fetch;
 	const { selected } = await bootAndStart();
 	assert.ok(listings >= 1, "fell back to /v1/models");
-	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.1-sol" });
+	assert.deepEqual(selected, { provider: "openai", id: "gpt-6.2-sol" });
 	// The degraded catalogue keeps the aliases and their original age on disk.
 	const saved = JSON.parse(readFileSync(CACHE, "utf8"));
 	assert.equal(saved.discovery.source, "v1-models");

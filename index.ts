@@ -92,7 +92,7 @@ async function revalidateDiscovery(pi: ExtensionAPI): Promise<boolean> {
 			log.debug("discovery revalidate dropped: proxy settings changed meanwhile");
 			return false;
 		}
-		await applyAll(pi, current, fresh);
+		await applyAll(pi, current, fresh, { live: true });
 		log.debug("discovery revalidated from network");
 		// Aliases carried over from an older catalogue are not fresh: report
 		// failure so the pin does not wait for another refresh right away.
@@ -237,7 +237,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	// any session exists, so those messages have no UI to reach and are kept off
 	// the terminal instead (see log.ts).
 	pi.on("session_start", (_event, ctx) => {
-		setLogSink(ctx.hasUI ? ctx.ui : null);
+		setLogSink(ctx.hasUI ? ctx.ui : null, !ctx.hasUI);
 	});
 
 	// `latest/*` never serves a session: switch to the concrete model it
@@ -306,7 +306,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 			}
 		} else {
 			const discovery = await fetchDiscovery(cfg, resolvedKey);
-			await applyAll(pi, cfg, discovery);
+			await applyAll(pi, cfg, discovery, { live: true });
 		}
 	} catch (err) {
 		log.error("initial apply failed:", (err as Error).message);

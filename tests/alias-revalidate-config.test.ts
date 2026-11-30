@@ -19,6 +19,7 @@ const writeConfig = (include: string[]) =>
 		join(dir, "config.json"),
 		JSON.stringify({
 			proxy: { endpoint: ENDPOINT, apiKey: KEY },
+			aliases: [{ name: "latest/gpt-sol", provider: "openai", pattern: "gpt-*-sol" }],
 			builtinProviders: { openai: { enabled: true, models: [], include } },
 		}),
 	);

@@ -34,6 +34,7 @@ import {
 	linkSync,
 	mkdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	unlinkSync,
 	writeFileSync,
@@ -217,7 +218,34 @@ export function saveConfig(cfg: ProxyConfig): void {
 	};
 	if (cfg.aliases !== undefined) out.aliases = normalizeAliases(cfg.aliases, cfg, true);
 	else if (!existsSync(CONFIG_PATH)) out.aliases = [];
-	writeFileSync(CONFIG_PATH, JSON.stringify(out, null, 2) + "\n", "utf8");
+	else {
+		// A hub opened before another session imported aliases may save later.
+		// Preserve the now-owned collection rather than reopening migration.
+		const disk = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+		if (Object.hasOwn(disk, "aliases")) out.aliases = normalizeAliases(disk.aliases, out, true);
+	}
+	writeConfigDocument(out);
+}
+
+/** Upgrade only the aliases key. Do not rewrite unrelated or unknown settings. */
+export function saveImportedAliases(expected: ProxyConfig, aliases: LocalAlias[]): boolean {
+	const disk = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+	if (Object.hasOwn(disk, "aliases")) return false;
+	const current = normalizeConfig(disk);
+	if (current.proxy.endpoint !== expected.proxy.endpoint || current.proxy.apiKey !== expected.proxy.apiKey) {
+		throw new Error("Connection changed during alias migration; retry with a fresh catalogue");
+	}
+	disk.aliases = normalizeAliases(aliases, current, true);
+	writeConfigDocument(disk);
+	return true;
+}
+
+function writeConfigDocument(out: unknown): void {
+	const tmp = `${CONFIG_PATH}.${randomUUID()}.tmp`;
+	try {
+		writeFileSync(tmp, JSON.stringify(out, null, 2) + "\n", { flag: "wx", mode: 0o600, flush: true });
+		renameSync(tmp, CONFIG_PATH);
+	} finally { rmSync(tmp, { force: true }); }
 	log.info("config saved to", CONFIG_PATH);
 }
 

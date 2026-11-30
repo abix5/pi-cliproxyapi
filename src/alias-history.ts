@@ -16,9 +16,11 @@ export function recordBinding(dir:string, entry: RetainedModel) {
 	try { writeFileSync(tmp,payload,{flag:'wx',mode:0o600,flush:true}); renameSync(tmp,file); }
 	finally { rmSync(tmp,{force:true}); }
 }
-export function readBindings(dir:string): RetainedModel[] {
+export function readBindings(dir:string, owned: boolean): RetainedModel[] {
 	if (!existsSync(dir)) return [];
-	return readdirSync(dir).sort().filter(n=>/^bound-[a-f0-9]{64}\.json$/.test(n)).map(n=>JSON.parse(readFileSync(join(dir,n),'utf8')));
+	const upgrade = join(dir, "upgrade.json");
+	const seed: RetainedModel[] = owned && existsSync(upgrade) ? JSON.parse(readFileSync(upgrade, "utf8")).seed : [];
+	return seed.concat(readdirSync(dir).sort().filter(n=>/^bound-[a-f0-9]{64}\.json$/.test(n)).map(n=>JSON.parse(readFileSync(join(dir,n),'utf8'))));
 }
 
 // The draft UI reads the snapshot used by apply, not the filesystem or a key command on each keystroke.

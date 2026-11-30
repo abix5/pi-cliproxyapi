@@ -24,6 +24,7 @@ import { resolveConfigValue } from "./config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "./fetch-models.ts";
 import { discoveryToIdSet } from "./fetch-models.ts";
 import { log } from "./log.ts";
+import { migrateAliases } from "./alias-migration.ts";
 import { historyDirectory, readBindings, rememberBindings } from "./alias-history.ts";
 import { reconcilePicker } from "./local-picker.ts";
 import { resolveSelection, type SelectionRow } from "./model-filter.ts";
@@ -85,6 +86,7 @@ function logNewlySelected(
 }
 
 export interface ApplyReport {
+	migration?: string;
 	registered: Array<{ provider: string; modelCount: number; api: Api }>;
 	skipped: Array<{ provider: string; reason: string }>;
 }
@@ -94,7 +96,7 @@ export async function applyAll(
 	cfg: ProxyConfig,
 	discovery: Discovery,
 	/** When the discovery was fetched; a cached copy passes its save time. */
-	opts: { fetchedAt?: number } = {},
+	opts: { fetchedAt?: number; live?: boolean } = {},
 ): Promise<ApplyReport> {
 	const report: ApplyReport = { registered: [], skipped: [] };
 	/** What each provider was registered with; `latest/*` mirrors it. */
@@ -110,7 +112,14 @@ export async function applyAll(
 	// Explicit lists, include / exclude patterns and alias families, resolved
 	// once; the hub preview and Diagnostics read the same rows.
 	const dir = historyDirectory(cfg.proxy.endpoint,resolvedKey);
-	rememberBindings(discovery,cfg,readBindings(dir));
+	if (opts.live && opts.fetchedAt === undefined) {
+		const notice = migrateAliases(cfg, discovery, dir);
+		if (notice) {
+			report.migration = notice;
+			log.notice(notice);
+		}
+	}
+	rememberBindings(discovery, cfg, readBindings(dir, cfg.aliases !== undefined));
 	const selection = resolveSelection(cfg, discovery);
 	// Without any pattern the payload is 0.5.0's exactly: a model listed twice
 	// in one explicit list is sent twice, each entry with its own metadata.

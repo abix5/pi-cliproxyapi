@@ -130,7 +130,7 @@ export function buildHub(
 			discovery,
 			catalogueStatus.kind === "cache"
 				? { fetchedAt: catalogueStatus.fetchedAt }
-				: {},
+				: { live: true },
 		)
 			.then((rep) => {
 				dirty = false;
@@ -172,7 +172,7 @@ export function buildHub(
 					"\u2713 refreshed \u00b7 not applied: saved proxy settings changed",
 				);
 			} else {
-				const rep = await applyAll(pi, saved, discovery);
+				const rep = await applyAll(pi, saved, discovery, { live: true });
 				flash = theme.fg(
 					"success",
 					`\u2713 refreshed \u00b7 ${rep.registered.length} providers (${discovery.source})`,

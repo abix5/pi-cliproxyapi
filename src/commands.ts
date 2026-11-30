@@ -48,7 +48,7 @@ async function handleCliproxy(
 		const ok = await runSetup(ctx, true);
 		if (!ok) return;
 	}
-	const current = loadConfig();
+	let current = loadConfig();
 	const resolvedKey = resolveConfigValue(current.proxy.apiKey);
 	let discovery: Discovery;
 	let status: CatalogueStatus = { kind: "live" };
@@ -62,6 +62,15 @@ async function handleCliproxy(
 		} else {
 			discovery = unavailableCatalogue();
 			status = { kind: "error", message: (err as Error).message };
+		}
+	}
+	// Opening the hub can be the first usable live legacy snapshot, even if
+	// the user closes it without changing anything. Never migrate from cache.
+	if (current.aliases === undefined && status.kind === "live") {
+		const saved = loadConfig();
+		if (saved.proxy.endpoint === current.proxy.endpoint && resolveConfigValue(saved.proxy.apiKey) === resolvedKey) {
+			await applyAll(pi, saved, discovery, { live: true });
+			current = saved;
 		}
 	}
 	await runHub(pi, ctx, current, discovery, status);
@@ -83,7 +92,7 @@ async function handleSetup(
 			cfg,
 			resolveConfigValue(cfg.proxy.apiKey),
 		);
-		const rep = await applyAll(pi, cfg, discovery);
+		const rep = await applyAll(pi, cfg, discovery, { live: true });
 		clearUsageCache();
 		ctx.ui.notify(
 			`setup ok \u00b7 ${rep.registered.length} providers registered (source=${discovery.source})`,

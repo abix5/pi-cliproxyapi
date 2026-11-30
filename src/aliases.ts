@@ -467,27 +467,22 @@ export function registerAliasPin(pi: PinApi, opts: PinOptions = {}): void {
 	const pin = async (model: ModelRef | undefined, ctx: PinContext) => {
 		if (pinning) return;
 		const picker=localPicker(pi);
-		if (picker) {
-			if (!model) return;
-			const alias=`${model.provider}/${model.id}`;
-			if (!picker.targets.has(alias)) return;
-			try { await opts.beforePin?.(); } catch (err) { log.debug("alias refresh before pin failed:",err); }
-			const live=localPicker(pi), ref=live?.targets.get(alias);
-			if (!ref || live?.dir!==picker.dir) return;
-			const concrete=ctx.modelRegistry.find(ref.provider,ref.id);
+		if (!model) return;
+		const alias = `${model.provider}/${model.id}`;
+		if (picker ? !picker.targets.has(alias) : pinDecision(model).kind === "none") return;
+		try { await opts.beforePin?.(); } catch (err) { log.debug("alias refresh before pin failed:",err); }
+		// A stale-cache refresh can commit the legacy migration while this pin
+		// waits. Use the post-refresh picker, not the pre-refresh legacy target.
+		const live = localPicker(pi);
+		if (live || picker) {
+			const ref = live?.targets.get(alias);
+			if (!live || !ref || (picker && live.dir !== picker.dir)) return;
+			const concrete = ctx.modelRegistry.find(ref.provider,ref.id);
 			if (!concrete) return;
 			try {
-				if (await pi.setModel(concrete)) recordBinding(picker.dir,{...ref,alias});
+				if (await pi.setModel(concrete)) recordBinding(live.dir,{...ref,alias});
 			} catch (err) { log.warn(`could not bind ${alias}:`,err); }
 			return;
-		}
-		if (pinDecision(model).kind === "none") return;
-		if (opts.beforePin) {
-			try {
-				await opts.beforePin();
-			} catch (err) {
-				log.debug("alias refresh before pin failed:", (err as Error).message);
-			}
 		}
 		const d = pinDecision(model);
 		if (d.kind === "none") return;
