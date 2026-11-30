@@ -27,7 +27,7 @@ export interface HubView {
 
 export type CatalogueStatus =
 	| { kind: "live" }
-	| { kind: "cache"; fetchedAt: number }
+	| { kind: "cache"; fetchedAt: number; message?: string }
 	| { kind: "error"; message: string };
 
 /** An unavailable catalogue must never be mistaken for a live /v1 result. */

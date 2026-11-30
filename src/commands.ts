@@ -41,7 +41,11 @@ export function registerCommands(
 				const cached = readDiscoveryCache(ns);
 				if (cached) {
 					discovery = cached.discovery;
-					status = { kind: "cache", fetchedAt: Date.now() - cached.ageMs };
+					status = {
+						kind: "cache",
+						message: catalogueFailure(e),
+						fetchedAt: Date.now() - cached.ageMs,
+					};
 				} else status = { kind: "error", message: catalogueFailure(e) };
 			}
 			const saved = loadConfig();

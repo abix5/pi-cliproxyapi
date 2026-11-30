@@ -176,7 +176,7 @@ await test("a refused flip shows its hint in the 80-column status line and leave
 	};
 	data.discovery.customPool = [model("glm*literal")];
 	const h = hub(data);
-	
+
 	h.key(" ");
 	const header = h.render(80)[0]!;
 	assert.match(
@@ -388,10 +388,27 @@ async function openOffline(
 	} as unknown as ExtensionCommandContext);
 	assert.ok(opened, "hub must open even when discovery is down");
 }
+function diagRender(h: ReturnType<typeof buildHub>, name: string) {
+	const lines = h.render(80).map(plain);
+	assert.equal(lines.length, 18);
+	assert.ok(lines.every((l) => visibleWidth(l) === 80));
+	const text = lines.join("\n");
+	if (process.env.HUB_RENDER_DIR)
+		writeFileSync(`${process.env.HUB_RENDER_DIR}/5.6-${name}.txt`, text + "\n");
+	assert.doesNotMatch(text, /cache-key|other-key|DO-NOT-LEAK/);
+	return text;
+}
 await test("command opens matching 4:40 cache and refresh replaces cached catalogue", async () => {
 	await openOffline(true, async (h) => {
 		assert.match(plain(h.render(80)[0]!), /cache.*4:40/);
 		assert.match(plain(h.render(80)[1]!), /10 models/);
+		h.handleInput("2");
+		assert.match(diagRender(h, "cached-aliases"), /cache.*4:40/);
+		h.handleInput("n");
+		for (const k of [..."future", "\x1b[B", "\x1b[B", ..."future-*", "\r"])
+			h.handleInput(k);
+		h.handleInput("5");
+		assert.match(diagRender(h, "cached"), /Catalogue[^\n]*cache[^\n]*4:40/);
 		globalThis.fetch = async (url) =>
 			String(url).endsWith("/v1/models")
 				? Response.json({ data: [{ id: "fresh-model", owned_by: "test" }] })
@@ -400,32 +417,63 @@ await test("command opens matching 4:40 cache and refresh replaces cached catalo
 		await new Promise((r) => setImmediate(r));
 		const lines = plain(h.render(80).join("\n"));
 		assert.doesNotMatch(lines, /cache.*4:40/);
-		assert.match(lines, /fresh-model/);
+		assert.match(lines, /Catalogue[^\n]*live/);
+		assert.match(lines, /unsaved/);
+		assert.ok(!loadConfig().aliases?.some((a) => a.name === "latest/future"));
+		h.handleInput("1");
+		assert.match(plain(h.render(80).join("\n")), /fresh-model/);
 	});
 });
 await test("command rejects another key's cache; Models shows retry, other tabs still work", async () => {
 	await openOffline(false, (h) => {
 		const lines = () => plain(h.render(80).join("\n"));
-		assert.match(lines(), /ECONNREFUSED[^\n]+r retry/);
+		for (const tab of ["1", "2"]) {
+			h.handleInput(tab);
+			const page = diagRender(h, "offline-" + tab);
+			for (const text of [
+				"ECONNREFUSED",
+				"r retry",
+				"saved setup is untouched",
+				"1 model by hand",
+				"2 rules",
+				"4 Settings",
+				"5 Diag",
+			])
+				assert.ok(page.includes(text), text);
+		}
 		h.handleInput("3");
 		assert.match(lines(), /loading usage/);
 		h.handleInput("5");
-		assert.match(lines(), /endpoint.*proxy.test/);
-		assert.match(lines(), /apiKey.*resolves/);
+		const diag = diagRender(h, "unreachable");
+		assert.match(diag, /✗ Proxy/);
+		assert.match(diag, /Catalogue[^\n]*unavailable/);
+		assert.doesNotMatch(diag, /0 models/);
+		assert.match(diag, /API key.*resolves/);
+		h.handleInput("\r");
+		assert.match(lines(), /\[4 Settings\]/);
 	});
 });
-// Read the tab the way a user would, paging through one 80-cell frame at a time.
-function diagnostics(data: ReturnType<typeof fixture>): string {
+// Walk the checks and their Selected details in the actual hub frame.
+function diagnostics(
+	data: ReturnType<typeof fixture>,
+	dump?: { row: number; name: string },
+): string {
 	const h = hub(data);
 	h.key("5");
 	const lines = new Set<string>();
-	for (let page = 0; page < 25; page++) {
-		const frame = h.render(80);
-		assert.ok(frame.every((l) => visibleWidth(l) === 80));
-		const before = lines.size;
-		for (const l of frame) lines.add(l);
-		if (lines.size === before) break;
-		h.key("f");
+	for (let check = 0; check < 10; check++) {
+		for (let detail = 0; detail < 8; detail++) {
+			const frame = h.render(80);
+			assert.ok(frame.every((l) => visibleWidth(l) === 80));
+			if (dump?.row === check && !detail && process.env.HUB_RENDER_DIR)
+				writeFileSync(
+					`${process.env.HUB_RENDER_DIR}/5.6-${dump.name}.txt`,
+					frame.join("\n") + "\n",
+				);
+			for (const line of frame) lines.add(line);
+			h.key("\x1b[C");
+		}
+		h.key("j");
 	}
 	return [...lines].join("\n");
 }
@@ -442,7 +490,7 @@ await test("Diagnostics counts every pattern against its own candidates and warn
 		api: "openai-completions",
 		models: [1, 2, 3].map((i) => model(`gpt-${i}`)),
 	});
-	const text = diagnostics(data);
+	const text = diagnostics(data, { row: 5, name: "zero-match-rule" });
 	assert.match(text, /include gpt-\*.*3 matches/);
 	assert.match(text, /⚠.*include o9-\*.*0 matches/);
 	assert.match(text, /exclude gpt-2.*1 match/);
@@ -454,7 +502,34 @@ await test("Diagnostics names the losing group's model and winning owner", () =>
 		"corp-b": { api: "openai-completions", models: [], include: ["glm-*"] },
 	};
 	data.discovery.customPool = [model("glm-4.7")];
-	assert.match(diagnostics(data), /corp-b.*glm-4\.7.*owned by corp-a/);
+	assert.match(
+		diagnostics(data, { row: 7, name: "ownership-conflict" }),
+		/corp-b.*glm-4\.7.*owned by corp-a/,
+	);
+});
+await test("an explicit duplicate owner is a conflict even without an include rule", () => {
+	const data = fixture();
+	data.cfg.customProviders.beta!.models = [model("pin")];
+	assert.match(diagnostics(data), /beta: pin owned by alpha/);
+});
+await test("retry cannot relabel another key's in-memory catalogue as cached", async () => {
+	const data = fixture();
+	saveConfig(data.cfg);
+	const h = hub(data);
+	const next = loadConfig();
+	next.proxy.apiKey = "changed-key";
+	saveConfig(next);
+	globalThis.fetch = async () => {
+		throw Error("ECONNREFUSED DO-NOT-LEAK");
+	};
+	h.key("r");
+	await new Promise((r) => setImmediate(r));
+	for (const k of ["1", "2", "5"]) {
+		h.key(k);
+		const page = h.render().join("\n");
+		assert.match(page, /unavailable/);
+		assert.doesNotMatch(page, /cache 0:00|a-0|DO-NOT-LEAK/);
+	}
 });
 await test("Diagnostics labels local discovery excludes by catalogue source", () => {
 	const data = fixture();
@@ -474,8 +549,57 @@ await test("Diagnostics explains empty conflict and pattern sections", () => {
 	data.cfg.customProviders = {};
 	data.cfg.discoveryExcludes = [];
 	const text = diagnostics(data);
-	assert.match(text, /conflicts +none/);
-	assert.match(text, /patterns +none/);
+	assert.match(text, /Conflicts +none/);
+	assert.match(text, /Rules +none/);
+});
+await test("Selected identifies a failed alias and opens its fixing tab", () => {
+	const data = fixture();
+	data.cfg.aliases = [
+		{ name: "latest/gemini", provider: "alpha", pattern: "gemini-9-*" },
+	];
+	data.cfg.proxy.apiKey = "DO-NOT-LEAK";
+	const h = buildHub({
+		...data,
+		ctx,
+		pi: {} as ExtensionAPI,
+		theme,
+		tui: { rows: 24, requestRender() {} },
+		done() {},
+	});
+	h.handleInput("5");
+	for (let i = 0; i < 6; i++) h.handleInput("j");
+	const text = diagRender(h, "problem-link");
+	assert.match(text, /▶ ⚠ Aliases/);
+	assert.match(text, /latest\/gemini.*not in \/model/);
+	assert.match(text, /2 opens Aliases/);
+	h.handleInput("\r");
+	assert.match(plain(h.render(80)[1]!), /\[2 Aliases\]/);
+});
+await test("healthy checks distinguish an unused key and show saved registrations", () => {
+	const data = fixture();
+	const h = buildHub({
+		...data,
+		ctx,
+		pi: {} as ExtensionAPI,
+		theme,
+		tui: { rows: 24, requestRender() {} },
+		done() {},
+	});
+	h.handleInput("5");
+	const text = diagRender(h, "healthy");
+	for (const label of [
+		"✓ Proxy",
+		"✓ API key",
+		"– Usage key",
+		"✓ Catalogue",
+		"✓ In /model",
+		"✓ Rules",
+		"Conflicts",
+		"Proxy hides",
+		"Extension",
+		"Selected",
+	])
+		assert.ok(text.includes(label), label);
 });
 if (process.env.HUB_RENDER_DIR) {
 	const h = hub();

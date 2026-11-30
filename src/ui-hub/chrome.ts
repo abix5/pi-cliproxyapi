@@ -25,7 +25,12 @@ const keys: Record<string, string[]> = {
 		"v       verbose",
 	],
 	Settings: ["e enter edit field", "t       test connection"],
-	Diag: ["↑↓      scroll", "PgUp/Dn page"],
+	Diag: [
+		"↑↓      select check",
+		"←→      more detail",
+		"enter   open fixing tab",
+		"r       re-check",
+	],
 };
 export function helpBody(tab: string, w: number, h: number) {
 	const halves = (a: string, b: string) => pad(a, Math.floor(w * 0.55)) + b;
