@@ -2,11 +2,13 @@
 import { done, test } from "./_env.ts";
 
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { CONFIG_PATH, loadConfig } from "../src/config.ts";
+import { CONFIG_PATH, loadConfig, saveConfig } from "../src/config.ts";
 import { setLogSink } from "../src/log.ts";
+import { attachModel, detachModel } from "../src/ui-picker/mutate.ts";
+import type { ModelEntry, ProviderEntry } from "../src/ui-picker/types.ts";
 
 /** Write `cfg` as the config file in the temp home. */
 function writeConfigFile(cfg: unknown): void {
@@ -88,6 +90,154 @@ await test("a provider without the keys is loaded untouched", () => {
 	assert.deepEqual(cfg.builtinProviders.anthropic, entry);
 	assert.equal(Object.hasOwn(cfg.builtinProviders.anthropic, "include"), false);
 	assert.equal(Object.hasOwn(cfg.builtinProviders.anthropic, "exclude"), false);
+});
+
+const anthropic: ProviderEntry = {
+	kind: "builtin",
+	name: "anthropic",
+	api: "anthropic-messages",
+	subtitle: "",
+};
+const corpGlm: ProviderEntry = {
+	kind: "custom",
+	name: "corp-glm",
+	api: "openai-completions",
+	subtitle: "",
+};
+const entry = (id: string): ModelEntry => ({
+	id,
+	name: id,
+	suggestedApi: "openai-completions",
+	reasoning: true,
+	contextWindow: 200_000,
+	maxTokens: 64_000,
+});
+
+/** Parse the file on disk as plain JSON. */
+function readConfigFile(): Record<string, Record<string, Record<string, unknown>>> {
+	return JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+}
+
+await test("a 0.5.0 config gains no include/exclude key through attach + save", () => {
+	const v050 = {
+		proxy,
+		builtinProviders: {
+			anthropic: { enabled: true, models: ["claude-opus-5-5"] },
+			openai: { enabled: true, apiOverride: null, models: ["gpt-6.1-sol"] },
+		},
+		customProviders: {
+			"corp-glm": {
+				api: "openai-completions",
+				models: [{ id: "glm-4.6", name: "GLM 4.6", contextWindow: 128000 }],
+			},
+		},
+		discoveryExcludes: ["*:*"],
+		overrides: {},
+		refreshIntervalMinutes: 0,
+		usageCacheTtlMs: 15000,
+	};
+	writeConfigFile(v050);
+	const cfg = loadConfig();
+	attachModel(cfg, anthropic, entry("claude-sonnet-5-5"));
+	attachModel(cfg, corpGlm, entry("glm-4.7"));
+	saveConfig(cfg);
+	const text = readFileSync(CONFIG_PATH, "utf8");
+	assert.doesNotMatch(text, /"include"|"exclude"/);
+	const saved = readConfigFile();
+	assert.deepEqual(saved.builtinProviders.anthropic, {
+		enabled: true,
+		apiOverride: null,
+		models: ["claude-opus-5-5", "claude-sonnet-5-5"],
+	});
+	assert.deepEqual(saved.builtinProviders.openai, v050.builtinProviders.openai);
+	assert.deepEqual(
+		(saved.customProviders["corp-glm"].models as { id: string }[]).map((m) => m.id),
+		["glm-4.6", "glm-4.7"],
+	);
+	assert.deepEqual(
+		(saved.customProviders["corp-glm"].models as unknown[])[0],
+		v050.customProviders["corp-glm"].models[0],
+	);
+});
+
+await test("saving a 0.5.0 config unchanged writes the same bytes as before", () => {
+	const v050 = {
+		proxy: { endpoint: "https://proxy.example/v1", apiKey: "sk-test" },
+		builtinProviders: { anthropic: { enabled: true, apiOverride: null, models: ["claude-opus-5-5"] } },
+		customProviders: {},
+		discoveryExcludes: ["*:*"],
+		overrides: {},
+		refreshIntervalMinutes: 0,
+		usageCacheTtlMs: 15000,
+	};
+	writeConfigFile(v050);
+	const before = readFileSync(CONFIG_PATH, "utf8");
+	saveConfig(loadConfig());
+	assert.equal(readFileSync(CONFIG_PATH, "utf8"), before);
+});
+
+await test("empty pattern lists are not written", () => {
+	writeConfigFile({
+		proxy,
+		builtinProviders: { anthropic: { enabled: true, models: ["claude-opus-5-5"], include: [], exclude: ["  "] } },
+		customProviders: { "corp-glm": { api: "openai-completions", models: [], exclude: [] } },
+	});
+	const cfg = captureWarnings(() => loadConfig()).result;
+	saveConfig(cfg);
+	assert.doesNotMatch(readFileSync(CONFIG_PATH, "utf8"), /"include"|"exclude"/);
+	// saveConfig does not mutate the in-memory config.
+	assert.deepEqual(cfg.builtinProviders.anthropic.include, []);
+});
+
+await test("patterns survive attach, detach and save", () => {
+	writeConfigFile({
+		proxy,
+		builtinProviders: {
+			anthropic: {
+				enabled: true,
+				models: ["claude-haiku-5-5"],
+				include: ["claude-opus-*"],
+				exclude: ["*-preview"],
+			},
+		},
+		customProviders: {
+			"corp-glm": { api: "openai-completions", models: [], include: ["glm-*"], exclude: ["glm-3*"] },
+		},
+	});
+	const cfg = loadConfig();
+	attachModel(cfg, anthropic, entry("claude-sonnet-5-5"));
+	attachModel(cfg, corpGlm, entry("glm-4.7"));
+	detachModel(cfg, anthropic, "claude-haiku-5-5");
+	detachModel(cfg, anthropic, "claude-sonnet-5-5");
+	detachModel(cfg, corpGlm, "glm-4.7");
+	saveConfig(cfg);
+	const saved = readConfigFile();
+	assert.deepEqual(saved.builtinProviders.anthropic, {
+		enabled: true,
+		apiOverride: null,
+		models: [],
+		include: ["claude-opus-*"],
+		exclude: ["*-preview"],
+	});
+	assert.deepEqual(saved.customProviders["corp-glm"], {
+		api: "openai-completions",
+		models: [],
+		include: ["glm-*"],
+		exclude: ["glm-3*"],
+	});
+});
+
+await test("detach of the last model disables a built-in provider without include", () => {
+	writeConfigFile({
+		proxy,
+		builtinProviders: {
+			anthropic: { enabled: true, models: ["claude-haiku-5-5"], exclude: ["*-preview"] },
+		},
+	});
+	const cfg = loadConfig();
+	detachModel(cfg, anthropic, "claude-haiku-5-5");
+	assert.equal(cfg.builtinProviders.anthropic.enabled, false);
+	assert.deepEqual(cfg.builtinProviders.anthropic.exclude, ["*-preview"]);
 });
 
 done("config-filters.test.ts");

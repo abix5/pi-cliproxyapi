@@ -174,8 +174,37 @@ export function loadConfig(): ProxyConfig {
 
 export function saveConfig(cfg: ProxyConfig): void {
 	mkdirSync(dirname(CONFIG_PATH), { recursive: true });
-	writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+	const out: ProxyConfig = {
+		...cfg,
+		builtinProviders: withoutEmptyFilters(cfg.builtinProviders),
+		customProviders: withoutEmptyFilters(cfg.customProviders),
+	};
+	writeFileSync(CONFIG_PATH, JSON.stringify(out, null, 2) + "\n", "utf8");
 	log.info("config saved to", CONFIG_PATH);
+}
+
+/**
+ * Copy of `providers` where `include` / `exclude` are omitted unless they hold
+ * at least one pattern, so saving never adds the keys to a provider without
+ * patterns. Key order of everything else is kept; `cfg` is not mutated.
+ */
+function withoutEmptyFilters<T extends ModelFilterConfig>(
+	providers: Record<string, T>,
+): Record<string, T> {
+	const out: Record<string, T> = {};
+	for (const [name, entry] of Object.entries(providers)) {
+		if (!entry || typeof entry !== "object") {
+			out[name] = entry;
+			continue;
+		}
+		const copy: T = { ...entry };
+		for (const key of ["include", "exclude"] as const) {
+			const v = copy[key];
+			if (v === undefined || (Array.isArray(v) && v.length === 0)) delete copy[key];
+		}
+		out[name] = copy;
+	}
+	return out;
 }
 
 function normalizeConfig(raw: unknown): ProxyConfig {

@@ -65,12 +65,16 @@ export function attachModel(
 			enabled: true,
 			models: [],
 		};
-		const set = new Set(cur.models);
+		const { enabled: _enabled, apiOverride, models, ...rest } = cur;
+		const set = new Set(models);
 		set.add(model.id);
+		// Same three leading keys as before; everything else on the entry
+		// (include / exclude patterns, unknown keys) is carried over.
 		cfg.builtinProviders[prov.name] = {
 			enabled: true,
-			apiOverride: cur.apiOverride ?? null,
+			apiOverride: apiOverride ?? null,
 			models: Array.from(set).sort(),
+			...rest,
 		};
 		return;
 	}
@@ -96,7 +100,8 @@ export function detachModel(
 		const cur = cfg.builtinProviders[prov.name];
 		if (!cur) return;
 		cur.models = cur.models.filter((id) => id !== modelId);
-		cur.enabled = cur.models.length > 0;
+		// Patterns can still select models, so an include keeps it enabled.
+		cur.enabled = cur.models.length > 0 || (cur.include?.length ?? 0) > 0;
 		return;
 	}
 	const cur = cfg.customProviders[prov.name];
