@@ -25,9 +25,9 @@ function fixture() {
 	return {cfg, discovery};
 }
 const ctx = { sessionManager: {getSessionId: () => undefined} } as unknown as ExtensionCommandContext;
-function hub() {
+function hub(data = fixture()) {
 	let closes = 0;
-	const component = buildHub({...fixture(), ctx, pi: {} as ExtensionAPI, tui: {rows: 24, requestRender() {}}, theme, done: () => closes++});
+	const component = buildHub({...data, ctx, pi: {} as ExtensionAPI, tui: {rows: 24, requestRender() {}}, theme, done: () => closes++});
 	return {render: (w = 80) => component.render(w).map(plain), key: (k: string) => component.handleInput(k), closes: () => closes};
 }
 await test("each tab and both borders fit at 60/80/120/170; notice below 60", () => {
@@ -94,5 +94,39 @@ await test("command rejects another key's cache; Models shows retry, other tabs 
 		h.handleInput("2"); assert.match(lines(), /loading usage/);
 		h.handleInput("3"); assert.match(lines(), /endpoint.*proxy.test/); assert.match(lines(), /apiKey.*resolves/);
 	});
+});
+// Read the tab the way a user would, paging through one 80-cell frame at a time.
+function diagnostics(data: ReturnType<typeof fixture>): string {
+	const h = hub(data); h.key("3"); const lines = new Set<string>();
+	for (let page = 0; page < 25; page++) {
+		const frame = h.render(80); assert.ok(frame.every(l => visibleWidth(l) === 80));
+		const before = lines.size; for (const l of frame) lines.add(l);
+		if (lines.size === before) break; h.key("f");
+	}
+	return [...lines].join("\n");
+}
+await test("Diagnostics counts every pattern against its own candidates and warns on zero", () => {
+	const data = fixture();
+	data.cfg.builtinProviders.openai = {enabled:true, models: [], include:["gpt-*", "o9-*"], exclude:["gpt-2"]};
+	data.discovery.builtinProviders.push({name:"openai", api:"openai-completions", models:[1,2,3].map(i => model(`gpt-${i}`))});
+	const text = diagnostics(data);
+	assert.match(text, /include gpt-\*.*3 matches/); assert.match(text, /⚠.*include o9-\*.*0 matches/);
+	assert.match(text, /exclude gpt-2.*1 match/);
+});
+await test("Diagnostics names the losing group's model and winning owner", () => {
+	const data = fixture();
+	data.cfg.customProviders = {"corp-a": {api:"openai-completions",models:[],include:["glm-*"]}, "corp-b":{api:"openai-completions",models:[],include:["glm-*"]}};
+	data.discovery.customPool = [model("glm-4.7")];
+	assert.match(diagnostics(data), /corp-b.*glm-4\.7.*owned by corp-a/);
+});
+await test("Diagnostics labels local discovery excludes by catalogue source", () => {
+	const data = fixture(); data.cfg.discoveryExcludes = ["private/*"];
+	assert.match(diagnostics(data), /discoveryExcludes.*not applied[\s\S]*private\/\*/);
+	data.discovery.source = "v1-models";
+	assert.match(diagnostics(data), /discoveryExcludes[^\n]*[( ]applied[\s\S]*private\/\*/);
+});
+await test("Diagnostics explains empty conflict and pattern sections", () => {
+	const data = fixture(); data.cfg.customProviders = {}; data.cfg.discoveryExcludes = [];
+	const text = diagnostics(data); assert.match(text, /conflicts +none/); assert.match(text, /patterns +none/);
 });
 done("hub-render");
