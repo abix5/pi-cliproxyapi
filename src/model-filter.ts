@@ -17,7 +17,6 @@ import { getModels } from "@earendil-works/pi-ai";
 import { autoAllowedModels } from "./aliases.ts";
 import type { ProxyConfig } from "./config.ts";
 import type { Discovery } from "./fetch-models.ts";
-import { discoveryToIdSet } from "./fetch-models.ts";
 import { log } from "./log.ts";
 import { apiCompatible } from "./ui-picker/mutate.ts";
 
@@ -179,6 +178,18 @@ export interface ResolveOptions {
 	knownIds?: (provider: string) => ReadonlySet<string>;
 }
 
+/**
+ * Every id the catalogue lists. Same as fetch-models' discoveryToIdSet, kept
+ * local: config.ts imports this module, and a runtime import of fetch-models
+ * here would close the cycle config → model-filter → fetch-models → cache → config.
+ */
+function catalogueIds(d: Discovery): Set<string> {
+	const out = new Set<string>();
+	for (const p of d.builtinProviders) for (const m of p.models) out.add(m.id);
+	for (const m of d.customPool) out.add(m.id);
+	return out;
+}
+
 function piAiIds(provider: string): ReadonlySet<string> {
 	try {
 		return new Set((getModels(provider as never) as Array<{ id: string }>).map((m) => m.id));
@@ -215,7 +226,7 @@ export function resolveSelection(
 	discovery: Discovery,
 	opts: ResolveOptions = {},
 ): Selection {
-	const proxyIds = discoveryToIdSet(discovery);
+	const proxyIds = catalogueIds(discovery);
 	return {
 		builtin: resolveBuiltin(cfg, discovery, proxyIds, opts.knownIds ?? piAiIds),
 		custom: resolveCustom(cfg, discovery, proxyIds),
