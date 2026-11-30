@@ -47,12 +47,12 @@ await test("Fetch failed: single line preserves retry and setup; retry recovers"
 	let calls = 0; const { view, text } = setup("openai", async () => {
 		if (!calls++) throw new Error("usage endpoint returned 401\n" + "x".repeat(110)); return doc;
 	});
-	await loaded(); assert.match(text(), /^.*usage endpoint returned 401.*….*r retry.*e setup$/);
+	await loaded(); assert.match(text(), /^.*usage endpoint returned 401.*….*r retry.*4 Settings$/);
 	view.reload(); await loaded(); assert.match(text(), /codex@test/);
 });
 await test("No accounts: single line with recovery", async () => {
 	const { text } = setup("openai", async () => ({ ...doc, accounts: [] }));
-	await loaded(); assert.match(text(), /^.*proxy reports no accounts.*r .*e setup$/);
+	await loaded(); assert.match(text(), /^.*proxy reports no accounts.*r .*4 Settings$/);
 });
 await test("Legend moved: only key reference explains markers and pace", async () => {
 	const { text, view } = setup(); await loaded(); assert.doesNotMatch(text(), /legend:|routes new requests/);

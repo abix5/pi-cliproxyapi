@@ -359,12 +359,8 @@ export function resolveConfigValue(raw: string | undefined | null): string {
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "pipe"],
 			}).trim();
-		} catch (err) {
-			// Don't dump stack traces for the common "file not found" case — just say what didn't resolve.
-			const msg =
-				(err as { stderr?: Buffer | string })?.stderr?.toString?.()?.trim() ??
-				(err as Error).message;
-			log.warn(`failed to resolve "!" config value (${v}): ${msg}`);
+		} catch {
+			log.warn("failed to resolve command config value; check the command or file");
 			return "";
 		}
 	}

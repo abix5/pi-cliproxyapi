@@ -253,8 +253,8 @@ async function tryDiscoverySource(
 				Accept: "application/json",
 			},
 		});
-	} catch (err) {
-		log.debug(`${label} fetch failed:`, (err as Error).message);
+	} catch {
+		log.debug(`${label} fetch failed`);
 		return null;
 	}
 	if (!resp.ok) {
@@ -456,11 +456,37 @@ function entryToDiscovery(
 	};
 }
 
+/** Probe the authenticated catalogue, never discovery or its caches. Only safe result text leaves here. */
+export async function testCatalogue(
+	cfg: ProxyConfig,
+	key: string,
+): Promise<string> {
+	try {
+		const response = await fetchWithTimeout(
+			new URL("/v1/models", cfg.proxy.endpoint).href,
+			{
+				headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+				redirect: "error",
+			},
+		);
+		if (!response.ok)
+			return `✗ HTTP ${response.status} · ${response.status === 401 || response.status === 403 ? "check the API key" : "check the endpoint and retry"}`;
+		const body = (await response.json()) as { data?: unknown } | null;
+		if (!Array.isArray(body?.data))
+			return "✗ unexpected catalogue · check the endpoint";
+		const n = body.data.length;
+		return `✓ catalogue answered · ${n} model${n === 1 ? "" : "s"}`;
+	} catch {
+		return "✗ catalogue unavailable · check endpoint and retry";
+	}
+}
+
 // --------------------------------------------------------------------------- public
 
 export async function fetchDiscovery(
 	cfg: ProxyConfig,
 	resolvedKey: string,
+	publish = true,
 ): Promise<Discovery> {
 	// The key the caller resolved is the one sent and the one the cache
 	// namespace names: re-running a `!command` key here could fetch with
@@ -470,7 +496,7 @@ export async function fetchDiscovery(
 		log.info(
 			`discovery via /.well-known/pi: ${wk.builtinProviders.length} builtin, ${wk.customPool.length} custom`,
 		);
-		writeDiscoveryCache(discoveryNamespace(cfg, resolvedKey), wk);
+		if (publish) writeDiscoveryCache(discoveryNamespace(cfg, resolvedKey), wk);
 		return wk;
 	}
 	if (!resolvedKey) {
@@ -483,7 +509,7 @@ export async function fetchDiscovery(
 	log.info(
 		`discovery via /v1/models: ${d.builtinProviders.length} builtin, ${d.customPool.length} custom`,
 	);
-	writeDiscoveryCache(discoveryNamespace(cfg, resolvedKey), d);
+	if (publish) writeDiscoveryCache(discoveryNamespace(cfg, resolvedKey), d);
 	return d;
 }
 

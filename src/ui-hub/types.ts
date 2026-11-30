@@ -41,3 +41,13 @@ export function unavailableCatalogue(): Discovery {
 		customPool: [],
 	};
 }
+
+/** Never display a proxy-controlled response, URL, key or shell error. */
+export function catalogueFailure(e: unknown) {
+	const text = e instanceof Error ? e.message : "";
+	return text.includes("ECONNREFUSED")
+		? "Connection refused (ECONNREFUSED)"
+		: /returned (401|403)\b/.test(text)
+			? "Access denied · check the API key"
+			: "Proxy unavailable · check the connection";
+}

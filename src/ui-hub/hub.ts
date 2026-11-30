@@ -21,12 +21,24 @@ import { frame } from "../ui-frame.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
 
 import { fitFooter, stateLine, tabBar, takeSlice } from "./shell.ts";
-import { type CatalogueStatus, type HubView } from "./types.ts";
+import {
+	catalogueFailure,
+	type CatalogueStatus,
+	type HubView,
+} from "./types.ts";
 import { buildDiagnosticsView } from "./view-diagnostics.ts";
 import { buildModelsView, type ModelsView } from "./view-models.ts";
 import { buildUsageView, type UsageView } from "./view-usage.ts";
 
-export interface HubDeps {
+import { settingsError, settingsView } from "./view-settings.ts";
+import { discoveryNamespace, writeDiscoveryCache } from "../cache.ts";
+
+export interface HubOptions {
+	settings?: boolean;
+	firstRun?: boolean;
+	onSaved?: (minutes: number) => void;
+}
+export interface HubDeps extends HubOptions {
 	pi: ExtensionAPI;
 	ctx: ExtensionCommandContext;
 	tui: OverlayTui;
@@ -46,7 +58,12 @@ export function buildHub(
 		kind: "live",
 	};
 	let refreshError = "";
-	let saved = structuredClone(cfg);
+	const saved = structuredClone(cfg);
+	let firstRun = deps.firstRun ?? false;
+	let generation = 0;
+	let catalogueKey = resolveConfigValue(saved.proxy.apiKey),
+		catalogueEndpoint = saved.proxy.endpoint;
+	const usageConfig = structuredClone(saved);
 	let saving = false;
 	let confirmingClose = false;
 	let showingHelp = false;
@@ -71,7 +88,7 @@ export function buildHub(
 	const usage: UsageView = buildUsageView({
 		tui,
 		theme,
-		cfg,
+		cfg: usageConfig,
 		provider: () => ctx.model?.provider,
 		session: () => {
 			const id = ctx.sessionManager.getSessionId();
@@ -91,15 +108,28 @@ export function buildHub(
 		hints: () => [],
 		help: () => ({ keys: [], legend: "" }),
 	});
+	const settings = settingsView(
+		cfg,
+		() => firstRun,
+		() => {
+			flash = "";
+			tui.requestRender();
+		},
+	);
+	const finish = () => {
+		generation++;
+		settings.invalidateTest();
+		done();
+	};
 	diagnostics.label = "Diag";
 	const views: HubView[] = [
 		models,
 		placeholder("Aliases"),
 		usage,
-		placeholder("Settings"),
+		settings,
 		diagnostics,
 	];
-	let activeIdx = 0;
+	let activeIdx = deps.settings || firstRun ? 3 : 0;
 	const active = (): HubView => views[activeIdx]!;
 
 	const switchTab = (idx: number): void => {
@@ -113,14 +143,51 @@ export function buildHub(
 		if (saving) return;
 		saving = true;
 		const before = pickerCounts(saved, discovery);
+		let persisted = false;
 		try {
 			const next = structuredClone(cfg);
-			saveConfig(next);
-			if (catalogueStatus.kind === "error") {
-				flash = "saved to disk · not applied: r retry";
+			const key = resolveConfigValue(next.proxy.apiKey);
+			const invalid = settingsError(next, key);
+			if (invalid) {
+				flash = invalid;
 				confirmingClose = false;
+				activeIdx = 3;
 				return;
 			}
+			++generation;
+			settings.invalidateTest();
+			const identityChanged =
+				next.proxy.endpoint !== catalogueEndpoint ||
+				key !== catalogueKey ||
+				next.proxy.providerPrefix !== saved.proxy.providerPrefix;
+			if (identityChanged || catalogueStatus.kind === "error") {
+				const atStart = loadConfig().proxy;
+				const fresh = await fetchDiscovery(next, key, false);
+				const now = loadConfig().proxy;
+				if (
+					now.endpoint !== atStart.endpoint ||
+					now.apiKey !== atStart.apiKey ||
+					now.providerPrefix !== atStart.providerPrefix ||
+					resolveConfigValue(next.proxy.apiKey) !== key
+				) {
+					flash = "Connection changed during discovery · reopen Settings";
+					confirmingClose = false;
+					return;
+				}
+				saveConfig(next);
+				catalogueEndpoint = next.proxy.endpoint;
+				catalogueKey = key;
+				discovery = fresh;
+				catalogueStatus = { kind: "live" };
+				writeDiscoveryCache(discoveryNamespace(next, key), fresh);
+				models.rebuild();
+			} else saveConfig(next);
+			persisted = true;
+			Object.assign(saved, structuredClone(next));
+			firstRun = false;
+			Object.assign(usageConfig, structuredClone(next));
+			usage.reload();
+			deps.onSaved?.(next.refreshIntervalMinutes);
 			const report = await applyAll(
 				pi,
 				next,
@@ -138,54 +205,61 @@ export function buildHub(
 						!next.customProviders.latest);
 				actual[alias ? "aliases" : "models"] += p.modelCount;
 			}
-			saved = next;
+			saved.aliases = structuredClone(next.aliases);
+			cfg.aliases = next.aliases;
 			flash = `✓ saved · /model: ${noun(actual.models, "model")} (${signed(actual.models - before.models)}) · ${noun(actual.aliases, "alias")} (${signed(actual.aliases - before.aliases)})`;
 			confirmingClose = false;
-			if (close) done();
+			if (close) finish();
 		} catch {
 			confirmingClose = false;
-			flash = "Save or apply failed · check settings and retry";
+			flash = persisted
+				? "Apply failed · config written · s retry"
+				: "Not saved · check settings and retry";
 		} finally {
 			saving = false;
 			tui.requestRender();
 		}
 	};
 	const refresh = async (): Promise<void> => {
-		usage.reload(); // Usage retry does not depend on catalogue availability.
+		const request = ++generation;
+		const cfgAtFetch = loadConfig();
+		const key = resolveConfigValue(cfgAtFetch.proxy.apiKey);
+		if (!key || !cfgAtFetch.proxy.endpoint) {
+			flash = "Configure and save the connection first";
+			return;
+		}
+		Object.assign(usageConfig, cfgAtFetch);
+		usage.reload();
 		refreshError = "";
-		flash = theme.fg("dim", "refreshing\u2026");
+		flash = "refreshing…";
 		tui.requestRender();
 		try {
-			const endpoint = cfg.proxy.endpoint;
-			const key = resolveConfigValue(cfg.proxy.apiKey);
-			discovery = await fetchDiscovery(cfg, key);
-			catalogueStatus = { kind: "live" };
-			models.rebuild();
-			// The preview uses the fresh catalogue with the draft, but only the
-			// config saved NOW is registered: nothing in an unsaved draft goes
-			// live, and a save made elsewhere since the hub opened is not undone.
-			// A catalogue fetched for other proxy settings than the saved ones
-			// is not applied at all.
-			const saved = loadConfig();
+			const fresh = await fetchDiscovery(cfgAtFetch, key, false);
+			if (request !== generation) return;
+			const current = loadConfig();
 			if (
-				saved.proxy.endpoint !== endpoint ||
-				resolveConfigValue(saved.proxy.apiKey) !== key
+				current.proxy.endpoint !== cfgAtFetch.proxy.endpoint ||
+				current.proxy.providerPrefix !== cfgAtFetch.proxy.providerPrefix ||
+				resolveConfigValue(current.proxy.apiKey) !== key
 			) {
-				flash = theme.fg(
-					"warning",
-					"\u2713 refreshed \u00b7 not applied: saved proxy settings changed",
-				);
+				flash = "refreshed · not applied: saved proxy settings changed";
 			} else {
-				const rep = await applyAll(pi, saved, discovery, { live: true });
-				flash = theme.fg(
-					"success",
-					`\u2713 refreshed \u00b7 ${rep.registered.length} providers (${discovery.source})`,
-				);
+				writeDiscoveryCache(discoveryNamespace(current, key), fresh);
+				discovery = fresh;
+				catalogueEndpoint = current.proxy.endpoint;
+				catalogueKey = key;
+				catalogueStatus = { kind: "live" };
+				models.rebuild();
+				const rep = await applyAll(pi, current, fresh, { live: true });
+				if (request !== generation) return;
+				flash = `✓ refreshed · ${rep.registered.length} providers`;
 			}
 		} catch (e) {
-			refreshError = `refresh failed: ${(e as Error).message}`;
-			flash = theme.fg("error", refreshError);
+			if (request !== generation) return;
+			refreshError = `refresh failed: ${catalogueFailure(e)}`;
+			flash = refreshError;
 		}
+
 		tui.requestRender();
 	};
 
@@ -214,16 +288,18 @@ export function buildHub(
 			signed(projected[key] - current[key]).replace(/\d+$/, (n) =>
 				noun(Number(n), label),
 			);
-		const summary =
-			catalogueStatus.kind === "error"
+		const summary = firstRun
+			? "/model: nothing yet"
+			: catalogueStatus.kind === "error"
 				? "/model: unavailable"
 				: dirty
 					? `on save: ${delta("models", "model")} ${delta("aliases", "alias")}`
 					: current.models || current.aliases
 						? `/model: ${noun(current.models, "model")} · ${noun(current.aliases, "alias")}`
 						: "/model: nothing yet";
-		const notice =
-			catalogueStatus.kind === "cache"
+		const notice = firstRun
+			? ""
+			: catalogueStatus.kind === "cache"
 				? `cache ${formatDuration(Date.now() - catalogueStatus.fetchedAt)}`
 				: catalogueStatus.kind === "error"
 					? "discovery failed · r retry"
@@ -231,7 +307,7 @@ export function buildHub(
 		const state =
 			[dirty ? `● ${diff.length} unsaved · s save` : "", flash, notice]
 				.filter(Boolean)
-				.join(" · ") || "✓ saved";
+				.join(" · ") || (firstRun ? "not configured" : "✓ saved");
 		const unavailable =
 			(activeIdx === 0 || activeIdx === 1) && catalogueStatus.kind === "error";
 		let body = showingHelp
@@ -277,7 +353,7 @@ export function buildHub(
 	const dispatch = (k: string) => {
 		if (saving) return;
 		if (confirmingClose) {
-			if (matchesKey(k, "d")) done();
+			if (matchesKey(k, "d")) finish();
 			else if (matchesKey(k, "escape")) confirmingClose = false;
 			else if (matchesKey(k, "s")) void save(true);
 			return;
@@ -289,7 +365,7 @@ export function buildHub(
 		if (!tooNarrow && active().inputActive?.()) return active().handleInput(k);
 		if (isClose(k)) {
 			if (changes(saved, cfg).length) confirmingClose = true;
-			else done();
+			else finish();
 			return;
 		}
 		if (tooNarrow) return;

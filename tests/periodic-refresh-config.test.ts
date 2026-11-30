@@ -148,4 +148,68 @@ await test("periodic refresh does not undo a save made during its fetch", async 
 
 });
 
+await test("saving a first connection starts its refresh timer; saving zero cancels it", async () => {
+	const { rmSync } = await import("node:fs");
+	rmSync(join(dir, "config.json"));
+	const commands = new Map<string, Function>();
+	let scheduled = 0,
+		cancelled = 0;
+	const originalClear = globalThis.clearInterval;
+	const token = { unref() {} } as NodeJS.Timeout;
+	globalThis.setInterval = ((_fn, ms) => {
+		assert.equal(ms, 120000);
+		scheduled++;
+		return token;
+	}) as typeof globalThis.setInterval;
+	globalThis.clearInterval = ((id) => {
+		if (id === token) cancelled++;
+	}) as typeof globalThis.clearInterval;
+	try {
+		await cliproxyapi({
+			registerCommand(name: string, spec: { handler: Function }) {
+				commands.set(name, spec.handler);
+			},
+			on() {},
+			registerProvider() {},
+			unregisterProvider() {},
+		} as never);
+		const save = async (first: boolean) => {
+			await commands.get("cliproxy-setup")!("", {
+				hasUI: true,
+				ui: {
+					custom: async (factory: Function) => {
+						const h = factory(
+							{ rows: 24, requestRender() {} },
+							{ fg: (_: string, s: string) => s, bold: (s: string) => s },
+							{},
+							() => {},
+						);
+						const key = (k: string) => h.handleInput(k);
+						const type = (s: string) => ["e", "\x15", ...s, "\r"].forEach(key);
+						if (first) {
+							type(ENDPOINT);
+							key("\x1b[B");
+							type(KEY);
+							key("\x1b[B");
+							type("corp");
+							key("\x1b[B");
+						} else for (let i = 0; i < 3; i++) key("\x1b[B");
+						type(first ? "2" : "0");
+						key("s");
+						await tick();
+						await tick();
+					},
+				},
+			});
+		};
+		await save(true);
+		assert.equal(scheduled, 1);
+		await save(false);
+		assert.equal(cancelled, 1);
+	} finally {
+		globalThis.setInterval = originalInterval;
+		globalThis.clearInterval = originalClear;
+	}
+});
+
 done("periodic-refresh-config.test.ts");

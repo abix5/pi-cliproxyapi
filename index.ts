@@ -21,7 +21,7 @@ import path from "node:path";
 import { localPicker } from "./src/local-picker.ts";
 import { aliasCatalogueAgeMs, registerAliasPin } from "./src/aliases.ts";
 import { applyAll } from "./src/apply.ts";
-import { discoveryNamespace, readDiscoveryCache } from "./src/cache.ts";
+import { discoveryNamespace, readDiscoveryCache, writeDiscoveryCache } from "./src/cache.ts";
 import { registerCommands } from "./src/commands.ts";
 import { loadConfig, resolveConfigValue } from "./src/config.ts";
 import { detectConflicts } from "./src/conflicts.ts";
@@ -83,15 +83,17 @@ async function revalidateDiscovery(pi: ExtensionAPI): Promise<boolean> {
 		const atFetch = loadConfig();
 		const key = resolveConfigValue(atFetch.proxy.apiKey);
 		if (!key) return false;
-		const fresh = await fetchDiscovery(atFetch, key);
+		const fresh = await fetchDiscovery(atFetch, key, false);
 		const current = loadConfig();
 		if (
 			current.proxy.endpoint !== atFetch.proxy.endpoint ||
+			current.proxy.providerPrefix !== atFetch.proxy.providerPrefix ||
 			resolveConfigValue(current.proxy.apiKey) !== key
 		) {
 			log.debug("discovery revalidate dropped: proxy settings changed meanwhile");
 			return false;
 		}
+		writeDiscoveryCache(discoveryNamespace(current, key), fresh);
 		await applyAll(pi, current, fresh, { live: true });
 		log.debug("discovery revalidated from network");
 		// Aliases carried over from an older catalogue are not fresh: report
@@ -231,7 +233,6 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	}
 
 	const headless = isHeadlessRun();
-	if (!headless) registerCommands(pi);
 
 	// Route later messages through pi's notification channel. Startup runs before
 	// any session exists, so those messages have no UI to reach and are kept off
@@ -248,6 +249,21 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	let ensureAliasesFresh: (() => Promise<void>) | undefined;
 	registerAliasPin(pi, { beforePin: () => ensureAliasesFresh?.() ?? Promise.resolve() });
 
+	const refresher = createDiscoveryRefresher(() => revalidateDiscovery(pi), () => {
+		const picker = localPicker(pi);
+		return picker ? Date.now() - picker.fetchedAt : aliasCatalogueAgeMs();
+	});
+	ensureAliasesFresh = refresher.ensureAliasesFresh;
+
+	let timer: ReturnType<typeof setInterval> | undefined;
+	const schedule = (minutes: number) => {
+		if (timer) clearInterval(timer);
+		timer = minutes > 0 ? setInterval(() => void refresher.start(), minutes * 60_000) : undefined;
+	};
+	if (!headless) {
+		registerCommands(pi, schedule);
+		pi.on("session_shutdown", () => schedule(0));
+	}
 	const cfg = loadConfig();
 	const resolvedKey = resolveConfigValue(cfg.proxy.apiKey);
 	if (!resolvedKey) {
@@ -262,12 +278,6 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		const conflicts = detectConflicts(cfg);
 		for (const c of conflicts) log.warn(`conflict (${c.kind}): ${c.detail}`);
 	}
-
-	const refresher = createDiscoveryRefresher(() => revalidateDiscovery(pi), () => {
-		const picker = localPicker(pi);
-		return picker ? Date.now() - picker.fetchedAt : aliasCatalogueAgeMs();
-	});
-	ensureAliasesFresh = refresher.ensureAliasesFresh;
 
 	try {
 		const cached = readDiscoveryCache(discoveryNamespace(cfg, resolvedKey));
@@ -313,16 +323,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		// Commands stay registered; user can open /cliproxy and press r to refresh.
 	}
 
-	if (!headless && cfg.refreshIntervalMinutes > 0) {
-		const ms = cfg.refreshIntervalMinutes * 60_000;
-		// Same single-flight refresher as boot and the alias pin: it reads the
-		// config again after the fetch, so a hub save made while the request is
-		// in flight is not undone by the copy read when it started.
-		setInterval(() => {
-			void refresher.start();
-		}, ms);
-		log.info(`background refresh every ${cfg.refreshIntervalMinutes}m`);
-	}
+	if (!headless) schedule(cfg.refreshIntervalMinutes);
 
 	// -------- status-line quota segment
 	//

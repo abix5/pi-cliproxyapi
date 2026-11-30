@@ -150,14 +150,14 @@ installing it into CliProxyAPI.
 
 - **Live quota** — status-line windows for the model in use with reset countdown and a pace warning, per-account bars with burn rate and forecast in the **Usage** tab, no LLM call
 - **`latest/*` aliases** — pick a model family; each session pins the newest concrete model
-- **Unified hub** — one `/cliproxy` overlay with **Models / Usage / Diagnostics** tabs (number hotkeys `1` `2` `3`) plus global actions: `r` refresh, `e` setup, `s` save
+- **Unified hub** — Models, Aliases, Usage, Settings and Diag share one overlay and draft.
 - **Built-in provider routing** — whitelist which Anthropic / OpenAI / etc. models are available through the proxy
 - **Custom provider groups** — create named groups (e.g. `corp-glm`, `corp-gemini`) for proxy-only models with automatic metadata from [models.dev](https://models.dev)
 - **Exclusive model pool** — a model assigned to one group automatically disappears from others, grouped by `owned_by` with type-to-filter (`/`)
 - **Live save state** — the header shows `● unsaved` while you edit and `✓ settings saved` after `s`, no console noise
 - **Model filters** — `include` / `exclude` glob patterns per provider register every served model that matches (e.g. `claude-opus-*`), with a live match preview in the hub
 - **Reworked hub** — Models tab with providers, rules and models panels (flip a model on or off with one key), grouped Usage tab whose summary equals the footer, per-tab `?` key reference, and a footer that refits narrow terminals
-- **Setup wizard** — `/cliproxy-setup` configures endpoint, API key, and provider prefix interactively
+- **Settings** — `/cliproxy-setup` opens the connection tab in that same hub.
 
 ## Commands
 
@@ -188,7 +188,7 @@ While a pattern is typed, the list previews it after every key from the catalogu
 
 **Usage tab** — each provider header shows its account count, hidden disabled accounts, and the same account-wide 5h/7d quota summary as the footer. The session’s provider starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown, pace, burn per hour and exhaustion forecast; `◆` marks the bound account.
 
-Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `a`. Page with `PgUp`/`PgDn` or `b`/`f`; jump to the first or last header with `Home`/`End` or `g`/`G`. Use `d` to show disabled accounts, `v` for full errors and `?` for the marker legend. If usage fails to load, `r` retries and `e` opens setup.
+Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `a`. Page with `PgUp`/`PgDn` or `b`/`f`; jump to the first or last header with `Home`/`End` or `g`/`G`. Use `d` to show disabled accounts, `v` for full errors and `?` for the marker legend. If usage fails to load, `r` retries and `4` opens Settings.
 
 **Diagnostics tab** — endpoint and key checks, discovery source, and conflicts. The filter report shows matches per pattern, warns on zero matches, names models owned by another group, and shows whether `discoveryExcludes` applied.
 
@@ -330,15 +330,19 @@ grammar. An id it removed is not a candidate, so no `include` can bring it back.
 > can drop your `include` / `exclude` patterns. Explicit `models` lists keep
 > working in both versions.
 
-Values support `!command` (shell exec), `$ENV_VAR`, or literal strings. The `/cliproxy-setup` wizard also accepts bare `~/path` values and saves them as `!cat` commands; when editing the file by hand, write the `!cat ~/path` form explicitly.
+Values support `!command` (shell exec), `$ENV_VAR`, or literal strings. The Settings tab also accepts bare `~/path` values and saves them as `!cat` commands; when editing the file by hand, write the `!cat ~/path` form explicitly.
 
 ## Setup
 
-Run `/cliproxy-setup` in Pi and enter:
+Open `/cliproxy-setup` (or press `4` in `/cliproxy`). First run opens Settings automatically. Select a field with the arrows and press `e` or `Enter` to edit.
 
 - **endpoint** — your public proxy URL ending with `/v1`
 - **apiKey** — CliProxyAPI bearer key
 - **providerPrefix** — short slug for custom provider names (e.g. `corp`)
+- **Refresh (min)** — automatic discovery interval; `0` disables it
+- **Usage key** — optional legacy sidecar key
+
+`Enter` keeps the field in the draft; `Esc` cancels the field edit. `t` tests the draft connection without changing Pi. `s` saves and applies the whole draft, including model edits.
 
 ## Migrating from the wellknown sidecar
 
@@ -350,8 +354,7 @@ Earlier versions read `/.well-known/pi` and `/api/usage` from a separate
 2. Update this extension to 0.4.0 or later.
 3. Confirm the Usage tab still populates — it now says `source=plugin`.
 4. Drop the sidecar's routes from your reverse proxy, then stop the container.
-5. Remove `proxy.usageKey` from the config above; it is no longer read by the
-   setup wizard and is only consulted as a fallback.
+5. Remove `proxy.usageKey` from the config above; Settings retains this optional key only for legacy sidecar fallback.
 
 Steps 1–2 are safe in either order: until the plugin answers, the extension
 keeps using the sidecar, and a version older than 0.4.0 keeps working against a
@@ -370,7 +373,6 @@ src/
   compat.ts         baseUrl derivation, model classification
   conflicts.ts      read-only ~/.pi/{models,auth}.json scan
   ui-frame.ts       single source of truth for overlay frames
-  ui-setup.ts       setup wizard
   ui-usage.ts       ANSI-coloured usage renderer
   ui-hub/           the /cliproxy hub overlay
     index.ts        public runHub entry
