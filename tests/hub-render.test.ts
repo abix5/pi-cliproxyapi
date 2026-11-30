@@ -108,6 +108,22 @@ await test("reference lists usage, global keys and markers; q returns without cl
 	h.key("q");
 	assert.equal(h.closes(), 1);
 });
+await test("key reference scrolls on a 60×24 terminal; other keys still return", () => {
+	const h = hub();
+	h.key("?");
+	const first = h.render(60).join("\n");
+	assert.doesNotMatch(first, /turning off preview/, "fixture needs an overflowing reference");
+	assert.match(first, /scroll/);
+	for (let i = 0; i < 30; i++) h.key("\x1b[B");
+	const end = h.render(60);
+	assert.match(end.join("\n"), /turning off preview/);
+	assert.ok(end.every((l) => visibleWidth(l) === 60));
+	h.key("\x1b[5~");
+	h.key("\x1b[5~");
+	assert.match(h.render(60).join("\n"), /Models keys/);
+	h.key("x");
+	assert.doesNotMatch(h.render(60).join("\n"), /Global:/, "reference closed");
+});
 await test("counts include nine pattern matches and one pin; unsaved close needs confirmation", async () => {
 	const h = hub();
 	assert.match(h.render()[1]!, /2 providers · 10 models/);

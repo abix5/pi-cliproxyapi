@@ -68,6 +68,9 @@ export function buildHub(
 	let dirty = false; // unsaved config changes
 	let confirmingClose = false;
 	let showingHelp = false;
+	let helpOffset = 0; // first reference line shown; ↑↓ PgUp PgDn scroll it
+	let helpOverflows = false;
+	let helpHeight = 1;
 	let tooNarrow = false;
 	let flash = ""; // transient status message (save/refresh/setup feedback)
 
@@ -263,13 +266,13 @@ export function buildHub(
 				`Global: ${GLOBAL_KEYS.map((g) => `${g.keys.join("/")} ${g.action}`).join(" · ")}`,
 				`Markers: ${help.legend}`,
 			];
-			lines.push(
-				...takeSlice(
-					groups.flatMap((g) => wrapTextWithAnsi(g, inner)),
-					0,
-					viewBodyH,
-				),
-			);
+			const all = groups.flatMap((g) => wrapTextWithAnsi(g, inner));
+			// A short or narrow terminal cannot show the whole reference: let it
+			// scroll rather than hide the end of the legend.
+			helpOverflows = all.length > viewBodyH;
+			helpHeight = viewBodyH;
+			helpOffset = Math.max(0, Math.min(helpOffset, all.length - viewBodyH));
+			lines.push(...takeSlice(all, helpOffset, viewBodyH));
 		} else if (active() === models && catalogueStatus.kind === "error") {
 			const message = refreshError || catalogueStatus.message;
 			lines.push(
@@ -291,7 +294,11 @@ export function buildHub(
 			title: " /cliproxy ",
 			lines,
 			footer: showingHelp
-				? { hint: " any key returns " }
+				? {
+						hint: helpOverflows
+							? " ↑↓ PgUp PgDn scroll · any other key returns "
+							: " any key returns ",
+					}
 				: fitFooter(
 						width,
 						active() === models && catalogueStatus.kind === "error"
@@ -316,6 +323,7 @@ export function buildHub(
 		}
 		if (matchesKey(data, "?")) {
 			showingHelp = true;
+			helpOffset = 0;
 			return true;
 		}
 		if (matchesKey(data, "]") || matchesKey(data, "tab")) {
@@ -363,7 +371,17 @@ export function buildHub(
 				return;
 			}
 			if (showingHelp) {
-				showingHelp = false;
+				const step = matchesKey(data, "up")
+					? -1
+					: matchesKey(data, "down")
+						? 1
+						: matchesKey(data, "pageUp")
+							? -helpHeight
+							: matchesKey(data, "pageDown")
+								? helpHeight
+								: 0;
+				if (step !== 0 && helpOverflows) helpOffset = Math.max(0, helpOffset + step);
+				else showingHelp = false;
 				tui.requestRender();
 				return;
 			}
