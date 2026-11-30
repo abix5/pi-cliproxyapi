@@ -35,11 +35,19 @@ Accounts within a group SHALL remain ordered by descending priority. Mark the ac
 ## ADDED Requirements
 
 ### Requirement: Usage groups accounts and their quota windows
-Usage SHALL show the snapshot time and one summary per provider with account count, bar, percent, countdown and only shortage warnings using the same account precedence as the Pi footer. Put the session provider first and open, others folded (if no provider matches, preserve the all-open fallback). `←→` folds/opens a group and `f` folds/opens all. Cursor navigation over groups and accounts SHALL keep Selected visible. Collapsed groups SHALL hide all account/window rows; `v` combines detailed and disabled accounts. Render `4:40` and `2д4ч` without altering the external footer.
+Usage SHALL show the snapshot time and account count for each provider. A collapsed summary SHALL identify one account: the one with the lowest reported remaining quota percentage across the group’s account windows. Show its own windows with remaining quota, countdown and shortage-only warnings, including both 5h and 7d when present. The summary SHALL NOT borrow a window from another account, even when its chosen account lacks that window. This choice SHALL NOT change the separate Pi footer. Put the session provider first and open, others folded (if no provider matches, preserve the all-open fallback). `←→` folds/opens a group and `f` folds/opens all. Cursor navigation over groups and accounts SHALL keep Selected visible. Collapsed groups SHALL hide all account/window rows; `v` combines detailed and disabled accounts. Render `4:40` and `2д4ч` without altering the external footer.
 
 #### Scenario: Session on Anthropic
 - **WHEN** quota is reported for claude and codex
 - **THEN** claude appears first, open with windows; codex is folded but shows its quota summary
+
+#### Scenario: Least remaining selects the account, not each window
+- **WHEN** A has 5h 80% and 7d 18%, B has 5h 22% and 7d 95%, and the group is folded
+- **THEN** the 80-column header identifies A and shows 5h 80% and 7d 18%, never B’s 5h 22%, regardless of which account the footer uses
+
+#### Scenario: Missing window is not supplemented
+- **WHEN** A reports only 7d 10% and B reports only 5h 70%
+- **THEN** the folded summary identifies A and shows only its 7d window
 
 #### Scenario: Fold from an account
 - **WHEN** the cursor is on an account and the user presses left

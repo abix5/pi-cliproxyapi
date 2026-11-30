@@ -18,7 +18,11 @@ The extension SHALL persist each definition (name, provider, pattern) in `aliase
 - **THEN** the field identifies the collision and Enter does not commit it
 
 ### Requirement: Newest is a numeric comparison within the selected provider
-An alias SHALL match the whole candidate id, with `*` capturing a version: one or more decimal components separated by dots or dashes. Compare those components numerically from left to right, not by catalogue order or string order. A non-version capture SHALL be identified as skipped. The resolver SHALL choose the newest eligible match, even if it was previously off; an `exclude` SHALL disqualify a candidate as an alias target. If all are excluded the UI SHALL name the blocking rule; if none match it SHALL say so. Neither state registers the alias.
+An alias SHALL match the whole candidate id, with `*` capturing a version: one or more decimal components separated by dots or dashes. Compare those components numerically from left to right, not by catalogue order or string order. A non-version capture SHALL be identified as skipped. The resolver SHALL choose the newest eligible match, even if it was previously off; an `exclude` SHALL disqualify a candidate as an alias target. If all are excluded the UI SHALL name the blocking rule; if none match it SHALL say so. Neither state registers the alias. An explicitly disabled provider SHALL block the definition regardless of matches. Saving the alias SHALL NOT enable that provider.
+
+#### Scenario: Provider off
+- **WHEN** a user saves an alias with a matching model under an explicitly disabled provider
+- **THEN** the saved alias reads `provider off`, neither it nor its target is registered through it, and it resolves without re-creation when the user enables the provider
 
 #### Scenario: Numbers not strings
 - **WHEN** `gpt-9-sol` and `gpt-10.1-sol` match `gpt-*-sol`
@@ -44,7 +48,11 @@ The hub SHALL offer the historical `latest/` names opus, sonnet, haiku, fable (a
 - **THEN** the list offers eight suggestions and `/model` contains none of those aliases until adopted and saved
 
 ### Requirement: Upgrade imports only effective legacy aliases once
-For an existing 0.5.0 config with no `aliases` key, the first usable live legacy catalogue SHALL seed local definitions for the aliases actually selectable under the old config and catalogue, using the old names. The extension SHALL persist the collection even if empty and notify the user how many were imported and where to edit them. An unavailable legacy catalogue SHALL NOT complete migration as an empty result. A fresh config SHALL start with an explicit empty collection. Subsequent runs SHALL NOT restore deleted aliases or consume server resolutions as local choices.
+For an existing 0.5.0 config with no `aliases` key, the first usable live legacy catalogue SHALL seed local definitions for the aliases actually selectable under the old config and catalogue, using the old names. In the same migration the extension SHALL seed retention with all concrete provider/id pairs registered by 0.5.0 in that snapshot, including former family-only versions. The migration SHALL remain retryable until both the seed and alias import are durable. The extension SHALL persist the collection even if empty and notify the user how many were imported and where to edit them. An unavailable legacy catalogue SHALL NOT complete migration as an empty result. A fresh config SHALL start with an explicit empty collection. Subsequent runs SHALL NOT restore deleted aliases or consume server resolutions as local choices.
+
+#### Scenario: Same-snapshot migration
+- **WHEN** the old registry contains three concrete Opus versions but only one effective alias `latest/opus`
+- **THEN** one local definition is imported and all three concrete versions seed history, regardless of evidence of a session binding; models never registered by 0.5.0 do not seed history
 
 #### Scenario: Subset and restart
 - **WHEN** only opus and gpt-sol were effective on the old config

@@ -18,7 +18,11 @@ Models SHALL have a horizontally scrolling provider strip (`←→`, enabled/tot
 - **THEN** the body identifies the filter, not a discovery failure
 
 ### Requirement: Selected explains the actual selection and next action
-Each row SHALL show `●` or `○` and why: `by hand`, `+ <rule>`, `− <rule>`, `alias <name>`, `kept · was <name>`, `in group <owner>`, API or unavailable warnings, or blank for unmatched/off. Unsupported providers SHALL be marked, not silently empty. Selected SHALL describe the winning reason, relevant competing rule and what Space will change, including fallback to an older alias target or loss of resume support. For served models markers and counts SHALL agree with registration.
+Each served row SHALL show `●` or `○` and why: `by hand`, `+ <rule>`, `− <rule>`, `alias <name>`, `kept` (legacy seed) or `kept · was <name>` (known binding), `in group <owner>`, API or unavailable warnings, or blank for unmatched/off. An explicitly configured but unserved id SHALL instead have its own `✕ not on proxy` marker, remain removable and never count as registered. Unsupported providers SHALL be marked, not silently empty. Selected SHALL describe the winning reason, relevant competing rule and what Space will change, including fallback to an older alias target or loss of resume support. For served models markers and counts SHALL agree with registration.
+
+#### Scenario: Missing explicit model
+- **WHEN** `glm-4.7` stays in the explicit list but is absent from the proxy catalogue
+- **THEN** its row shows `✕` and `not on proxy`, Selected offers removal from the list, and neither the provider’s enabled count nor the picker total includes it
 
 #### Scenario: Overlapping rules
 - **WHEN** gpt-5.6-sol matches + gpt-*-sol and − gpt-5*
@@ -31,7 +35,8 @@ Each row SHALL show `●` or `○` and why: `by hand`, `+ <rule>`, `− <rule>`,
 ### Requirement: One key flips a model on or off
 Pressing `Space` on a model row SHALL flip the model's effective state with the smallest change to the draft:
 
-- off and not excluded → the model is pinned;
+- explicitly configured but `✕ not on proxy` → remove its explicit entry;
+- served, off and not excluded → the model is pinned;
 - off because of an exact-id entry in `exclude` → that entry is removed;
 - off because of a wildcard `exclude` pattern → the model is pinned;
 - off because another custom group owns it → the model is pinned here and removed from the other group's explicit list;

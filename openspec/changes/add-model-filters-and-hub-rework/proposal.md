@@ -5,9 +5,9 @@ Turning a model on at the proxy still requires work in Pi, and the unreleased hu
 ## What Changes
 
 - Keep per-provider whole-id `include` / `exclude` globs, explicit lists, single ownership of pool models, refresh from the saved config, and width fitting of the existing quota footer. No default include; fallback `discoveryExcludes` still runs first.
-- **BREAKING**: the bridge no longer chooses Pi aliases or enables whole families. A local alias chooses and enables the newest eligible version; an exclusion prevents that target. Keep versions actually bound for started sessions. Migrate only effective 0.5.0 aliases once; new installations start with suggestions, not eight active aliases.
+- **BREAKING**: the bridge no longer chooses Pi aliases or enables whole families. A local alias chooses and enables the newest eligible version; an exclusion prevents that target. Keep versions actually bound for started sessions. On upgrade, seed retention from the full concrete 0.5.0 registration snapshot while importing only effective server aliases; new installations start with suggestions, not eight active aliases.
 - Replace the panels with five tabs: Models, Aliases, Usage, Settings and Diag. Give rules and aliases labelled forms with live results. Make connection setup part of the same draft, including on first run. Use one cursor, context-specific keys, and a counted save/discard confirmation.
-- Put quota details under the cursor, show pace only for projected shortages and turn diagnostics into checks with recovery actions. Keep countdowns `4:40` / `2д4ч`; no change to the Pi status-line format.
+- Show the least-remaining account’s own windows in each folded Usage group, put quota details under the cursor, show pace only for projected shortages and turn diagnostics into checks with recovery actions. Keep countdowns `4:40` / `2д4ч`; no change to the Pi status-line format.
 
 ## Capabilities
 
