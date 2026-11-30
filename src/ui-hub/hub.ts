@@ -22,7 +22,6 @@ import type { ProxyConfig } from "../config.ts";
 import { loadConfig, resolveConfigValue, saveConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { fetchDiscovery } from "../fetch-models.ts";
-import { clearUsageCache } from "../fetch-usage.ts";
 import { formatDuration } from "../quota-format.ts";
 import { resolveSelection } from "../model-filter.ts";
 import { frame } from "../ui-frame.ts";
@@ -88,6 +87,7 @@ export function buildHub(
 		tui,
 		theme,
 		cfg,
+		provider: () => ctx.model?.provider,
 		session: () => {
 			const id = ctx.sessionManager.getSessionId();
 			return id ? { id, model: ctx.model?.id } : undefined;
@@ -141,6 +141,7 @@ export function buildHub(
 	};
 
 	const refresh = async (): Promise<void> => {
+		usage.reload(); // Usage retry does not depend on catalogue availability.
 		refreshError = "";
 		flash = theme.fg("dim", "refreshing\u2026");
 		tui.requestRender();
@@ -148,9 +149,7 @@ export function buildHub(
 			const key = resolveConfigValue(cfg.proxy.apiKey);
 			discovery = await fetchDiscovery(cfg, key);
 			catalogueStatus = { kind: "live" };
-			clearUsageCache();
 			models.rebuild();
-			usage.reload();
 			const rep = await applyAll(pi, cfg, discovery);
 			flash = theme.fg(
 				"success",

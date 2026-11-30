@@ -1,4 +1,4 @@
-// Usage view — wraps renderUsage() in a scrollable hub tab with d/v toggles.
+// Usage view owns selection, scrolling and expansion across refreshes.
 // The /api/usage document is fetched lazily the first time the tab is opened.
 
 import { matchesKey } from "@earendil-works/pi-tui";
@@ -13,7 +13,8 @@ import {
 } from "../fetch-usage.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
-import { renderUsage } from "../ui-usage.ts";
+import { providerToUsageKey } from "../status-quota.ts";
+import { renderUsage, type UsageRow } from "../ui-usage.ts";
 import { clampOffset, stateLine, takeSlice } from "./shell.ts";
 import type { HubView } from "./types.ts";
 
@@ -23,6 +24,8 @@ export interface UsageViewDeps {
 	cfg: ProxyConfig;
 	/** The Pi session viewing the tab, so its account can be marked. */
 	session?: () => UsageSessionQuery | undefined;
+	provider?: () => string | undefined;
+	fetchUsage?: typeof fetchUsage;
 }
 
 export interface UsageView extends HubView {
@@ -39,89 +42,101 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 	let showDisabled = false;
 	let verbose = false;
 
+	let cursor = 0; // ordinal among visible group and account headers
+	let lastWidth = 78;
+	let lastHeight = 10;
+	let generation = 0;
+	let collapsed: Set<string> | undefined;
+	const providers = () => new Set(doc?.accounts.map(a => a.provider));
+
 	const load = (force: boolean): void => {
+		const request = ++generation;
 		status = "loading";
 		tui.requestRender();
 		const usageKey = resolveConfigValue(cfg.proxy.usageKey);
-		void fetchUsage(cfg, usageKey, { force, session: deps.session?.() })
+		void (deps.fetchUsage ?? fetchUsage)(cfg, usageKey, { force, session: deps.session?.() })
 			.then((d) => {
+				if (request !== generation) return;
 				doc = d;
+				if (!collapsed && d.accounts.length) {
+					const current = providerToUsageKey(deps.provider?.() ?? "");
+					const groups = providers();
+					collapsed = new Set(current && groups.size > 1 && groups.has(current)
+						? [...groups].filter(p => p !== current) : []);
+				}
 				status = "ready";
 				offset = 0;
 				tui.requestRender();
 			})
 			.catch((e: unknown) => {
-				errMsg = (e as Error).message;
+				if (request !== generation) return;
+				errMsg = e instanceof Error ? e.message : String(e);
 				status = "error";
 				tui.requestRender();
 			});
 	};
 
-	let lastWidth: number | undefined;
-	const lines = (): string[] => {
-		if (status === "idle" || status === "loading")
-			return [stateLine(theme, "loading", "loading usage…", lastWidth ?? 80)];
-		if (status === "error")
-			return [
-				stateLine(
-					theme,
-					"error",
-					`usage failed: ${errMsg}`,
-					(lastWidth ?? 80) - 1,
-					"r retry",
-				),
-			];
-		if (!doc)
-			return [stateLine(theme, "empty", "(no usage data)", lastWidth ?? 80)];
-		// One column goes to the left margin added in render().
-		const width = lastWidth === undefined ? undefined : lastWidth - 1;
-		return renderUsage(doc, { showDisabled, verbose, width }).map(row => row.text);
-	};
-
+	function rows(): UsageRow[] {
+		const width = Math.max(1, lastWidth - 2); // cursor gutter
+		const state = (kind: "loading" | "error" | "empty", msg: string, recovery?: string): UsageRow[] =>
+			[{ kind: "note", text: stateLine(theme, kind, msg, width, recovery) }];
+		if (status === "error") return state("error", errMsg, "r retry · e setup");
+		if (status !== "ready" || !doc) return state("loading", "loading usage…");
+		if (!doc.accounts.length) return state("empty", "proxy reports no accounts", "r refresh · e setup");
+		return renderUsage(doc, { collapsed, showDisabled, verbose, width });
+	}
+	const headers = (body: UsageRow[]) => body.flatMap((r, i) => "provider" in r ? [i] : []);
 	const render = (width: number, height: number): string[] => {
 		lastWidth = width;
-		const body = lines();
+		lastHeight = height;
+		const body = rows();
+		const focus = headers(body);
+		cursor = Math.min(cursor, Math.max(0, focus.length - 1));
+		const first = focus[cursor];
+		if (first !== undefined) {
+			const end = body[first]!.kind === "account" ? focus[cursor + 1] ?? body.length : first + 1;
+			offset = Math.min(first, Math.max(offset, end - height));
+		}
 		offset = clampOffset(offset, height, body.length);
-		return takeSlice(body, offset, height).map((ln) => pad(` ${ln}`, width));
+		const lines = body.map((r, i) => `${i === first ? theme.fg("accent", "❯ ") : "  "}${r.text}`);
+		return takeSlice(lines, offset, height).map(line => pad(line, width));
 	};
 
 	const handleInput = (data: string): boolean => {
-		if (matchesKey(data, "d")) {
-			showDisabled = !showDisabled;
-			offset = 0;
+		if (status !== "ready" || !doc?.accounts.length || !collapsed) return false;
+		const body = rows();
+		const focus = headers(body);
+		cursor = Math.min(cursor, focus.length - 1);
+		const row = body[focus[cursor]!]!;
+		if (!("provider" in row)) return false;
+		const key = (k: Parameters<typeof matchesKey>[1]) => matchesKey(data, k);
+		if (key("d")) { showDisabled = !showDisabled; }
+		else if (key("v")) { verbose = !verbose; return true; }
+		else if (key("a")) {
+			const groups = providers();
+			collapsed = [...groups].some(p => collapsed!.has(p)) ? new Set() : groups;
+		} else if (key("left") || key("right") || ((key("enter") || key("space")) && row.kind === "group")) {
+			if (key("left") || (!key("right") && !collapsed.has(row.provider))) collapsed.add(row.provider);
+			else collapsed.delete(row.provider);
+		} else {
+			let next: number;
+			if (key("up") || key("k")) next = cursor - 1;
+			else if (key("down") || key("j")) next = cursor + 1;
+			else if (key("home") || key("g")) next = 0;
+			else if (key("end") || key("shift+g")) next = focus.length - 1;
+			else if (key("pageDown") || key("f")) {
+				next = focus.findIndex(i => i >= focus[cursor]! + lastHeight);
+				if (next < 0) next = focus.length - 1;
+			} else if (key("pageUp") || key("b")) {
+				next = focus.filter(i => i <= focus[cursor]! - lastHeight).length - 1;
+			} else return false;
+			cursor = Math.max(0, Math.min(next, focus.length - 1));
 			return true;
 		}
-		if (matchesKey(data, "v")) {
-			verbose = !verbose;
-			offset = 0;
-			return true;
-		}
-		const total = lines().length;
-		if (matchesKey(data, "up") || matchesKey(data, "k")) {
-			offset = Math.max(0, offset - 1);
-			return true;
-		}
-		if (matchesKey(data, "down") || matchesKey(data, "j")) {
-			offset = Math.min(Math.max(0, total - 1), offset + 1);
-			return true;
-		}
-		if (matchesKey(data, "pageUp") || matchesKey(data, "b")) {
-			offset = Math.max(0, offset - 10);
-			return true;
-		}
-		if (matchesKey(data, "pageDown") || matchesKey(data, "f")) {
-			offset = Math.min(Math.max(0, total - 1), offset + 10);
-			return true;
-		}
-		if (matchesKey(data, "home") || matchesKey(data, "g")) {
-			offset = 0;
-			return true;
-		}
-		if (matchesKey(data, "end") || matchesKey(data, "shift+g")) {
-			offset = Math.max(0, total - 1);
-			return true;
-		}
-		return false;
+		// Collapsing can hide the selected account or shift earlier groups.
+		const updated = rows();
+		cursor = headers(updated).findIndex(i => { const r = updated[i]!; return r.kind === "group" && r.provider === row.provider; });
+		return true;
 	};
 
 	return {
@@ -129,25 +144,17 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		label: "Usage",
 		render,
 		handleInput,
-		hints: () => [
-			{ key: "↑↓", label: "scroll", priority: 0 },
-			{
-				key: "d",
-				label: showDisabled ? "hide disabled" : "disabled",
-				priority: 1,
-			},
-			{ key: "v", label: verbose ? "less detail" : "verbose", priority: 2 },
+		hints: () => status !== "ready" || !doc?.accounts.length ? [] : [
+			{ key: "↑↓", label: "select", priority: 0 },
+			{ key: "←→", label: "fold/open", priority: 1 },
+			{ key: "a", label: "all", priority: 2 },
+			{ key: "d", label: showDisabled ? "hide disabled" : "disabled", priority: 3 },
+			{ key: "v", label: verbose ? "less detail" : "verbose", priority: 4 },
 		],
 		help: () => ({
-			keys: [
-				"↑↓/k/j scroll",
-				"PgUp/PgDn/b/f page",
-				"home/end/g/G first/last",
-				"d disabled",
-				"v verbose",
-			],
-			legend:
-				"● available · ⚠ warning · ⊘ disabled · ◆ this session · ▶ routes new requests",
+			keys: ["↑/↓/k/j select", "←/→ fold/open", "Enter/Space toggle group", "a toggle all",
+				"PgUp/PgDn/b/f page", "Home/End/g/G first/last", "d disabled", "v verbose"],
+			legend: "● available · ⚠ error/unavailable · ⊘ disabled · ▶ routes new requests (share) · ◆ this session · ✓/✗ requests · ↻ reset · Nx pace (≥1 runs out first) · %/h burn · out/lasts forecast",
 		}),
 		onActivate: () => {
 			if (status === "idle") load(false);

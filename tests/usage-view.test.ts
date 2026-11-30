@@ -1,0 +1,61 @@
+import { done, plain, test } from "./_env.ts";
+import assert from "node:assert/strict";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { loadConfig } from "../src/config.ts";
+import type { UsageDocument } from "../src/fetch-usage.ts";
+import { buildUsageView } from "../src/ui-hub/view-usage.ts";
+
+const doc: UsageDocument = { schemaVersion: 1, generatedAt: new Date().toISOString(), unsupportedProviders: [],
+	accounts: ["claude", "codex"].map(provider => ({ provider, account: provider, label: `${provider}@test`,
+		status: "active", disabled: false, unavailable: false, supported: true, success: 1, failed: 0, lastRequestAt: null,
+		groups: [{ id: "five-hour", label: "Session", remainingFraction: 0.5, resetTime: "" }],
+	})),
+};
+function setup(provider = "anthropic", fetchUsage = async () => doc) {
+	const view = buildUsageView({ tui: { requestRender() {} }, theme: { fg: (_, s) => s, bold: s => s }, cfg: loadConfig(),
+		provider: () => provider, fetchUsage });
+	view.onActivate!();
+	const text = (height = 16) => view.render(78, height).map(line => {
+		assert.equal(visibleWidth(line), 78);
+		return plain(line).trimEnd();
+	}).filter(Boolean).join("\n");
+	return { view, text };
+}
+const loaded = () => new Promise<void>(resolve => setImmediate(resolve));
+await test("Session on Anthropic; loading, then only claude expanded", async () => {
+	const { text } = setup();
+	assert.match(text(), /^.*loading usage…$/);
+	await loaded();
+	assert.match(text(), /claude@test/); assert.match(text(), /▸ codex/); assert.doesNotMatch(text(), /codex@test/);
+});
+await test("Model without quota windows and single group: expand all", async () => {
+	const custom = setup("custom"); const single = setup("openai", async () => ({ ...doc, accounts: doc.accounts.slice(0, 1) }));
+	await loaded(); assert.match(custom.text(), /codex@test/); assert.match(single.text(), /claude@test/);
+});
+await test("Collapse and expand from account; cursor follows and windows scroll into view", async () => {
+	const { view, text } = setup(); await loaded(); text(); view.handleInput("j");
+	assert.match(text(2), /^❯.*claude@test.*\n.*Session/);
+	view.handleInput("\x1b[D"); assert.match(text(), /❯ ▸ claude/); assert.doesNotMatch(text(), /claude@test/);
+	view.handleInput("\x1b[C"); assert.match(text(), /❯ ▾ claude/);
+	view.handleInput("\r"); assert.doesNotMatch(text(), /claude@test/);
+	view.handleInput(" "); assert.match(text(), /claude@test/);
+	view.handleInput("a"); assert.match(text(), /codex@test/);
+	view.handleInput("a"); assert.doesNotMatch(text(), /@test/);
+	view.reload(); await loaded(); assert.doesNotMatch(text(), /@test/);
+});
+await test("Fetch failed: single line preserves retry and setup; retry recovers", async () => {
+	let calls = 0; const { view, text } = setup("openai", async () => {
+		if (!calls++) throw new Error("usage endpoint returned 401\n" + "x".repeat(110)); return doc;
+	});
+	await loaded(); assert.match(text(), /^.*usage endpoint returned 401.*….*r retry.*e setup$/);
+	view.reload(); await loaded(); assert.match(text(), /codex@test/);
+});
+await test("No accounts: single line with recovery", async () => {
+	const { text } = setup("openai", async () => ({ ...doc, accounts: [] }));
+	await loaded(); assert.match(text(), /^.*proxy reports no accounts.*r .*e setup$/);
+});
+await test("Legend moved: only key reference explains markers and pace", async () => {
+	const { text, view } = setup(); await loaded(); assert.doesNotMatch(text(), /legend:|routes new requests/);
+	for (const marker of ["●", "⚠", "⊘", "▶", "◆", "↻", "pace", "%/h"]) assert.ok(view.help().legend.includes(marker), marker);
+});
+done("usage-view.test.ts");
