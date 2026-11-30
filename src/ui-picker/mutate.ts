@@ -16,44 +16,6 @@ import {
 import { buildCatalog } from "./catalog.ts";
 import type { CatalogIndex, ModelEntry, ProviderEntry } from "./types.ts";
 
-/** model id \u2192 custom-provider slug that has claimed it (single owner). */
-export function claimedBy(cfg: ProxyConfig): Map<string, string> {
-	const m = new Map<string, string>();
-	for (const [slug, p] of Object.entries(cfg.customProviders)) {
-		for (const mm of p.models) m.set(mm.id, slug);
-	}
-	return m;
-}
-
-export function assignedIdsFor(
-	cfg: ProxyConfig,
-	prov: ProviderEntry,
-): string[] {
-	if (prov.kind === "builtin") {
-		return [...(cfg.builtinProviders[prov.name]?.models ?? [])];
-	}
-	return cfg.customProviders[prov.name]?.models.map((m) => m.id) ?? [];
-}
-
-export function poolFor(
-	cfg: ProxyConfig,
-	prov: ProviderEntry,
-	catalog: CatalogIndex,
-): string[] {
-	if (prov.kind === "builtin") {
-		const ids = catalog.builtinModelIds.get(prov.name) ?? [];
-		const assigned = new Set(assignedIdsFor(cfg, prov));
-		return ids.filter((id) => !assigned.has(id));
-	}
-	const claim = claimedBy(cfg);
-	const assigned = new Set(assignedIdsFor(cfg, prov));
-	return catalog.customPoolIds.filter((id) => {
-		if (assigned.has(id)) return false;
-		const owner = claim.get(id);
-		return owner === undefined || owner === prov.name;
-	});
-}
-
 function toEntry(m: ModelEntry): CustomProviderModelConfig {
 	return {
 		id: m.id,
@@ -155,22 +117,6 @@ export function filterModelIds(
 		const name = catalog.byId.get(id)?.name;
 		return name ? name.toLowerCase().includes(q) : false;
 	});
-}
-
-/**
- * Single source of truth for pool ordering: the grouped order flattened. The
- * picker MUST index navigation + activation through this so the visually
- * highlighted row always maps to the model that gets toggled. (Rendering
- * iterates the same `groupPoolByOwnedBy` groups, so indices line up exactly.)
- */
-export function poolDisplayOrder(
-	cfg: ProxyConfig,
-	prov: ProviderEntry,
-	catalog: CatalogIndex,
-	filter = "",
-): string[] {
-	const ids = filterModelIds(poolFor(cfg, prov, catalog), catalog, filter);
-	return groupPoolByOwnedBy(ids, catalog).flatMap((g) => g.ids);
 }
 
 // --------------------------------------------------------------------------- filters
