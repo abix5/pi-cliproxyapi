@@ -404,11 +404,12 @@ function resolveCustom(
 			const own = owner.get(id);
 			const inc = firstMatch(g.include, id);
 			const exc = inc ? firstMatch(g.exclude, id) : undefined;
-			// This group's own exclude is the actionable reason when, without it,
-			// the group would win the model: no explicit owner elsewhere and no
-			// pattern owner sorting first. Then flipping removes the exclude.
+			// An exact-id exclude here (what flipping a match off writes) is the
+			// actionable reason when, without it, this group would win the model:
+			// no explicit owner elsewhere and no pattern owner sorting first.
+			// Flipping again then removes it. A wildcard exclude keeps `in <g>`.
 			const lostToExclude =
-				exc !== undefined && !listedSomewhere.has(id) && (own === undefined || slug < own);
+				exc === id && !listedSomewhere.has(id) && (own === undefined || slug < own);
 			if (!apiCompatible(g.api, api)) rest.push({ id, on: false, reason: "api-mismatch" });
 			else if (lostToExclude) rest.push({ id, on: false, reason: "exclude", by: exc });
 			else if (own !== undefined && own !== slug) rest.push({ id, on: false, reason: "other-group", by: own });
