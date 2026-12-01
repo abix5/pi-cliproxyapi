@@ -256,4 +256,16 @@ await test("at every width from 60 to 80 the first edit does not move [?] or dro
 		assert.deepEqual(at(after), at(before), `width ${width}\n${before}\n${after}`);
 	}
 });
+await test("with on-only, a model the typed exclude would turn off stays visible and highlighted", () => {
+	const t = models();
+	t.key("o");
+	t.v.focusItem({ provider: "anthropic", block: "Rules", id: "include" + "claude-*" });
+	t.key("-", ..."claude-fable-5-2");
+	assert.match(t.text(), /▸ +⊖ claude-fable-5-2▏ +1 match/);
+	assert.match(t.text(), /▌ ○ claude-fable-5-2 +⊖ claude-fable-5-2/, "previewed off state is shown, not hidden");
+	t.key("\x1b");
+	assert.match(t.text(), /● claude-fable-5-2/);
+	t.key("-", ..."claude-fable-5-2", "\r");
+	assert.doesNotMatch(t.text(), /claude-fable-5-2  /, "after Enter on-only applies again");
+});
 done("hub-models-ui");
