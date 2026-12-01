@@ -549,7 +549,7 @@ await test("Selected identifies a failed alias and opens its fixing tab", () => 
 	h.handleInput("5");
 	for (let i = 0; i < 6; i++) h.handleInput("j");
 	const text = diagRender(h, "problem-link");
-	assert.match(text, /▶ ⚠ Aliases/);
+	assert.match(text, /❯ ⚠ Aliases/);
 	assert.match(text, /latest\/gemini.*not in \/model/);
 	assert.match(text, /2 opens Aliases/);
 	h.handleInput("\r");

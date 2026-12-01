@@ -132,6 +132,7 @@ export function buildHub(
 			flash = "";
 			tui.requestRender();
 		},
+		theme,
 	);
 	const finish = () => {
 		generation++;

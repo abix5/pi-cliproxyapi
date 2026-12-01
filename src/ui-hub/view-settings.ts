@@ -5,6 +5,8 @@ import { Input, matchesKey } from "@earendil-works/pi-tui";
 import { CONFIG_PATH, resolveConfigValue, type ProxyConfig } from "../config.ts";
 import { testCatalogue } from "../fetch-models.ts";
 import { takeSlice } from "./shell.ts";
+import { heading } from "./models-rows.ts";
+import type { Theme } from "../ui-picker/types.ts";
 import type { HubView } from "./types.ts";
 
 const fields = [
@@ -78,6 +80,7 @@ export function settingsView(
 	cfg: ProxyConfig,
 	firstRun: () => boolean,
 	changed: () => void,
+	theme: Theme = { fg: (_, s) => s, bold: (s) => s },
 ): HubView & { invalidateTest(): void } {
 	let row = 0,
 		input: Input | undefined,
@@ -168,9 +171,13 @@ export function settingsView(
 			}
 			const v = values(cfg);
 			const rows = [
-				first
-					? " Start here ── connect Pi to your proxy"
-					: " Connection ── edit here; s saves and applies the whole draft",
+				heading(
+					theme,
+					first
+						? "Start here ── connect Pi to your proxy"
+						: "Connection ── edit here; s saves and applies the whole draft",
+					w,
+				),
 				...fields.map((f, i) => {
 					const raw = v[i];
 					const value =
@@ -187,7 +194,7 @@ export function settingsView(
 								: i === 2 && !raw && existsSync(CONFIG_PATH)
 								? "no prefix · default"
 								: raw || "not set · required";
-					return ` ${i === row ? "▶" : " "} ${f.padEnd(15)}  ${value}`;
+					return ` ${i === row ? theme.fg("accent", "❯") : " "} ${f.padEnd(15)}  ${value}`;
 				}),
 				"",
 			];
@@ -203,7 +210,7 @@ export function settingsView(
 				);
 			return [
 				...takeSlice(rows, 0, h - 3),
-				" Selected",
+				heading(theme, "Selected", w),
 				result
 					? " Test used draft settings. Pi still uses your saved connection."
 					: ` ${row === 0 ? (first ? "Endpoint · e edits the URL; include /v1." : "Endpoint · base URL ending in /v1") : hints[row]}`,

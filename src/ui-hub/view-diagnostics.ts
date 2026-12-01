@@ -319,7 +319,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 							: r.mark === "✓"
 								? "success"
 								: "dim";
-				return `${i === cursor ? "▶" : " "} ${theme.fg(color, r.mark)} ${pad(r.name, 11)} ${r.summary}`;
+				return ` ${i === cursor ? theme.fg("accent", "❯") : " "} ${theme.fg(color, r.mark)} ${pad(r.name, 11)} ${r.summary}`;
 			});
 			return [
 				heading(
