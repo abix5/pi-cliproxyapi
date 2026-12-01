@@ -33,7 +33,7 @@ function hub(snapshot = snap, provider = "openai", fetcher: typeof fetch = async
 		pi: {} as ExtensionAPI, tui: { rows: 24, requestRender() {} }, theme: { fg: (_, x) => x, bold: x => x }, done() {},
 		discovery: { source: "well-known", upstreamTotal: 0, builtinProviders: [], upstreamVersion: null, serverDiscoveryExcludes: [], customPool: [] } });
 	const key = (k: string) => component.handleInput(k);
-	key("3");
+	key("2");
 	return { key, render(name?: string) {
 		const lines = component.render(80).map(plain); assert.equal(lines.length, 18, "overlay at terminal height 24");
 		for (const line of lines) assert.equal(visibleWidth(line), 80);
@@ -98,16 +98,16 @@ await test("80×24: fetching, safe failure, Settings and a working retry", async
 		return Response.json(snap);
 	});
 	assert.match(h.render("fetching"), /Fetching usage/); await loaded();
-	const failure = h.render("failed"); assert.match(failure, /Usage fetch failed.*401.*r retry.*4 Settings/);
+	const failure = h.render("failed"); assert.match(failure, /Usage fetch failed.*401.*r retry.*3 Settings/);
 	assert.doesNotMatch(failure, /secret HTTP body|test-key/);
-	h.key("4"); assert.match(h.render(), /\[4 Settings\]/); h.key("3"); h.key("r"); await loaded();
+	h.key("3"); assert.match(h.render(), /\[3 Settings\]/); h.key("2"); h.key("r"); await loaded();
 	assert.equal(attempts, 2); assert.match(h.render(), /▾ codex/);
 });
 await test("80×24: no accounts is distinct from an account with no active windows", async () => {
 	const empty = hub({ ...snap, accounts: [] }); await loaded();
-	assert.match(empty.render("no-accounts"), /proxy reports no accounts.*r refresh.*4 Settings/);
+	assert.match(empty.render("no-accounts"), /proxy reports no accounts.*r refresh.*3 Settings/);
 	const windows = hub({ ...snap, accounts: [{ ...active, groups: [] }] }); await loaded();
-	const text = windows.render("no-windows"); assert.match(text, /no active quota windows.*r refresh.*4 Settings/);
+	const text = windows.render("no-windows"); assert.match(text, /no active quota windows.*r refresh.*3 Settings/);
 	assert.doesNotMatch(text, /proxy reports no accounts/);
 });
 for (const check of ["cached document", "account focus"]) await test(`overlapping Usage replies preserve ${check}`,async()=>{

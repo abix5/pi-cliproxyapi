@@ -28,7 +28,6 @@ import {
 	type CatalogueStatus,
 	type HubView,
 } from "./types.ts";
-import { buildAliasesView } from "./view-aliases.ts";
 import { buildDiagnosticsView } from "./view-diagnostics.ts";
 import { buildModelsView, type ModelsView } from "./view-models.ts";
 import { buildUsageView, type UsageView } from "./view-usage.ts";
@@ -76,6 +75,7 @@ export function buildHub(
 	let saving = false;
 	let confirmingClose = false;
 	let showingHelp = false;
+	let moreHelp = false;
 
 	let tooNarrow = false;
 	let flash = ""; // transient status message (save/refresh/setup feedback)
@@ -112,15 +112,6 @@ export function buildHub(
 		getStatus: () => catalogueStatus,
 		open: (tab) => switchTab(tab - 1),
 	});
-	const aliases = buildAliasesView(
-		cfg,
-		() => discovery,
-		theme,
-		() => {
-			flash = "";
-			models.rebuild();
-		},
-	);
 	const settings = settingsView(
 		cfg,
 		() => firstRun,
@@ -134,8 +125,8 @@ export function buildHub(
 		settings.invalidateTest();
 		done();
 	};
-	const views: HubView[] = [models, aliases, usage, settings, diagnostics];
-	let activeIdx = deps.settings || firstRun ? 3 : 0;
+	const views: HubView[] = [models, usage, settings, diagnostics];
+	let activeIdx = deps.settings || firstRun ? 2 : 0;
 	const active = (): HubView => views[activeIdx]!;
 
 	const switchTab = (idx: number): void => {
@@ -157,7 +148,7 @@ export function buildHub(
 			if (invalid) {
 				flash = invalid;
 				confirmingClose = false;
-				activeIdx = 3;
+				activeIdx = 2;
 				return;
 			}
 			++generation;
@@ -194,7 +185,7 @@ export function buildHub(
 			persisted = true;
 			if (next.aliases === undefined) next.aliases = loadConfig().aliases;
 			Object.assign(saved, structuredClone(next));
-			if (activeIdx === 4) diagnostics.onActivate?.();
+			if (activeIdx === 3) diagnostics.onActivate?.();
 			firstRun = false;
 			Object.assign(usageConfig, structuredClone(next));
 			usage.reload();
@@ -234,7 +225,7 @@ export function buildHub(
 	};
 	const refresh = async (): Promise<void> => {
 		const request = ++generation;
-		if (activeIdx === 4) diagnostics.onActivate?.();
+		if (activeIdx === 3) diagnostics.onActivate?.();
 		const cfgAtFetch = loadConfig();
 		// Usage can retry through the legacy sidecar with no discovery API key.
 		Object.assign(usageConfig, cfgAtFetch);
@@ -369,17 +360,17 @@ export function buildHub(
 					? "discovery failed · r retry"
 					: "";
 		const state =
-			[dirty ? `● ${diff.length} unsaved · s save` : "", flash, notice]
+			[dirty ? `${diff.length} unsaved` : "", flash, notice]
 				.filter(Boolean)
-				.join(" · ") || (firstRun ? "not configured" : "✓ saved");
+				.join(" · ") || (firstRun ? "not configured" : "saved");
 		const unavailable =
-			(activeIdx === 0 || activeIdx === 1) && catalogueStatus.kind === "error";
+			activeIdx === 0 && catalogueStatus.kind === "error";
 		const savedGroups = [
 			...Object.values(saved.builtinProviders),
 			...Object.values(saved.customProviders),
 		];
-		let body = showingHelp
-			? helpBody(active().label, w, h)
+		const body = showingHelp
+			? helpBody(active().label, w, h - 1, moreHelp)
 			: unavailable && catalogueStatus.kind === "error"
 				? takeSlice(
 						[
@@ -404,29 +395,23 @@ export function buildHub(
 							)}, ${noun(saved.aliases?.length ?? 0, "alias")}.`,
 							" Models and Aliases need a catalogue to show targets.",
 							"",
-							" r retry · 4 Settings: edit connection · 5 Diag: see failed check",
+							" r retry · 3 Settings: edit connection · 4 Diag: see failed check",
 						],
 						0,
 						h,
 					)
-				: active().render(w, h);
-		if (confirmingClose) body = closeModal(body, diff, w);
+				: active().render(w, h - 1);
+		const hints = fitFooter(width, unavailable ? [] : active().hints(), dirty, active().inputActive?.() ?? false);
+		const controls = confirmingClose ? ` ${closeHint}` : showingHelp
+			? activeIdx === 0 && !moreHelp ? " ? or Esc back · ↓ more help (suggested names and group commands)" : " ? or Esc back"
+			: hints.hint?.trimEnd() + (hints.badge ? `·${hints.badge}` : "");
+		const content = confirmingClose ? closeModal(diff, h - 1) : body;
 		return frame(theme, {
 			width,
 			title: " /cliproxy ",
 			status: state.replace(/[\r\n\t]/g, " "),
 			dividerAfter: 0,
-			lines: [tabBar(theme, labels, activeIdx, w, summary), ...body],
-			footer: confirmingClose
-				? { hint: ` ${closeHint} ` }
-				: showingHelp
-					? { hint: " any key returns " }
-					: fitFooter(
-							width,
-							unavailable ? [] : active().hints(),
-							dirty,
-							active().inputActive?.() ?? false,
-						),
+			lines: [tabBar(theme, labels, activeIdx, w, dirty || activeIdx !== 0 || firstRun || unavailable ? summary : ""), ...takeSlice(content, 0, h - 1), controls],
 		});
 	};
 	const isClose = (k: string) =>
@@ -442,7 +427,9 @@ export function buildHub(
 			return;
 		}
 		if (showingHelp) {
-			showingHelp = false;
+			if (activeIdx === 0 && matchesKey(k, "down")) { moreHelp = true; return; }
+			if (activeIdx === 0 && matchesKey(k, "up")) { moreHelp = false; return; }
+			showingHelp = moreHelp = false;
 			return;
 		}
 		if (!tooNarrow && active().inputActive?.()) return active().handleInput(k);
@@ -453,12 +440,12 @@ export function buildHub(
 		}
 		if (tooNarrow) return;
 		if (matchesKey(k, "?")) showingHelp = true;
-		else if (matchesKey(k, "tab")) switchTab((activeIdx + 1) % 5);
-		else if (matchesKey(k, "shift+tab")) switchTab((activeIdx + 4) % 5);
-		else if (/^[1-5]$/.test(k)) switchTab(Number(k) - 1);
+		else if (matchesKey(k, "tab")) switchTab((activeIdx + 1) % views.length);
+		else if (matchesKey(k, "shift+tab")) switchTab((activeIdx + views.length - 1) % views.length);
+		else if (/^[1-4]$/.test(k)) switchTab(Number(k) - 1);
 		else if (matchesKey(k, "s")) void save();
 		else if (matchesKey(k, "r")) void refresh();
-		else if (!(catalogueStatus.kind === "error" && activeIdx < 2))
+		else if (!(catalogueStatus.kind === "error" && activeIdx === 0))
 			return active().handleInput(k);
 	};
 	return {

@@ -20,7 +20,7 @@ interface Check {
 	name: string;
 	summary: string;
 	details: string[];
-	tab: 1 | 2 | 4;
+	tab: 1 | 3;
 }
 interface Deps {
 	theme: Theme;
@@ -86,7 +86,7 @@ function selectionChecks(
 			details: [
 				"Cannot verify picker registrations; the saved setup is untouched.",
 			],
-			tab: 4,
+			tab: 3,
 		});
 	const rules: string[] = [],
 		misses: string[] = [],
@@ -166,7 +166,7 @@ function selectionChecks(
 							? "No local aliases. Add a name or adopt a suggestion."
 							: "No catalogue to check alias targets.",
 					],
-		tab: 2,
+		tab: 1,
 	});
 	const conflicts = [...owners, ...fileConflicts];
 	checks.push({
@@ -228,7 +228,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 							: (s.message ??
 								"Proxy unavailable; browsing the last matching catalogue."),
 				],
-				tab: 4,
+				tab: 3,
 			},
 			{
 				name: "API key",
@@ -239,7 +239,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 						? "The saved key resolves; its value is never displayed."
 						: "Set an API key that resolves in Settings.",
 				],
-				tab: 4,
+				tab: 3,
 			},
 			{
 				name: "Usage key",
@@ -250,7 +250,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 						? "resolves"
 						: "not resolved",
 				details: ["Only the legacy usage sidecar needs this optional key."],
-				tab: 4,
+				tab: 3,
 			},
 			{
 				name: "Catalogue",
@@ -268,7 +268,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 							].join(" · ")
 						: "No model list; r retries using the saved connection.",
 				],
-				tab: 4,
+				tab: 3,
 			},
 			...selectionChecks(cfg, saved, d, known, cache, fileConflicts),
 			{
@@ -290,12 +290,12 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 				details: [
 					"Local configuration; saving the draft does not edit the proxy.",
 				],
-				tab: 4,
+				tab: 3,
 			},
 		];
 	}
-	const link = (tab: 1 | 2 | 4) =>
-		`${tab} opens ${{ 1: "Models", 2: "Aliases", 4: "Settings" }[tab]}`;
+	const link = (tab: 1 | 3) =>
+		`${tab} opens ${{ 1: "Models", 3: "Settings" }[tab]}`;
 	return {
 		id: "diagnostics",
 		label: "Diag",

@@ -1,4 +1,3 @@
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { pad } from "../ui-picker/render-text.ts";
 import { takeSlice } from "./shell.ts";
 
@@ -10,12 +9,6 @@ const keys: Record<string, string[]> = {
 		"n/e/d   new / edit / delete rule",
 		"N/D     create / delete group",
 		"/  o    filter by name / only on",
-	],
-	Aliases: [
-		"↑↓      select alias",
-		"n/e/d   new / edit / delete",
-		"a enter add suggestion",
-		"A       add all suggested",
 	],
 	Usage: [
 		"↑↓      move",
@@ -31,7 +24,24 @@ const keys: Record<string, string[]> = {
 		"r       re-check",
 	],
 };
-export function helpBody(tab: string, w: number, h: number) {
+export function helpBody(tab: string, w: number, h: number, more = false) {
+	if (tab === "Models") return takeSlice(more ? [
+		" Models / More help", " N new custom group · D remove group (confirmation required)",
+		" Home/End first/last item · PgUp/PgDn page · q/Esc close",
+		" Enter stages an editor in the draft; only s applies it to Pi.",
+	] : [
+		" [x] available in /model       [ ] not available",
+		" + rule      included by a pattern     − rule       excluded by a pattern",
+		" H by hand   manual on/off             = name       current alias target",
+		" K kept      retained for resume       ! not on proxy",
+		" [ ] H off · + rule = off by hand despite a matching include.", "",
+		" Hand beats exclude. Exclude beats include, aliases and kept versions.",
+		" An alias enables its newest eligible version only. No match = no alias.",
+		" Space: follow → opposite by hand. On a marked row: clear it and follow.",
+		" New sessions follow an alias; running sessions keep their version.", "",
+		" ↑↓ focus · + rule · = alias · e edit · d delete rule/alias · s save",
+		" Tab/1–4 tabs · / filter · o on only · r refresh saved connection",
+	], 0, h);
 	const halves = (a: string, b: string) => pad(a, Math.floor(w * 0.55)) + b;
 	const common = [
 		" How it works",
@@ -43,11 +53,11 @@ export function helpBody(tab: string, w: number, h: number) {
 		"             starting version. Nothing reaches Pi until you save.",
 	];
 	const global = [
-		"tab · 1-5   switch tab",
+		"tab · 1-4   switch tab",
 		"s           save and apply",
 		"r           reload from proxy",
-		"4           Settings",
-		"?           this help",
+		"3           Settings",
+		
 		"q · esc     close",
 	];
 	return takeSlice(
@@ -60,29 +70,11 @@ export function helpBody(tab: string, w: number, h: number) {
 		h,
 	);
 }
-export const closeHint = "s save and close · d discard · esc keep editing";
-export function closeModal(body: string[], diff: string[], width: number) {
-	const w = Math.min(width - 4, 68),
-		inside = w - 2;
-	const lines = [
-		...diff.slice(0, 5),
-		...(diff.length > 5 ? [`… ${diff.length - 5} more`] : []),
-		"",
-		"Nothing reaches Pi until you save.",
-		"",
-		"s save and close    d discard and close    esc keep editing",
-	];
-	const title = `┌─ ${diff.length} unsaved change${diff.length === 1 ? "" : "s"} `;
-	const box = [
-		title + "─".repeat(w - visibleWidth(title) - 1) + "┐",
-		...lines.map((l) => "│" + pad("  " + l, inside) + "│"),
-		"└" + "─".repeat(inside) + "┘",
-	];
-	const start = Math.max(0, Math.floor((body.length - box.length) / 2));
-	return body.map((line, i) => {
-		const row = box[i - start];
-		return row
-			? " ".repeat(Math.floor((width - w) / 2)) + truncateToWidth(row, w)
-			: line;
-	});
+export const closeHint = "s save and close · d discard and close · Esc keep editing";
+export function closeModal(diff: string[], height: number) {
+	return takeSlice([" Unsaved changes", "", ...diff.slice(0, 5).map(change => "   " + change),
+		...(diff.length > 5 ? [`   … ${diff.length - 5} more`] : []), "",
+		` Save applies ${diff.length === 2 ? "both changes" : "the draft"}. Discard leaves the saved config as it was.`,
+		" Esc keeps the draft open.",
+	], 0, height);
 }

@@ -110,9 +110,9 @@ export function buildUsageView(deps: UsageViewDeps): UsageView {
 		const width = Math.max(1, lastWidth - 2); // cursor gutter
 		const state = (kind: "loading" | "error" | "empty", msg: string, recovery?: string): UsageRow[] =>
 			[{ kind: "note", text: stateLine(theme, kind, msg, width, recovery) }];
-		if (status === "error") return state("error", `Usage fetch failed: ${errMsg}`, "r retry · 4 Settings");
+		if (status === "error") return state("error", `Usage fetch failed: ${errMsg}`, "r retry · 3 Settings");
 		if (status !== "ready" || !doc) return state("loading", "Fetching usage…");
-		if (!doc.accounts.length) return state("empty", "proxy reports no accounts", "r refresh · 4 Settings");
+		if (!doc.accounts.length) return state("empty", "proxy reports no accounts", "r refresh · 3 Settings");
 		return renderUsage(doc, { collapsed, sessionProvider: sessionProvider(), verbose, width });
 	}
 	const headers = (body: UsageRow[]) => body.flatMap((r, i) => "provider" in r ? [i] : []);

@@ -646,8 +646,8 @@ await test("switching to Settings keeps pending model rules", () => {
 		theme,
 		done() {},
 	});
-	for (const k of ["i", "gpt-*", "\r", "4"]) h.handleInput(k);
-	assert.match(plain(h.render(80)[1]!), /\[4 Settings\]/);
+	for (const k of ["i", "gpt-*", "\r", "3"]) h.handleInput(k);
+	assert.match(plain(h.render(80)[1]!), /\[3 Settings\]/);
 	assert.match(plain(h.render(80)[0]!), /1 unsaved/);
 	assert.deepEqual(f.cfg.builtinProviders.anthropic!.include, [
 		"claude-opus-*",

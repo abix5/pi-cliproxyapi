@@ -96,7 +96,7 @@ await test("first run: both commands open Settings without discovery; edit, canc
 	};
 	for (const command of ["cliproxy", "cliproxy-setup"])
 		await open(command, async (h, closed) => {
-			assert.match(render(h, "first-run"), /Start here[\s\S]*Open Models/);
+			assert.match(render(h, "first-run"), /Start here[\s\S]*Open 1 Models/);
 			assert.equal(fetches, 0);
 			keys(h, "e", ..."https://new.test", enter);
 			assert.match(render(h, "invalid"), /Endpoint must end in \/v1/);
@@ -145,7 +145,7 @@ await test("Settings uses saved connection on refresh, preserves expressions and
 	const path = join(process.env.HOME!, "legacy key");
 	writeFileSync(path, "legacy-secret");
 	await open("cliproxy-setup", async (h, closed) => {
-		assert.match(render(h, "normal"), /\[4 Settings\]/);
+		assert.match(render(h, "normal"), /\[3 Settings\]/);
 		keys(h, "e", "\x15", ..."https://new.test", enter);
 		render(h, "invalid");
 		keys(h, ..."/v1");
@@ -153,7 +153,7 @@ await test("Settings uses saved connection on refresh, preserves expressions and
 		keys(h, enter, "t");
 		await pause();
 		assert.match(render(h, "tested-success"), /catalogue answered/);
-		keys(h, "1", "i", "one", enter, "4");
+		keys(h, "1", "i", "one", enter, "3");
 		keys(h, down);
 		type(h, "$HUB_TEST_KEY");
 		keys(h, down, down);
@@ -238,7 +238,7 @@ await test("late saved discovery cannot replace the newly saved connection or ca
 		};
 		keys(h, "r");
 		await pause();
-		keys(h, "4");
+		keys(h, "3");
 		type(h, "https://replacement.test/v1");
 		keys(h, "s");
 		await pause();
@@ -325,12 +325,12 @@ await test("pending offline alias adoption cannot erase or preempt a live import
 	const id = "claude-opus-5-5";
 	globalThis.fetch = async u => String(u).endsWith("/v1/models") ? Response.json({data:[{id,owned_by:"anthropic"}]}) : new Response(null,{status:404});
 	await open("cliproxy",async h=>{
-		keys(h,"2","A","s"); await pause();
+		keys(h,"1","?","q","s"); await pause();
 		assert.equal(loadConfig().aliases,undefined);
-		assert.match(render(h), /import pending/i);
+		assert.doesNotMatch(render(h), /unsaved/);
 		globalThis.fetch = async () => Response.json({...liveDoc(id),aliases:["opus","private-family"].map(alias=>({alias,provider:"claude",model:id}))});
 		keys(h,"r"); await pause();
-		assert.match(render(h),/latest\/private-fam/);
+		assert.ok(loadConfig().aliases?.some(a=>a.name === "latest/private-family"));
 		keys(h,"s"); await pause();
 		assert.deepEqual(loadConfig().aliases?.map(a=>a.name),["latest/opus","latest/private-family"]);
 	});
@@ -368,7 +368,7 @@ await test("fresh hub previews the real binding journal without registering prov
 	globalThis.fetch=async()=>Response.json({schemaVersion:1,builtinProviders:{anthropic:{models:ids.map(id=>({id}))}}});
 	const before=registrations.length;
 	await open("cliproxy",async h=>{
-		assert.match(render(h),/3 models · 1 alias/);
+		keys(h,"2"); assert.match(render(h),/3 models · 1 alias/); keys(h,"1");
 		assert.match(render(h),/kept/);
 		assert.equal(registrations.length,before);
 	});
@@ -379,7 +379,7 @@ await test("established prefixless connection opens Models and saves without inv
 	globalThis.fetch=async()=>Response.json(liveDoc("claude-opus-5-5"));
 	await open("cliproxy",async h=>{
 		assert.match(render(h),/\[1 Models\]/);
-		keys(h,"4"); assert.match(render(h),/no prefix/i);
+		keys(h,"3"); assert.match(render(h),/no prefix/i);
 		keys(h,down,down,down); type(h,"11"); keys(h,"s"); await pause();
 		assert.equal(loadConfig().refreshIntervalMinutes,11);
 		assert.equal(loadConfig().proxy.providerPrefix,undefined);

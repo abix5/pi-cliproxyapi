@@ -33,7 +33,7 @@ export function tabBar(
 				? theme.bold(theme.fg("accent", `[${i + 1} ${tab.label}]`))
 				: `${i + 1} ${tab.label}`,
 		)
-		.join(" ");
+		.join("   ");
 	const room = Math.max(0, width - visibleWidth(labels) - 3);
 	const right = truncateToWidth(summary, room, "…");
 	return pad(` ${labels}`, width - visibleWidth(right) - 1) + right + " ";
@@ -47,7 +47,7 @@ export interface KeyHint {
 }
 
 export const GLOBAL_KEYS = [
-	{ keys: ["1", "2", "3", "4", "5", "tab", "shift+tab"], action: "switch tab" },
+	{ keys: ["1", "2", "3", "4", "tab", "shift+tab"], action: "switch tab" },
 	{ keys: ["s"], action: "save and apply" },
 	{ keys: ["r"], action: "reload from proxy" },
 	{ keys: ["?"], action: "this help" },

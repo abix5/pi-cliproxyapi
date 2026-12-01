@@ -69,7 +69,7 @@ function lowestWindow(accounts: UsageAccount[]) {
 	return lowest;
 }
 
-const NO_WINDOWS = "no active quota windows · r refresh · 4 Settings";
+const NO_WINDOWS = "no active quota windows · r refresh · 3 Settings";
 function emptyReason(accounts: UsageAccount[]) {
 	if (!accounts.length) return "all accounts disabled · v details";
 	if (accounts.every(a => !a.supported)) return "provider not quota-aware";

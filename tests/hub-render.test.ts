@@ -86,7 +86,7 @@ function hub(data = fixture()) {
 }
 await test("each tab and both borders fit at 60/80/120/170; notice below 60", () => {
 	const h = hub();
-	for (const k of ["1", "2", "3", "4", "5"]) {
+	for (const k of ["1", "2", "3", "4"]) {
 		h.key(k);
 		for (const w of [60, 80, 120, 170]) {
 			const lines = h.render(w);
@@ -105,10 +105,10 @@ await test("each tab and both borders fit at 60/80/120/170; notice below 60", ()
 await test("Tab cycles both ways and help returns without acting", () => {
 	const h = hub();
 	h.key("\x1b[Z");
-	assert.match(h.render()[1]!, /\[5 Diag\]/);
+	assert.match(h.render()[1]!, /\[4 Diag\]/);
 	h.key("\t");
 	assert.match(h.render()[1]!, /\[1 Models\]/);
-	h.key("3");
+	h.key("2");
 	const before = h.render();
 	h.key("?");
 	const help = h.render().join("\n");
@@ -128,7 +128,6 @@ await test("Tab cycles both ways and help returns without acting", () => {
 });
 await test("concrete bounded diff; only explicit discard closes a dirty draft", () => {
 	const h = hub();
-	assert.match(h.render()[1]!, /10 models/);
 	for (let i = 0; i < 6; i++) for (const k of ["i", `z${i}`, "\r"]) h.key(k);
 	assert.match(h.render()[0]!, /6 unsaved/);
 	assert.match(h.render()[1]!, /on save:/);
@@ -158,7 +157,7 @@ await test("text entry owns ? and q and has no global hints", () => {
 	for (const k of ["?", "q", "s", "4", "\t"]) h.key(k);
 	const lines = h.render();
 	assert.doesNotMatch(lines.at(-1)!, /q close|\? keys/);
-	assert.match(lines.at(-1)!, /apply.*clear/);
+	assert.match(lines.at(-2)!, /apply.*clear/);
 	assert.equal(h.closes(), 0);
 });
 await test("too-narrow notice owns the keyboard even when resizing during text entry", () => {
@@ -401,13 +400,9 @@ function diagRender(h: ReturnType<typeof buildHub>, name: string) {
 await test("command opens matching 4:40 cache and refresh replaces cached catalogue", async () => {
 	await openOffline(true, async (h) => {
 		assert.match(plain(h.render(80)[0]!), /cache.*4:40/);
-		assert.match(plain(h.render(80)[1]!), /10 models/);
-		h.handleInput("2");
-		assert.match(diagRender(h, "cached-aliases"), /cache.*4:40/);
-		h.handleInput("n");
-		for (const k of [..."future", "\x1b[B", "\x1b[B", ..."future-*", "\r"])
+		for (const k of ["i", "future-*", "\r"])
 			h.handleInput(k);
-		h.handleInput("5");
+		h.handleInput("4");
 		assert.match(diagRender(h, "cached"), /Catalogue[^\n]*cache[^\n]*4:40/);
 		globalThis.fetch = async (url) =>
 			String(url).endsWith("/v1/models")
@@ -419,7 +414,7 @@ await test("command opens matching 4:40 cache and refresh replaces cached catalo
 		assert.doesNotMatch(lines, /cache.*4:40/);
 		assert.match(lines, /Catalogue[^\n]*live/);
 		assert.match(lines, /unsaved/);
-		assert.ok(!loadConfig().aliases?.some((a) => a.name === "latest/future"));
+		assert.ok(!loadConfig().customProviders.alpha?.include?.includes("future-*"));
 		h.handleInput("1");
 		assert.match(plain(h.render(80).join("\n")), /fresh-model/);
 	});
@@ -427,7 +422,7 @@ await test("command opens matching 4:40 cache and refresh replaces cached catalo
 await test("command rejects another key's cache; Models shows retry, other tabs still work", async () => {
 	await openOffline(false, (h) => {
 		const lines = () => plain(h.render(80).join("\n"));
-		for (const tab of ["1", "2"]) {
+		for (const tab of ["1"]) {
 			h.handleInput(tab);
 			const page = diagRender(h, "offline-" + tab);
 			for (const text of [
@@ -436,21 +431,21 @@ await test("command rejects another key's cache; Models shows retry, other tabs 
 				"saved setup is untouched",
 				"1 model by hand",
 				"2 rules",
-				"4 Settings",
-				"5 Diag",
+				"3 Settings",
+				"4 Diag",
 			])
 				assert.ok(page.includes(text), text);
 		}
-		h.handleInput("3");
+		h.handleInput("2");
 		assert.match(lines(), /Fetching usage/);
-		h.handleInput("5");
+		h.handleInput("4");
 		const diag = diagRender(h, "unreachable");
 		assert.match(diag, /✗ Proxy/);
 		assert.match(diag, /Catalogue[^\n]*unavailable/);
 		assert.doesNotMatch(diag, /0 models/);
 		assert.match(diag, /API key.*resolves/);
 		h.handleInput("\r");
-		assert.match(lines(), /\[4 Settings\]/);
+		assert.match(lines(), /\[3 Settings\]/);
 	});
 });
 // Walk the checks and their Selected details in the actual hub frame.
@@ -459,7 +454,7 @@ function diagnostics(
 	dump?: { row: number; name: string },
 ): string {
 	const h = hub(data);
-	h.key("5");
+	h.key("4");
 	const lines = new Set<string>();
 	for (let check = 0; check < 10; check++) {
 		for (let detail = 0; detail < 8; detail++) {
@@ -524,7 +519,7 @@ await test("retry cannot relabel another key's in-memory catalogue as cached", a
 	};
 	h.key("r");
 	await new Promise((r) => setImmediate(r));
-	for (const k of ["1", "2", "5"]) {
+	for (const k of ["1", "4"]) {
 		h.key(k);
 		const page = h.render().join("\n");
 		assert.match(page, /unavailable/);
@@ -566,14 +561,14 @@ await test("Selected identifies a failed alias and opens its fixing tab", () => 
 		tui: { rows: 24, requestRender() {} },
 		done() {},
 	});
-	h.handleInput("5");
+	h.handleInput("4");
 	for (let i = 0; i < 6; i++) h.handleInput("j");
 	const text = diagRender(h, "problem-link");
 	assert.match(text, /▶ ⚠ Aliases/);
 	assert.match(text, /latest\/gemini.*not in \/model/);
-	assert.match(text, /2 opens Aliases/);
+	assert.match(text, /1 opens Models/);
 	h.handleInput("\r");
-	assert.match(plain(h.render(80)[1]!), /\[2 Aliases\]/);
+	assert.match(plain(h.render(80)[1]!), /\[1 Models\]/);
 });
 await test("healthy checks distinguish an unused key and show saved registrations", () => {
 	const data = fixture();
@@ -585,8 +580,10 @@ await test("healthy checks distinguish an unused key and show saved registration
 		tui: { rows: 24, requestRender() {} },
 		done() {},
 	});
-	h.handleInput("5");
-	const text = diagRender(h, "healthy");
+	h.handleInput("4");
+	const top = diagRender(h, "healthy");
+	for (let i=0;i<10;i++) h.handleInput("j");
+	const text = top + "\n" + diagRender(h,"healthy-end");
 	for (const label of [
 		"✓ Proxy",
 		"✓ API key",
@@ -610,7 +607,6 @@ if (process.env.HUB_RENDER_DIR) {
 		);
 	for (const [i, name] of [
 		"models",
-		"aliases",
 		"usage",
 		"settings",
 		"diag",
