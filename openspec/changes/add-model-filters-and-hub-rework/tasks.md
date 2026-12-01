@@ -60,7 +60,7 @@ The former 3.4 tested bridge family auto-allow. That behaviour is retired, not a
 
 ## 8. Release and integration
 
-- [ ] 8.1 Revise the README walkthrough, migration and unreleased notes to the four tabs, current shortcuts, hand marks and provider-local aliases. Verify: compare examples and actual help at 80 columns, check version metadata and the upgrade destination. No publish.
+- [x] 8.1 Revise the README walkthrough, migration and unreleased notes to the four tabs, current shortcuts, hand marks and provider-local aliases. Verify: compare examples and actual help at 80 columns, check version metadata and the upgrade destination. No publish.
 - [ ] 8.2 Run integration checks after the v3 changes. Verify: `npm run typecheck`, `npm test` and `openspec validate add-model-filters-and-hub-rework --strict` pass, including the new render and saved-config invariance tests, retained migration fixtures and unchanged footer tests.
 - [x] 8.3 Rehearse 0.5.0 upgrade on an isolated config copy, then check a fresh temp home. Verify: record before/after effective names and concrete selections, confirm formerly registered family-only versions remain as `kept` even without recorded bindings, prove the second start makes no migration write, and confirm no secret or owner config is committed.
 - [ ] 8.4 Rehearse the revised hub and upgrade on isolated data at 80×24. Verify: record pre/post 0.5.0 picker names and concrete registrations, no provider-list churn, first-run Settings/test/save, both rule previews, manual off/clear, local alias pin/advance/resume, Usage, Diag, offline retry, discard and resize to 50. No publish or live owner config.
