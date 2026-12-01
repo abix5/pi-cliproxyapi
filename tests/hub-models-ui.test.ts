@@ -242,4 +242,18 @@ for (const [where, pool] of [["outside the custom pool", []], ["API-incompatible
 		assert.equal(row().reason, "pinned");
 		assert.deepEqual(f.cfg.customProviders.a, original, "metadata and list are byte-for-byte back");
 	});
+await test("at every width from 60 to 80 the first edit does not move [?] or drop an earlier hint", () => {
+	for (let width = 60; width <= 80; width++) {
+		const f = fixture();
+		const hub = buildHub({ ...f, theme, ctx: {} as ExtensionCommandContext, pi: {} as ExtensionAPI, tui: { rows: 24, requestRender() {} }, done() {} });
+		hub.handleInput("\x1b[H");
+		for (let i = 0; i < 3; i++) hub.handleInput("j");
+		const footer = () => plain(hub.render(width).at(-2)!);
+		const before = footer();
+		hub.handleInput(" ");
+		const after = footer();
+		const at = (l: string) => ["[+]", "[-]", "[q]", "[?]"].map((k) => l.indexOf(k));
+		assert.deepEqual(at(after), at(before), `width ${width}\n${before}\n${after}`);
+	}
+});
 done("hub-models-ui");
