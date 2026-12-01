@@ -6,7 +6,8 @@ import { done, test } from "./_env.ts";
 import assert from "node:assert/strict";
 
 import { applyAll } from "../src/apply.ts";
-import { setManualMark, type ProxyConfig } from "../src/config.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { CONFIG_DIR, CONFIG_PATH, loadConfig, setManualMark, type ProxyConfig } from "../src/config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "../src/fetch-models.ts";
 import { resolveSelection } from "../src/model-filter.ts";
 
@@ -165,4 +166,17 @@ await test('only eligible manual on owns a pool id; cleared legacy does not clai
  setManualMark(c.customProviders.a,'v','follow');assert.deepEqual(Object.fromEntries(await agree(c,d)),{});
 });
 
+await test("partial custom model lists load consistently for preview and apply", async () => {
+	mkdirSync(CONFIG_DIR, { recursive: true });
+	const valid = { id: "v1", name: "My model", maxTokens: 123 };
+	for (const models of [undefined, {}, [null, "bad", valid]]) {
+		const raw = cfg({}, { tools: { api: "openai-completions", manual: { v2: "on" }, models } });
+		raw.aliases = [];
+		writeFileSync(CONFIG_PATH, JSON.stringify(raw));
+		const c = loadConfig();
+		const d = disc({}, ["v1", "v2"].map(id => poolEntry(id, "openai-completions")));
+		assert.deepEqual((await agree(c, d)).get("tools"), Array.isArray(models) ? ["v1", "v2"] : ["v2"]);
+		assert.deepEqual(c.customProviders.tools.models, Array.isArray(models) ? [valid] : []);
+	}
+});
 done("preview-agrees.test.ts");

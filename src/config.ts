@@ -367,6 +367,12 @@ function normalizeConfig(raw: unknown): ProxyConfig {
 			string,
 			CustomProviderConfig
 		>;
+		for (const group of Object.values(merged.customProviders)) {
+			if (!group || typeof group !== "object") continue;
+			group.models = Array.isArray(group.models)
+				? group.models.filter(m => typeof m?.id === "string")
+				: [];
+		}
 		normalizeFilters(merged.customProviders);
 	}
 	if (Array.isArray(r.discoveryExcludes)) {
