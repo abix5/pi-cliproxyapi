@@ -7,7 +7,7 @@ Give all five hub tabs a shared keyboard, draft and frame so that setup, discove
 ## ADDED Requirements
 
 ### Requirement: Five tabs share one frame
-The hub SHALL show Models (1), Aliases (2), Usage (3), Settings (4), Diag (5), with the active tab bracketed independently of colour. Tab/Shift+Tab cycle and 1–5 jump in browse mode. The tab bar SHALL show the saved `/model` counts, or the after-save delta when the draft is dirty. At 80×24 the overlay SHALL use 18 lines: top border, tabs, divider, 14 body lines, bottom border. Every line SHALL be exactly the supplied width at 60 columns or more. At 60–79 shorten details before controls; below 60 show a bounded `Need 60 columns` notice and a close key.
+The hub SHALL show Models (1), Aliases (2), Usage (3), Settings (4), Diag (5), with the active tab bracketed independently of colour. Tab/Shift+Tab cycle and 1–5 jump in browse mode. The tab bar SHALL show the saved `/model` counts, or the after-save delta (`save: …`, only counts that change) when the draft is dirty, without truncation at 80 columns. At 80×24 the overlay SHALL use 18 lines: top border, tabs, divider, 14 body lines, bottom border. Every line SHALL be exactly the supplied width at 60 columns or more. At 60–79 shorten details before controls; below 60 show a bounded `Need 60 columns` notice and a close key.
 
 #### Scenario: Navigation at 80 columns
 - **WHEN** the user cycles from Diag back to Models and presses 4

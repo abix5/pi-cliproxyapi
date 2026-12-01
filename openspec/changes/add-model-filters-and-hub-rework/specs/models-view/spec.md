@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let the user control model availability in one list: write include and exclude rules for families once, see at a glance why each model is on or off, and pin a single model on by hand.
+Let the user control model availability in one list: write include and exclude rules for families once, see at a glance why each model is on or off, and keep a single model on with an independent hand mark.
 
 ## ADDED Requirements
 
@@ -18,33 +18,33 @@ Models SHALL scroll vertically across providers. Each provider SHALL show a head
 - **THEN** its header stays focusable, a quiet line says no models are on the proxy yet, and `+`/`-` still add a rule for future models without inventing one
 
 ### Requirement: Each row shows on/off and its cause as icons
-Each model row SHALL show `●` (on in `/model`) or `○` (off), the id, then its cause as theme-coloured icons: `⊕ pattern` on by an include, `⊖ pattern` off by an exclude, `✋` a pin (on by hand) followed by the dimmed rule it beats or agrees with, `← alias` an alias that currently picks this model, `⟲ kept · a running session uses it` for a kept-only version, `⚠ not on proxy` for a hand-marked id the proxy does not serve, and `⊘ reason` for a gate (provider off, unsupported or incompatible API, owned by another group). A row with no rule, mark, alias or gate SHALL show no cause. When the focused row's cause does not fit, one line under the list SHALL show it in full. `?` SHALL show the icon legend and keys at 80×24.
+Each model row SHALL show `●` (on in `/model`) or `○` (off), the id, then its cause as theme-coloured icons: `⊕ pattern` on by an include, `⊖ pattern` off by an exclude, `✋` an independent hand mark followed by every other reason (matching includes, a dimmed overridden exclude, aliases), `← alias` an alias that currently picks this model, `⟲ kept · a running session uses it` for a kept-only version, `⚠ not on proxy` for a hand-marked id the proxy does not serve, and `⊘ reason` for a gate (provider off, unsupported or incompatible API, owned by another group). A row with no rule, mark, alias or gate SHALL show no cause. When the focused row's cause does not fit, one line under the list SHALL show it in full. `?` SHALL show the icon legend and keys at 80×24.
 
-#### Scenario: Pin over an exclude
-- **WHEN** a model an exclude matches is pinned on by hand
-- **THEN** the row reads `● id  ✋  ⊖ pattern` and the footer offers `space unpin`
+#### Scenario: Hand mark over an exclude
+- **WHEN** a model an exclude matches is marked by hand
+- **THEN** the row reads `● id  ✋  ⊖ pattern` with the exclude dimmed and the footer offers `space unmark`
 
 #### Scenario: Remembered id absent from proxy
 - **WHEN** a manually enabled id is absent from a usable catalogue
 - **THEN** its row reads `○ id  ✋  ⚠ not on proxy`; it is absent from registration and counts; Space can clear the mark
 
-### Requirement: Space only pins or unpins a model
-A hand mark SHALL be on only. On an eligible unmarked model that is off, Space SHALL stage a pin (`on`) for this provider and exact id. On a pinned model (including implicit legacy on) Space SHALL remove the pin and the model follows rules again, even if a rule keeps it on. On an unmarked model that is on because of an include, an alias or retention, Space SHALL NOT change the draft and SHALL show one line naming what to edit, e.g. `on by ⊕ claude-* — edit the rule to change`; the hint SHALL disappear on the next key. Space SHALL NOT create, edit, reorder or remove any include, exclude or alias, alter a `models` list, toggle a provider, or delete binding history; on a header or rule row Space SHALL NOT change the draft. Results including alias fallback recompute in the draft; only Save applies. Availability and compatibility gates still apply.
+### Requirement: Space toggles an independent hand mark
+A hand mark SHALL be independent of rules, aliases and retention, and on only. On any eligible unmarked model Space SHALL stage a hand mark (`on`) for this provider and exact id, whether the model is currently off or already on by an include, an alias or retention. On a marked model (including implicit legacy on) Space SHALL remove the mark and the rules decide again. A marked model SHALL be on even when an exclude matches; there SHALL be no hand-off. The row SHALL list every reason side by side, e.g. `✋  ⊕ claude-*  ← latest/opus`. Space SHALL NOT create, edit, reorder or remove any include, exclude or alias, alter a `models` list, toggle a provider, or delete binding history; on a header or rule row Space SHALL NOT change the draft. Results including alias fallback recompute in the draft; only Save applies. Availability and compatibility gates still apply.
 
 #### Scenario: Two presses restore the draft
-- **WHEN** Space is pressed twice on an unmarked off id, without intervening edits
-- **THEN** the first press stages a pin, the second removes it, and both the original selection and original dirty count return; saving after each press restores the original config bytes
+- **WHEN** Space is pressed twice on any unmarked eligible id, without intervening edits
+- **THEN** the first press stages the mark, the second removes it, and both the original selection and original dirty count return; saving after each press restores the original config bytes
 
-#### Scenario: A rule-on model cannot be turned off by hand
-- **WHEN** Space is pressed on an unmarked model an include turns on
-- **THEN** the draft is unchanged and the list shows `on by ⊕ pattern — edit the rule to change`
+#### Scenario: A rule-on or alias-on model takes a mark
+- **WHEN** Space is pressed on an unmarked model an include or an alias turns on
+- **THEN** the draft gains a hand mark for that id and the row reads `● id  ✋  ⊕ pattern` or `● id  ✋  ← alias`; the footer offers `space unmark`
 
 #### Scenario: Odd ids need no special pattern handling
-- **WHEN** Space pins a served literal id `a*b` and the user saves and reopens
-- **THEN** only that id is pinned, `ab` still follows the rules, and the saved include, exclude and alias definitions equal their pre-pin values
+- **WHEN** Space marks a served literal id `a*b` and the user saves and reopens
+- **THEN** only that id is marked, `ab` still follows the rules, and the saved include, exclude and alias definitions equal their pre-mark values
 
 #### Scenario: Clear a legacy member after a rule change
-- **WHEN** Space clears a legacy implied pin for a model also enabled by an include
+- **WHEN** Space clears a legacy implied mark for a model also enabled by an include
 - **THEN** it stays on with only the rule as its cause; saving preserves its original list entry but not its selection priority
 
 ### Requirement: Rules are typed inline with a live preview

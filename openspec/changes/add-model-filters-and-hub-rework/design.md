@@ -34,7 +34,7 @@ The owner rejected the previous Models screen: no icons, almost no colour, clipp
 - **Icons, not words**, coloured through Pi's theme tokens (`success`, `error`, `warning`, `muted`, `dim`, `accent`): `●` on / `○` off, then the cause: `⊕ pattern` include, `⊖ pattern` exclude, `✋` hand mark (with the rule it beats or agrees with, dimmed), `← alias` the alias that picks this model, `⟲ kept · a running session uses it`, `⚠ not on proxy`, `⊘ gate` (provider off, unsupported API, owned by another group). No icon = follows rules, none matches. `❯` is the cursor (as on Usage); a background highlight is not used because `selectedBg` may resolve to the default background.
 - **Rules are a block of their own** under the provider header: the first rule line carries a dim `rules` label, rules are indented under it with their match counts, and a thin dim divider (`╶────`) closes the block before the models. The header names the rule count (`2 rules · 4/5 on`) or says `no rules`; a provider without rules has no block (owner feedback 2026-12-01, round 2).
 - **Rule rows** read `rules  ⊕ claude-*   5 models`. `+` / `-` anywhere in a provider open one inline line there; matching rows are highlighted with `▌` and drawn with the state they will have; `Tab` flips include/exclude; `Enter` stages, `Esc` drops. `e`/`d` edit/delete a focused rule. Errors are one short `✗` phrase.
-- **Space** pins an off model on by hand (`✋`) or removes that pin, and never touches rules or aliases. There is no hand-off: on a model a rule, alias or retention turns on, Space changes nothing and shows one line such as `on by ⊕ claude-* — edit the rule to change`. Space/Enter on a header folds it, `←`/`→` fold/open.
+- **Space** toggles the focused model's hand mark (`✋`), independently of its rules, aliases and retention (owner feedback 2026-12-01, round 3): add if absent, remove if present. The mark is on only: on if hand-marked OR (include/alias/kept and not excluded); an exclude never turns a hand-marked model off. The row lists every reason side by side, e.g. `✋  ⊕ claude-*  ← latest/opus`, with an overridden exclude dimmed. Space never touches rules or aliases. Space/Enter on a header folds it, `←`/`→` fold/open.
 - When the focused row's cause is cut at the right edge, one dim `↳` line under the list spells it out in full.
 - The tab bar always shows `N models · M aliases`, or `on save: ±N model ±M alias` when dirty; `?` is a compact icon legend + keys.
 
@@ -59,7 +59,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ + include · - exclude · ? help                                               │
+│ space mark · + include · - exclude · ? help                                  │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -109,11 +109,11 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Space on an off model · pinned on by hand
+#### Space on an off model · hand mark
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────── 1 unsaved ─╮
-│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag         on save: +1 model │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag            save: +1 model │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │   ▾ anthropic ────────────────────────────────────────────── 1 rule · 3/3 on │
 │    rules  ⊕ claude-opus-*                                           2 models │
@@ -128,21 +128,21 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ space unpin · + include · - exclude · s save · ? help                        │
+│ space unmark · + include · - exclude · s save · ? help                       │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Space on an include-on model · explains, changes nothing
+#### Space on an include-on model · hand mark beside the rule
 
 ```text
-╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
+╭─ /cliproxy ────────────────────────────────────────────────────── 1 unsaved ─╮
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag           save: no change │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │   ▾ anthropic ────────────────────────────────────────────── 1 rule · 2/3 on │
 │    rules  ⊕ claude-opus-*                                           2 models │
 │    ╶──────────────────────────────────────────────────────────────────────── │
 │   ○ claude-haiku-5-5                                                         │
-│ ❯ ● claude-opus-4-8   ⊕ claude-opus-*                                        │
+│ ❯ ● claude-opus-4-8   ✋  ⊕ claude-opus-*                                    │
 │   ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
 │   ▾ openai ─────────────────────────────────────────────── no rules · 1/1 on │
 │   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
@@ -150,12 +150,12 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ on by ⊕ claude-opus-* — edit the rule to change                              │
-│ + include · - exclude · ? help                                               │
+│                                                                              │
+│ space unmark · + include · - exclude · s save · ? help                       │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Missing id · saved pin, not on proxy
+#### Missing id · saved hand mark, not on proxy
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
@@ -174,7 +174,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ space unpin · + include · - exclude · ? help                                 │
+│ space unmark · + include · - exclude · ? help                                │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -185,16 +185,16 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Icons                                Keys                                    │
-│  ● on in /model   ○ off              space  pin on · again: unpin            │
+│  ● on in /model   ○ off              space  hand mark on / off               │
 │  ⊕ on by rule     ⊖ off by rule      + -    add include / exclude rule       │
-│  ✋ pinned on by hand                e d    edit / delete focused rule       │
-│  ✋ ⊖ p  pin beats exclude p         ←→     fold / open provider             │
+│  ✋ hand mark · keeps it on          e d    edit / delete focused rule       │
+│  ✋ ⊖ p  hand beats exclude p        ←→     fold / open provider             │
 │  ← a   alias a picks this one        / o    filter · on only                 │
 │  ⟲ kept for a running session        N D    new / delete custom group        │
 │  ⚠ not on proxy   ⊘ blocked          1-5 tabs · s save · r refresh · q close │
 │                                                                              │
 │ Rules are globs: claude-* turns every Claude on, *haiku* keeps Haiku off.    │
-│ Only rules turn models off; a pin keeps one model on even if excluded.       │
+│ ✋ is independent of rules: it keeps a model on even if excluded.            │
 │                                                                              │
 │                                                                              │
 │ ? or Esc back                                                                │
@@ -205,11 +205,11 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────── 2 unsaved ─╮
-│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag         on save: +1 model │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag            save: +1 model │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Unsaved changes                                                              │
 │                                                                              │
-│   anthropic / claude-haiku-5-5: follow rules → pinned on by hand             │
+│   anthropic / claude-haiku-5-5: follow rules → on by hand                    │
 │   anthropic / Rules: add exclude *haiku*                                     │
 │                                                                              │
 │ Save applies both changes. Discard leaves the saved config as it was.        │
@@ -282,8 +282,8 @@ Outside text entry Tab/Shift+Tab or 1–5 change tabs, `s` saves the shared draf
 
 1. Evaluate on one catalogue + draft snapshot (same resolver for saved registration). Provider disabled, unsupported API, incompatible/not-served ids and custom ownership remain gates: a hand mark never makes the proxy serve a model. If discovery fails without matching cache, show unavailable, not an empty provider; with matching cache show age. On missing marked rows allow clearing, not invented registration. On a blocked provider do not silently enable it.
 2. For each local alias consider compatible owned candidates matching its pattern; reject **all** exclude hits, even if the concrete id is manually on. Compare numeric captures as before (6.10 > 6.2), skip nonversions. Winner enables only that id via this alias; skip a blocked newest and try the next. With no winner show `nothing matches` plus reason (e.g. all excluded), register neither a placeholder nor the whole family. A disabled provider shows `provider off`.
-3. For each served concrete id: pin (hand on) > exclude > include OR alias winner OR kept > off. There is no hand-off; only rules turn models off. Show losing contributors, e.g. `● ✋ ⊖ *opus*`. An alias moving after Space or a pattern edit is a recomputed **result**, never an edit to its definition. A kept-only version remains available for running/resumed sessions while served and not blocked. Explain the resume consequence before manually opting out. Clearing the mark restores eligibility; don't erase binding history. No session rewrite or automatic switch.
-4. Space on an unmarked, off, eligible row stores a pin (`on`). Space on a pinned row **always clears** the pin, even if a rule keeps the model on. Space on an unmarked row that is already on changes nothing and names the rule, alias or retention to edit. Recompute the whole provider including alias fallback on each draft edit; starting from an off row, two presses restore the original draft and dirty count.
+3. For each served concrete id: hand mark (on) > exclude > include OR alias winner OR kept > off. There is no hand-off; only rules turn models off. Show losing contributors, e.g. `● ✋ ⊖ *opus*`. An alias moving after Space or a pattern edit is a recomputed **result**, never an edit to its definition. A kept-only version remains available for running/resumed sessions while served and not blocked. Explain the resume consequence before manually opting out. Clearing the mark restores eligibility; don't erase binding history. No session rewrite or automatic switch.
+4. Space on an unmarked eligible row stores a hand mark (`on`), whatever its current state; Space on a marked row **always clears** it. Recompute the whole provider including alias fallback on each draft edit; two presses restore the original draft, dirty count and saved bytes.
 
 ### Config: one exception map, no rewritten 0.5.0 lists
 
