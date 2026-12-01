@@ -2,6 +2,7 @@
 // and never repainted by a result that belongs to a superseded model/session.
 import { done, test } from "./_env.ts";
 
+import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -147,6 +148,29 @@ await test("a throwing UI or source never escapes", async () => {
 	footer.repaint();
 });
 
+await test("Terminal resized: refit from cache without loading, stop on shutdown", async () => {
+	const cached = doc(0.69);
+	cached.accounts[0]!.groups!.push({ id: "seven-day", label: "7d Weekly", remainingFraction: 0.81,
+		resetTime: "2026-12-02T14:00:00Z" });
+	const { source, pending } = controlledSource(cached);
+	const terminal = Object.assign(new EventEmitter(), { columns: 120 });
+	const { ui, statuses } = fakeUi();
+	const footer = createQuotaFooter(source, () => NOW, terminal);
+	footer.watchResize(true);
+	footer.watchResize(true); // repeated session_start
+	assert.equal(terminal.listenerCount("resize"), 1);
+	await footer.update({ ui, model: ANTHROPIC });
+	assert.equal(statuses.at(-1), "\u{F0627} 5h ⣶69 ↻4:40  7d ⣷81 ↻2д4ч");
+	terminal.columns = 50;
+	terminal.emit("resize");
+	assert.equal(statuses.at(-1), "\u{F0627} 5h ⣶69  7d ⣷81");
+	assert.equal(pending.length, 0);
+	footer.reset();
+	assert.equal(terminal.listenerCount("resize"), 0);
+	terminal.emit("resize");
+	assert.equal(statuses.length, 2);
+});
+
 // ------------------------------------------------------------ through the extension
 
 await test("extension model_select handler returns while the bridge never answers", async () => {
@@ -221,6 +245,48 @@ await test("extension model_select handler returns while the bridge never answer
 	assert.notEqual(result, timedOut, "model_select waited on the network");
 	assert.ok(fetches >= 1, "a background refresh was started");
 	assert.ok(statuses.at(-1)?.includes("5h"), "painted from cache");
+});
+
+await test("extension: session_start refits the footer on terminal resize, shutdown stops it", async () => {
+	// Reuses the config and caches written by the previous test.
+	const { default: cliproxyapi } = await import("../index.ts");
+	const handlers: Record<string, Array<(e: unknown, c: unknown) => unknown>> = {};
+	await cliproxyapi({
+		on(name: string, h: (e: unknown, c: unknown) => unknown) {
+			(handlers[name] ??= []).push(h);
+		},
+		registerProvider() {},
+		unregisterProvider() {},
+		registerCommand() {},
+		setModel: async () => true,
+	} as unknown as Parameters<typeof cliproxyapi>[0]);
+	const stdout = process.stdout as unknown as { columns?: number };
+	const saved = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+	Object.defineProperty(process.stdout, "columns", { value: 120, writable: true, configurable: true });
+	try {
+		const baseline = process.stdout.listenerCount("resize");
+		const { ui, statuses } = fakeUi();
+		const ctx = {
+			hasUI: true,
+			ui,
+			model: ANTHROPIC,
+			sessionManager: { getSessionId: () => "s2" },
+			modelRegistry: { find: () => undefined },
+		};
+		for (const h of handlers.session_start ?? []) await h({ reason: "startup" }, ctx);
+		assert.equal(process.stdout.listenerCount("resize"), baseline + 1, "listener installed");
+		const wide = statuses.at(-1);
+		assert.ok(wide?.includes("↻"), `full segment at 120 columns: ${wide}`);
+		stdout.columns = 20;
+		process.stdout.emit("resize");
+		const narrow = statuses.at(-1);
+		assert.ok(narrow?.includes("5h") && !narrow.includes("↻"), `refit at 20 columns: ${narrow}`);
+		for (const h of handlers.session_shutdown ?? []) await h({}, ctx);
+		assert.equal(process.stdout.listenerCount("resize"), baseline, "listener removed");
+	} finally {
+		if (saved) Object.defineProperty(process.stdout, "columns", saved);
+		else delete (process.stdout as unknown as { columns?: number }).columns;
+	}
 });
 
 done("quota-footer.test.ts");

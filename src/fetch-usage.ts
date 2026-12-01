@@ -173,8 +173,11 @@ export function usageNamespace(
 }
 
 let cache: CacheEntry | null = null;
+// One cache slot: only the newest started request may publish into it.
+let cacheGeneration = 0;
 
 export function clearUsageCache(): void {
+	cacheGeneration++;
 	cache = null;
 }
 
@@ -408,6 +411,7 @@ export async function fetchUsage(
 		return cache.doc;
 	}
 
+	const generation = ++cacheGeneration;
 	let origin: string;
 	try {
 		origin = new URL(cfg.proxy.endpoint).origin;
@@ -419,7 +423,7 @@ export async function fetchUsage(
 	if (apiKey) {
 		try {
 			const { doc, contract } = await fetchFromPlugin(origin, apiKey, query);
-			cache = {
+			if (generation === cacheGeneration) cache = {
 				fetchedAt: Date.now(),
 				doc,
 				source: "plugin",
@@ -448,7 +452,7 @@ export async function fetchUsage(
 
 	const doc = await fetchFromSidecar(origin, resolvedUsageKey);
 	// The sidecar predates contracts and only ever served the v1 shape.
-	cache = {
+	if (generation === cacheGeneration) cache = {
 		fetchedAt: Date.now(),
 		doc,
 		source: "sidecar",

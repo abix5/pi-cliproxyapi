@@ -4,7 +4,7 @@
 // be copy-pasted across the picker, the read-only overlay, and the setup
 // wizard. Everything here is pure and ANSI-aware.
 
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import { pad } from "../ui-picker/render-text.ts";
 import type { Theme } from "../ui-picker/types.ts";
@@ -24,28 +24,85 @@ export function tabBar(
 	tabs: TabSpec[],
 	activeIdx: number,
 	width: number,
+	summary = "",
 ): string {
-	const sep = theme.fg("borderAccent", "\u2502");
-	const cells = tabs.map((t, i) => {
-		const label = `${i + 1} ${t.label}`;
-		return i === activeIdx
-			? theme.bold(theme.fg("accent", ` ${label} `))
-			: theme.fg("dim", ` ${label} `);
-	});
-	return pad(` ${cells.join(sep)}`, width);
+	const labels = tabs
+		.map((tab, i) =>
+			i === activeIdx
+				? theme.bold(theme.fg("accent", `[${i + 1} ${tab.label}]`))
+				: `${i + 1} ${tab.label}`,
+		)
+		.join("  ");
+	const room = Math.max(0, width - visibleWidth(labels) - 3);
+	const right = truncateToWidth(summary, room, "…");
+	return pad(` ${labels}`, width - visibleWidth(right) - 1) + right + " ";
+}
+
+export interface KeyHint {
+	key: string;
+	label: string;
+	/** Smaller numbers take precedence. */
+	priority: number;
+	/** Reserves its width (as blanks) without being shown. */
+	ghost?: boolean;
+}
+
+export const GLOBAL_KEYS = [
+	{ keys: ["1", "2", "3", "4", "tab", "shift+tab"], action: "switch tab" },
+	{ keys: ["s"], action: "save and apply" },
+	{ keys: ["r"], action: "reload from proxy" },
+	{ keys: ["?"], action: "this help" },
+	{ keys: ["q", "esc", "ctrl+c"], action: "close" },
+];
+
+/**
+ * A key as a key cap: inverse accent ` key ` in Pi's theme, `[key]` when the
+ * theme cannot draw inverse (plain tests, NO_COLOR). Both take key + 2 cells.
+ */
+export function keyCap(theme: Theme, key: string): string {
+	const cap = ` ${key} `;
+	const inv = theme.inverse?.(cap);
+	return inv && inv !== cap
+		? theme.bold(theme.fg("accent", inv))
+		: theme.bold(theme.fg("accent", `[${key}]`));
 }
 
 /**
- * Render a status header from labelled parts, joined with a dim gap and
- * clipped to `width`.
+ * One footer line of `cap label` pairs in the given order. When too wide,
+ * hints are dropped from the highest priority number down; a negative
+ * priority is never dropped.
  */
-export function statusHeader(
+export function keyBar(theme: Theme, hints: KeyHint[], width: number): string {
+	const kept = [...hints];
+	const cell = (h: KeyHint) =>
+		h.ghost
+			? " ".repeat(visibleWidth(`[${h.key}] ${h.label}`))
+			: `${keyCap(theme, h.key)} ${theme.fg("dim", h.label)}`;
+	const line = () => " " + kept.map(cell).join("  ");
+	while (visibleWidth(line()) > width) {
+		const drop = kept
+			.filter((h) => h.priority >= 0)
+			.sort((a, b) => b.priority - a.priority)[0];
+		if (!drop) break;
+		kept.splice(kept.indexOf(drop), 1);
+	}
+	return truncateToWidth(line(), width, "");
+}
+
+export function stateLine(
 	theme: Theme,
-	parts: string[],
+	kind: "empty" | "loading" | "error",
+	message: string,
 	width: number,
+	recovery = "",
 ): string {
-	const joined = parts.join(theme.fg("dim", "   "));
-	return pad(` ${joined}`, width);
+	const suffix = recovery ? ` · ${recovery}` : "";
+	const text = truncateToWidth(
+		message.replace(/[\r\n]+/g, " "),
+		Math.max(0, width - visibleWidth(suffix)),
+		"…",
+	);
+	return theme.fg(kind === "error" ? "error" : "dim", `${text}${suffix}`);
 }
 
 /** A full-width horizontal rule used to divide chrome from the view body. */

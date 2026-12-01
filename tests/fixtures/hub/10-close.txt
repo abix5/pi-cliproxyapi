@@ -1,0 +1,18 @@
+╭─ /cliproxy ────────────────────────────────────────────────────── 2 unsaved ─╮
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag            save: +1 model │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Unsaved changes                                                              │
+│                                                                              │
+│   anthropic / claude-haiku-5-5: follow rules → on by hand                    │
+│   anthropic / Rules: add exclude *haiku*                                     │
+│                                                                              │
+│ Save applies both changes. Discard leaves the saved config as it was.        │
+│ Esc keeps the draft open.                                                    │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ [s] save and close  [d] discard and close  [esc] keep editing                │
+╰──────────────────────────────────────────────────────────────────────────────╯

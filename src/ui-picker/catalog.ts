@@ -10,7 +10,7 @@ export function buildCatalog(discovery: Discovery): CatalogIndex {
 	const builtinModelIds = new Map<string, string[]>();
 
 	for (const p of discovery.builtinProviders) {
-		const ids: string[] = [];
+		const ids = new Set(builtinModelIds.get(p.name));
 		for (const m of p.models) {
 			byId.set(m.id, {
 				id: m.id,
@@ -23,9 +23,9 @@ export function buildCatalog(discovery: Discovery): CatalogIndex {
 				maxTokens: m.maxTokens,
 				cost: m.cost,
 			});
-			ids.push(m.id);
+			ids.add(m.id);
 		}
-		builtinModelIds.set(p.name, ids);
+		builtinModelIds.set(p.name, [...ids]);
 	}
 
 	const customPoolIds: string[] = [];

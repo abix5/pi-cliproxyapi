@@ -5,11 +5,14 @@ import type { Api } from "@earendil-works/pi-ai";
 export interface Theme {
 	fg(name: string, s: string): string;
 	bold(s: string): string;
+	/** Pi's theme has it; plain test themes may not. */
+	inverse?(s: string): string;
 }
 
 export interface OverlayTui {
 	requestRender(): void;
 	rows?: number;
+	terminal?: { rows: number };
 	cols?: number;
 }
 

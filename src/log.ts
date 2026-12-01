@@ -16,10 +16,20 @@ interface NotifySink {
 
 let quiet = false;
 let sink: NotifySink | null = null;
+let headless = false;
+const pendingNotices: string[] = [];
+function flushNotices() {
+	if ((!sink && !headless) || quiet) return;
+	for (const message of pendingNotices.splice(0)) {
+		if (sink) sink.notify(`${TAG} ${message}`, "info");
+		else console.error(TAG, message); // keep JSON-mode stdout clean
+	}
+}
 
 /** Mute/unmute output (used around interactive overlays). */
 export function setLogQuiet(v: boolean): void {
 	quiet = v;
+	flushNotices();
 }
 
 /**
@@ -28,8 +38,10 @@ export function setLogQuiet(v: boolean): void {
  * Called once a UI context exists. Without a sink — print mode, JSON mode, or
  * before the first event — printing is safe because there is no TUI to damage.
  */
-export function setLogSink(next: NotifySink | null): void {
+export function setLogSink(next: NotifySink | null, isHeadless = false): void {
+	headless = isHeadless;
 	sink = next;
+	flushNotices();
 }
 
 /** Explicit opt-in for verbose terminal output when diagnosing a live session. */
@@ -64,6 +76,7 @@ function emit(level: Level, args: unknown[]): void {
 }
 
 export const log = {
+	notice(message: string): void { pendingNotices.push(message); flushNotices(); },
 	/**
 	 * Routine progress. These are the lines that used to litter the TUI, so
 	 * they are only shown when explicitly debugging.

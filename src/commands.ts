@@ -1,89 +1,91 @@
-// Slash commands (2):
-//   /cliproxy         — open the hub (Models / Usage / Diagnostics + actions)
-//   /cliproxy-setup   — first-run / re-run wizard for endpoint+keys
-//
-// Refresh, usage, and diagnostics are now actions/tabs inside the hub.
-
+// Both commands open one hub; setup selects Settings rather than starting a wizard.
 import type {
 	ExtensionAPI,
 	ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
-
+import { historyDirectory, hydrateBindings } from "./alias-history.ts";
 import { applyAll } from "./apply.ts";
+import {
+	discoveryNamespace,
+	readDiscoveryCache,
+	writeDiscoveryCache,
+} from "./cache.ts";
 import { loadConfig, resolveConfigValue } from "./config.ts";
 import { fetchDiscovery } from "./fetch-models.ts";
-import { clearUsageCache } from "./fetch-usage.ts";
 import { runHub } from "./ui-hub/index.ts";
-import { runSetup } from "./ui-setup.ts";
-
-export function registerCommands(pi: ExtensionAPI): void {
-	pi.registerCommand("cliproxy", {
-		description:
-			"Manage proxy models, usage, and diagnostics in one hub overlay",
-		handler: handleCliproxy.bind(null, pi),
-	});
-
-	pi.registerCommand("cliproxy-setup", {
-		description:
-			"Set endpoint, API key, and (optional) usage key for the proxy",
-		handler: handleSetup.bind(null, pi),
-	});
-}
-
-// --------------------------------------------------------------------------- /cliproxy
-
-async function handleCliproxy(
+import {
+	catalogueFailure,
+	type CatalogueStatus,
+	unavailableCatalogue,
+} from "./ui-hub/types.ts";
+import { settingsError } from "./ui-hub/view-settings.ts";
+export function registerCommands(
 	pi: ExtensionAPI,
-	_args: string,
-	ctx: ExtensionCommandContext,
-): Promise<void> {
-	const cfg = loadConfig();
-	if (!cfg.proxy.endpoint || !resolveConfigValue(cfg.proxy.apiKey)) {
-		ctx.ui.notify(
-			"endpoint or API key not set \u2014 launching setup first",
-			"info",
-		);
-		const ok = await runSetup(ctx, true);
-		if (!ok) return;
+	onSaved?: (minutes: number) => void,
+) {
+	async function open(settings: boolean, ctx: ExtensionCommandContext) {
+		let cfg = loadConfig();
+		const key = resolveConfigValue(cfg.proxy.apiKey);
+		let firstRun = !!settingsError(cfg, key);
+		let discovery = unavailableCatalogue(),
+			status: CatalogueStatus = {
+				kind: "error",
+				message: "Configure the connection on Settings",
+			};
+		if (!firstRun) {
+			const endpoint = cfg.proxy.endpoint,
+				ns = discoveryNamespace(cfg, key);
+			try {
+				discovery = await fetchDiscovery(cfg, key, false);
+				status = { kind: "live" };
+			} catch (e) {
+				const cached = readDiscoveryCache(ns);
+				if (cached) {
+					discovery = cached.discovery;
+					status = {
+						kind: "cache",
+						message: catalogueFailure(e),
+						fetchedAt: Date.now() - cached.ageMs,
+					};
+				} else status = { kind: "error", message: catalogueFailure(e) };
+			}
+			const saved = loadConfig();
+			if (
+				saved.proxy.endpoint !== endpoint ||
+				saved.proxy.providerPrefix !== cfg.proxy.providerPrefix ||
+				resolveConfigValue(saved.proxy.apiKey) !== key
+			) {
+				cfg = saved;
+				firstRun = !!settingsError(cfg);
+				discovery = unavailableCatalogue();
+				status = {
+					kind: "error",
+					message: "Saved connection changed · r retry",
+				};
+			} else if (status.kind !== "error") {
+				if (status.kind === "live")
+				writeDiscoveryCache(ns, discovery);
+				if (status.kind === "live" && saved.aliases === undefined) {
+					await applyAll(pi, saved, discovery, { live: true });
+					cfg = saved;
+				} else hydrateBindings(discovery,cfg,historyDirectory(endpoint,key));
+			}
+		}
+		await runHub(pi, ctx, cfg, discovery, status, {
+			settings: settings || firstRun,
+			firstRun,
+			onSaved,
+		});
 	}
-	const current = loadConfig();
-	const resolvedKey = resolveConfigValue(current.proxy.apiKey);
-	let discovery;
-	try {
-		discovery = await fetchDiscovery(current, resolvedKey);
-	} catch (err) {
-		ctx.ui.notify(`discovery failed: ${(err as Error).message}`, "error");
-		return;
-	}
-	await runHub(pi, ctx, current, discovery);
-}
-
-// --------------------------------------------------------------------------- /cliproxy-setup
-
-async function handleSetup(
-	pi: ExtensionAPI,
-	_args: string,
-	ctx: ExtensionCommandContext,
-): Promise<void> {
-	const ok = await runSetup(ctx, true);
-	if (!ok) return;
-	// After saving, eagerly reapply so the new endpoint/key actually takes effect.
-	const cfg = loadConfig();
-	try {
-		const discovery = await fetchDiscovery(
-			cfg,
-			resolveConfigValue(cfg.proxy.apiKey),
-		);
-		const rep = await applyAll(pi, cfg, discovery);
-		clearUsageCache();
-		ctx.ui.notify(
-			`setup ok \u00b7 ${rep.registered.length} providers registered (source=${discovery.source})`,
-			"info",
-		);
-	} catch (err) {
-		ctx.ui.notify(
-			`setup saved, but apply failed: ${(err as Error).message}`,
-			"warning",
-		);
-	}
+	for (const [name, description] of [
+		[
+			"cliproxy",
+			"Manage proxy models, aliases, usage, settings and diagnostics",
+		],
+		["cliproxy-setup", "Edit the connection on the hub Settings tab"],
+	] as const)
+		pi.registerCommand(name, {
+			description,
+			handler: (_args, ctx) => open(name === "cliproxy-setup", ctx),
+		});
 }

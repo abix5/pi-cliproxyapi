@@ -18,14 +18,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import fs from "node:fs";
 import path from "node:path";
 
+import { localPicker } from "./src/local-picker.ts";
 import { aliasCatalogueAgeMs, registerAliasPin } from "./src/aliases.ts";
 import { applyAll } from "./src/apply.ts";
-import { discoveryNamespace, readDiscoveryCache } from "./src/cache.ts";
+import { discoveryNamespace, readDiscoveryCache, writeDiscoveryCache } from "./src/cache.ts";
 import { registerCommands } from "./src/commands.ts";
 import { loadConfig, resolveConfigValue } from "./src/config.ts";
 import { detectConflicts } from "./src/conflicts.ts";
 import { fetchDiscovery } from "./src/fetch-models.ts";
-import type { ProxyConfig } from "./src/config.ts";
 import {
 	lastUsageContract,
 	lastUsageSource,
@@ -69,17 +69,32 @@ export function isHeadlessRun(argv = process.argv): boolean {
  * The extension handle captured at startup becomes invalid once pi replaces or
  * reloads the session, so a slow refresh that finishes afterwards must not try
  * to register providers with it. That case is expected, not an error.
+ * The config is read from disk when the fetch starts and again just before
+ * the apply, never taken from startup: a hub save made in between must not be
+ * overwritten by an older generation of the filters. A save that changed the
+ * endpoint or key in the meantime applies its own catalogue, so this one is
+ * dropped.
+ *
  * Resolves true when a fresh catalogue was applied (false when its aliases
  * had to be carried over from the cache). Never rejects.
  */
-async function revalidateDiscovery(
-	pi: ExtensionAPI,
-	cfg: ProxyConfig,
-	resolvedKey: string,
-): Promise<boolean> {
+async function revalidateDiscovery(pi: ExtensionAPI): Promise<boolean> {
 	try {
-		const fresh = await fetchDiscovery(cfg, resolvedKey);
-		await applyAll(pi, cfg, fresh);
+		const atFetch = loadConfig();
+		const key = resolveConfigValue(atFetch.proxy.apiKey);
+		if (!key) return false;
+		const fresh = await fetchDiscovery(atFetch, key, false);
+		const current = loadConfig();
+		if (
+			current.proxy.endpoint !== atFetch.proxy.endpoint ||
+			current.proxy.providerPrefix !== atFetch.proxy.providerPrefix ||
+			resolveConfigValue(current.proxy.apiKey) !== key
+		) {
+			log.debug("discovery revalidate dropped: proxy settings changed meanwhile");
+			return false;
+		}
+		writeDiscoveryCache(discoveryNamespace(current, key), fresh);
+		await applyAll(pi, current, fresh, { live: true });
 		log.debug("discovery revalidated from network");
 		// Aliases carried over from an older catalogue are not fresh: report
 		// failure so the pin does not wait for another refresh right away.
@@ -116,7 +131,7 @@ function delay(ms: number): Promise<void> {
 }
 
 /** Single-flight catalogue refresh shared by boot revalidation and the pin. */
-function createDiscoveryRefresher(run: () => Promise<boolean>) {
+function createDiscoveryRefresher(run: () => Promise<boolean>, age: () => number) {
 	let inFlight: Promise<boolean> | null = null;
 	let lastFailureAt = 0;
 	const start = (): Promise<boolean> => {
@@ -131,7 +146,7 @@ function createDiscoveryRefresher(run: () => Promise<boolean>) {
 		start,
 		/** Make the alias resolutions fresh if possible, within a bounded wait. */
 		async ensureAliasesFresh(): Promise<void> {
-			if (aliasCatalogueAgeMs() < ALIAS_MAX_AGE_MS) return;
+			if (age() < ALIAS_MAX_AGE_MS) return;
 			if (!inFlight && Date.now() - lastFailureAt < ALIAS_RETRY_MS) return;
 			await Promise.race([start(), delay(ALIAS_REFRESH_WAIT_MS)]);
 		},
@@ -218,13 +233,12 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	}
 
 	const headless = isHeadlessRun();
-	if (!headless) registerCommands(pi);
 
 	// Route later messages through pi's notification channel. Startup runs before
 	// any session exists, so those messages have no UI to reach and are kept off
 	// the terminal instead (see log.ts).
 	pi.on("session_start", (_event, ctx) => {
-		setLogSink(ctx.hasUI ? ctx.ui : null);
+		setLogSink(ctx.hasUI ? ctx.ui : null, !ctx.hasUI);
 	});
 
 	// `latest/*` never serves a session: switch to the concrete model it
@@ -235,6 +249,21 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	let ensureAliasesFresh: (() => Promise<void>) | undefined;
 	registerAliasPin(pi, { beforePin: () => ensureAliasesFresh?.() ?? Promise.resolve() });
 
+	const refresher = createDiscoveryRefresher(() => revalidateDiscovery(pi), () => {
+		const picker = localPicker(pi);
+		return picker ? Date.now() - picker.fetchedAt : aliasCatalogueAgeMs();
+	});
+	ensureAliasesFresh = refresher.ensureAliasesFresh;
+
+	let timer: ReturnType<typeof setInterval> | undefined;
+	const schedule = (minutes: number) => {
+		if (timer) clearInterval(timer);
+		timer = minutes > 0 ? setInterval(() => void refresher.start(), minutes * 60_000) : undefined;
+	};
+	if (!headless) {
+		registerCommands(pi, schedule);
+		pi.on("session_shutdown", () => schedule(0));
+	}
 	const cfg = loadConfig();
 	const resolvedKey = resolveConfigValue(cfg.proxy.apiKey);
 	if (!resolvedKey) {
@@ -249,11 +278,6 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		const conflicts = detectConflicts(cfg);
 		for (const c of conflicts) log.warn(`conflict (${c.kind}): ${c.detail}`);
 	}
-
-	const refresher = createDiscoveryRefresher(() =>
-		revalidateDiscovery(pi, cfg, resolvedKey),
-	);
-	ensureAliasesFresh = refresher.ensureAliasesFresh;
 
 	try {
 		const cached = readDiscoveryCache(discoveryNamespace(cfg, resolvedKey));
@@ -292,31 +316,14 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 			}
 		} else {
 			const discovery = await fetchDiscovery(cfg, resolvedKey);
-			await applyAll(pi, cfg, discovery);
+			await applyAll(pi, cfg, discovery, { live: true });
 		}
 	} catch (err) {
 		log.error("initial apply failed:", (err as Error).message);
 		// Commands stay registered; user can open /cliproxy and press r to refresh.
 	}
 
-	if (!headless && cfg.refreshIntervalMinutes > 0) {
-		const ms = cfg.refreshIntervalMinutes * 60_000;
-		setInterval(() => {
-			void (async () => {
-				try {
-					const c = loadConfig();
-					const k = resolveConfigValue(c.proxy.apiKey);
-					if (!k) return;
-					const d = await fetchDiscovery(c, k);
-					await applyAll(pi, c, d);
-					log.debug("background refresh ok");
-				} catch (e) {
-					log.warn("background refresh failed:", (e as Error).message);
-				}
-			})();
-		}, ms);
-		log.info(`background refresh every ${cfg.refreshIntervalMinutes}m`);
-	}
+	if (!headless) schedule(cfg.refreshIntervalMinutes);
 
 	// -------- status-line quota segment
 	//
@@ -335,7 +342,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 		log.debug("headless run — quota status segment disabled");
 	} else if (resolvedUsageKey || cfg.proxy.apiKey) {
 		let lastTurnFetchMs = 0;
-		const footer = createQuotaFooter(sharedCacheSource(cfg, resolvedUsageKey));
+		const footer = createQuotaFooter(sharedCacheSource(cfg, resolvedUsageKey), Date.now, process.stdout);
 		// Pi awaits these handlers, and an alias pin runs inside model_select:
 		// each one paints from the cache and leaves the network to the
 		// background (see quota-footer.ts). None of them may throw.
@@ -373,6 +380,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 
 		pi.on("session_start", (_event, ctx) => {
 			stopTicker();
+			footer.watchResize(ctx.hasUI);
 			if (ctx.hasUI) {
 				ticker = setInterval(() => {
 					try {

@@ -205,4 +205,99 @@ await test("catalogue parsing keeps a string pattern and drops a malformed one",
 	);
 });
 
+// ---- include / exclude patterns feed the alias family rule (alias-models)
+
+const OPUS_PATTERN = "^claude-opus-(\\d+)(?:-(\\d+))?$";
+
+function filtered(
+	builtinProviders: Record<string, unknown>,
+	served: Record<string, string[]>,
+	aliases: DiscoveryAlias[],
+): [ProxyConfig, Discovery] {
+	return [
+		{ ...cfg, builtinProviders } as unknown as ProxyConfig,
+		{
+			...discovery(aliases),
+			builtinProviders: Object.entries(served).map(([name, ids]) => ({
+				name,
+				api: name === "anthropic" ? "anthropic-messages" : "openai-responses",
+				models: ids.map((id) => model(id, 300_000)),
+			})),
+		},
+	];
+}
+
+const idsOf = (pi: ReturnType<typeof fakePi>, provider: string): string[] =>
+	(pi.registered.findLast((r) => r.name === provider)?.config.models ?? []).map((m: any) => m.id);
+
+await test("alias target selected by a pattern: latest/opus is listed", async () => {
+	const [c, d] = filtered(
+		{ anthropic: { enabled: true, models: [], include: ["claude-opus-*"] } },
+		{ anthropic: ["claude-opus-5-6", "claude-sonnet-5-5"] },
+		[{ alias: "opus", model: "claude-opus-5-6", provider: "claude", pattern: OPUS_PATTERN }],
+	);
+	const pi = fakePi();
+	await applyAll(pi as any, c, d);
+	assert.deepEqual(idsOf(pi, "anthropic"), ["claude-opus-5-6"]);
+	const opus = pi.registered
+		.find((r) => r.name === "latest")
+		?.config.models.find((m: any) => m.id === "opus");
+	assert.equal(opus?.name, "Opus (latest: claude-opus-5-6)");
+	assert.deepEqual(aliasTarget("opus"), { provider: "anthropic", id: "claude-opus-5-6" });
+});
+
+await test("alias target excluded: neither the model nor latest/opus is registered", async () => {
+	const [c, d] = filtered(
+		{
+			anthropic: {
+				enabled: true,
+				models: [],
+				include: ["claude-opus-*"],
+				exclude: ["claude-opus-5-6"],
+			},
+		},
+		{ anthropic: ["claude-opus-5-5", "claude-opus-5-6"] },
+		[{ alias: "opus", model: "claude-opus-5-6", provider: "claude", pattern: OPUS_PATTERN }],
+	);
+	const pi = fakePi();
+	await applyAll(pi as any, c, d);
+	assert.deepEqual(idsOf(pi, "anthropic"), ["claude-opus-5-5"]);
+	const latest = pi.registered.find((r) => r.name === "latest");
+	assert.ok(!latest?.config.models.some((m: any) => m.id === "opus"));
+	assert.equal(aliasTarget("opus"), undefined);
+});
+
+await test("family allowed by an include pattern: latest/gpt-sol pins the newer version", async () => {
+	const [c, d] = filtered(
+		{ openai: { enabled: true, models: [], include: ["gpt-6.1-sol"] } },
+		{ openai: ["gpt-6.1-sol", "gpt-6.2-sol"] },
+		[
+			{
+				alias: "gpt-sol",
+				model: "gpt-6.2-sol",
+				provider: "codex",
+				pattern: "^gpt-(\\d+)(?:\\.(\\d+))?-sol$",
+			},
+		],
+	);
+	const pi = fakePi();
+	await applyAll(pi as any, c, d);
+	assert.deepEqual(idsOf(pi, "openai"), ["gpt-6.1-sol", "gpt-6.2-sol"]);
+	assert.deepEqual(aliasTarget("gpt-sol"), { provider: "openai", id: "gpt-6.2-sol" });
+});
+
+await test("excluded version is not auto-allowed; the alias target still is", async () => {
+	const [c, d] = filtered(
+		{
+			anthropic: { enabled: true, models: ["claude-opus-5-5"], exclude: ["claude-opus-5-6"] },
+		},
+		{ anthropic: ["claude-opus-5-5", "claude-opus-5-6", "claude-opus-5-7"] },
+		[{ alias: "opus", model: "claude-opus-5-7", provider: "claude", pattern: OPUS_PATTERN }],
+	);
+	const pi = fakePi();
+	await applyAll(pi as any, c, d);
+	assert.deepEqual(idsOf(pi, "anthropic"), ["claude-opus-5-5", "claude-opus-5-7"]);
+	assert.deepEqual(aliasTarget("opus"), { provider: "anthropic", id: "claude-opus-5-7" });
+});
+
 done("alias-family.test.ts");

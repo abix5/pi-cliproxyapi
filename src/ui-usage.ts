@@ -1,25 +1,7 @@
-// Renders /api/usage as multi-line ANSI text for the hub Usage tab.
-//
-// Lines are wrapped pre-render so they never reflow inside the overlay box —
-// long errors get truncated with an ellipsis on the same line. Progress bars
-// are colored by remaining capacity: green ≥40%, yellow 15–40%, red <15%.
-//
-// One row per account window answers "how fast and until when":
-//
-//   [██████░░░░░░░░░░░░]  31%  5h Session     ↻4:40   2.1x  20%/h  out 14:20
-//   [██████████████░░░░]  81%  7d Weekly      ↻2д4ч   0.4x   2%/h  lasts
-//   [██████████████░░░░]  81%  7d Fable       ↻2д4ч   pace: collecting
-//
-// Pace comes from the bridge; without it the row says it is still collecting.
-//
-// Account headers carry the router's view: `prio N`, `w N` when weights
-// matter, and `▶` (with the share when the tier is shared) on the accounts a
-// new request goes to. Accounts are listed by priority, highest first:
-//
-//   ● ▶ artem@example.com  prio 100 75%  ✓12 ✗0  ◆ this session
-//   ●   koza@example.com   prio 50       ✓3 ✗0
-
-import { visibleWidth } from "@earendil-works/pi-tui";
+// Body rows for the hub Usage tab. Group summaries deliberately use one
+// account, independently of the Pi status line's routing-based selector.
+import { stripVTControlCharacters } from "node:util";
+import { visibleWidth, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 import type {
 	RoutingStrategy,
@@ -27,7 +9,6 @@ import type {
 	UsageDocument,
 	UsageGroup,
 } from "./fetch-usage.ts";
-import { boundAccount } from "./status-quota.ts";
 import {
 	formatClock,
 	formatCountdown,
@@ -41,14 +22,10 @@ const C = {
 	bold: "\x1b[1m",
 	dim: "\x1b[2m",
 	accent: "\x1b[38;5;111m", // soft blue
-	muted: "\x1b[38;5;245m",
 	dim2: "\x1b[38;5;240m",
 	green: "\x1b[38;5;114m",
 	yellow: "\x1b[38;5;179m",
 	red: "\x1b[38;5;167m",
-	greenBg: "\x1b[48;5;22m",
-	yellowBg: "\x1b[48;5;94m",
-	redBg: "\x1b[48;5;52m",
 };
 
 /** Column widths; the narrow layout keeps a full row inside 80 columns. */
@@ -64,9 +41,9 @@ const NARROW: Layout = { bar: 10, label: 16, account: 24 };
 const WIDE_MIN_WIDTH = 100;
 
 export interface RenderUsageOptions {
-	/** Include accounts with `disabled` flag in the output. */
-	showDisabled?: boolean;
-	/** Print the raw backend error string on a second line (instead of just the short [err 401] marker). */
+	sessionProvider?: string | null;
+	collapsed?: ReadonlySet<string>;
+	/** Show disabled accounts, routing fields and complete quota errors. */
 	verbose?: boolean;
 	/** Columns available for each line; picks the wide or narrow layout. */
 	width?: number;
@@ -74,150 +51,136 @@ export interface RenderUsageOptions {
 	now?: number;
 }
 
-const SESSION_MARKER = `${C.accent}◆ this session${C.reset}`;
+export type UsageRow =
+	| { kind: "group" | "account"; provider: string; emptyReason?: string; account?: UsageAccount; text: string }
+	| { kind: "window" | "note"; text: string };
 
-export function renderUsage(
-	doc: UsageDocument,
-	opts: RenderUsageOptions = {},
-): string[] {
-	const lines: string[] = [];
-	const layout =
-		opts.width !== undefined && opts.width < WIDE_MIN_WIDTH ? NARROW : WIDE;
+function measuredWindows(a: UsageAccount) {
+	return a.supported && !a.error ? a.groups ?? [] : [];
+}
+
+function lowestWindow(accounts: UsageAccount[]) {
+	let lowest: { account: UsageAccount; window: UsageGroup } | undefined;
+	for (const account of accounts) {
+		for (const window of measuredWindows(account)) {
+			if (!lowest || window.remainingFraction < lowest.window.remainingFraction) lowest = { account, window };
+		}
+	}
+	return lowest;
+}
+
+const NO_WINDOWS = "no active quota windows · r refresh · 4 Settings";
+function emptyReason(accounts: UsageAccount[]) {
+	if (!accounts.length) return "all accounts disabled · v details";
+	if (accounts.every(a => !a.supported)) return "provider not quota-aware";
+	if (accounts.some(a => a.error)) return "quota error · v details · r retry";
+	return NO_WINDOWS;
+}
+
+export function selectedWarning(a: UsageAccount, now: number): string | undefined {
+	let g: UsageGroup | undefined;
+	for (const next of measuredWindows(a)) {
+		if (!next.pace || usagePaceLevel(next.pace.multiplier) === "ok") continue;
+		if (next.pace.multiplier > (g?.pace?.multiplier ?? 0)) g = next;
+	}
+	if (!g?.pace) return undefined;
+	const clock = g.pace.exhaustAt && formatClock(g.pace.exhaustAt, now);
+	const reset = formatCountdown(g.resetTime, now);
+	return `${truncateToWidth(g.label, 22, "…")}:${formatPace(g, now, false)} · ${Math.round(clamp(g.remainingFraction) * 100)}% left${clock ? ` · empty ${clock}` : ""}${reset ? ` · resets in ${reset}` : ""}`;
+}
+
+function summary(g: UsageGroup, now: number) {
+	const label = g.id === "five-hour" ? "5h" : g.id === "seven-day" ? "7d" : g.label;
+	const reset = formatCountdown(g.resetTime, now);
+	return `${label} ${Math.round(clamp(g.remainingFraction) * 100)}%${reset ? ` ↻${reset}` : ""}${formatPace(g, now, false)}`;
+}
+
+export function accountDetails(a: UsageAccount, strategy: RoutingStrategy | undefined, now: number) {
+	const fields: string[] = [];
+	if (a.priority !== undefined) fields.push(`priority ${fmtNumber(a.priority)}`);
+	if (a.weight !== undefined && (strategy === "weighted-round-robin" || a.weight !== 1)) fields.push(`weight ${fmtNumber(a.weight)}`);
+	fields.push(`${a.success} ok, ${a.failed} failed`, `last ${a.lastRequestAt && formatClock(a.lastRequestAt, now) || "—"}`);
+	return fields.join(" · ");
+}
+
+// Upstream account errors can include HTTP credentials or terminal controls.
+function safeQuotaError(error: string): string {
+	return stripVTControlCharacters(error)
+		.replace(/\b(Bearer|Basic)\s+[^\s,;]+/gi, "$1 [redacted]")
+		.replace(/([\w-]*(?:key|token|password|secret)["']?\s*[:=]\s*["']?)[^\s,;&"']+/gi, "$1[redacted]")
+		.replace(/(https?:\/\/)[^/\s@]+@/gi, "$1[redacted]@")
+		.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+}
+
+export function renderUsage(doc: UsageDocument, opts: RenderUsageOptions = {}): UsageRow[] {
+	const width = opts.width ?? Infinity;
+	const rows: UsageRow[] = [];
+	const layout = width < WIDE_MIN_WIDTH ? NARROW : WIDE;
 	const now = opts.now ?? Date.now();
-	const sessionAuth =
-		doc.session?.status === "bound" ? doc.session.authIndex : undefined;
+	const note = (text: string) => rows.push({ kind: "note", text });
 	const byProvider = new Map<string, UsageAccount[]>();
-	let hiddenDisabled = 0;
 	for (const a of doc.accounts) {
-		if (!opts.showDisabled && a.disabled) {
-			hiddenDisabled++;
+		if (!byProvider.has(a.provider)) byProvider.set(a.provider, []);
+		byProvider.get(a.provider)!.push(a);
+	}
+	const providers = [...byProvider.keys()].sort();
+	if (opts.sessionProvider && byProvider.has(opts.sessionProvider)) {
+		providers.splice(providers.indexOf(opts.sessionProvider), 1);
+		providers.unshift(opts.sessionProvider);
+	}
+	for (const provider of providers) {
+		const all = byProvider.get(provider)!;
+		const accounts = all.filter(a => opts.verbose || !a.disabled).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+		const collapsed = opts.collapsed?.has(provider);
+		const least = lowestWindow(accounts);
+		const representative = least?.account;
+		const groups = !least ? [] : collapsed ? measuredWindows(least.account) : [least.window];
+		const windows = groups.map(g => summary(g, now));
+		const count = `${all.length} account${all.length === 1 ? "" : "s"}`;
+		const off = all.length - accounts.length;
+		let line = `${C.bold}${C.accent}${collapsed ? "▸" : "▾"} ${provider}${C.reset}  ${count}${off ? ` · ${off} off` : ""}`;
+		if (collapsed && representative) {
+			const room = width - visibleWidth([line, ...windows].join("  ")) - 2;
+			line += "  " + truncateToWidth(representative.label, Math.max(8, Math.min(layout.account, room)), "…");
+		}
+		const reason = least ? undefined : emptyReason(accounts);
+		const group: UsageRow = { kind: "group", provider, account: representative, emptyReason: reason, text: line };
+		rows.push(group);
+		// Keep each period and its countdown together when the summary needs a second line.
+		let part = group as UsageRow;
+		for (const w of windows) {
+			if (visibleWidth(part.text) + 2 + visibleWidth(w) <= width) part.text += `  ${w}`;
+			else {
+				part = { kind: "note", text: `    ${w}` };
+				rows.push(part);
+			}
+		}
+		if (collapsed) {
+			if (reason) note(`    ${reason}`);
 			continue;
 		}
-		const arr = byProvider.get(a.provider) ?? [];
-		arr.push(a);
-		byProvider.set(a.provider, arr);
-	}
-
-	lines.push(`${C.dim}generated ${doc.generatedAt}${C.reset}`);
-	if (doc.unsupportedProviders.length > 0) {
-		lines.push(
-			`${C.dim}providers without quota lookup:${C.reset} ${doc.unsupportedProviders.join(", ")}`,
-		);
-	}
-	if (hiddenDisabled > 0) {
-		lines.push(
-			`${C.dim}hidden disabled accounts:${C.reset} ${hiddenDisabled} ${C.dim2}(press d to show)${C.reset}`,
-		);
-	}
-
-	for (const [provider, unordered] of Array.from(byProvider.entries()).sort()) {
-		lines.push("");
-		lines.push(`${C.bold}${C.accent}▌ ${provider}${C.reset}`);
-		// Highest priority first; the sort is stable, so ties keep bridge order.
-		const accounts = [...unordered].sort(
-			(x, y) => (y.priority ?? 0) - (x.priority ?? 0),
-		);
-		const serving =
-			boundAccount(doc, accounts)?.authIndex ?? sessionAuth;
-		const tierSize = accounts.filter((a) => a.routing?.active).length;
-		const anyActive = tierSize > 0;
+		const shared = accounts.filter(a => a.routing?.active).length > 1;
 		for (const a of accounts) {
-			lines.push(
-				formatAccountHeader(a, {
-					servesSession: serving !== undefined && a.authIndex === serving,
-					strategy: doc.routing?.strategy,
-					anyActive,
-					sharedTier: tierSize > 1,
-					labelWidth: layout.account,
-				}),
-			);
-			if (!a.supported) {
-				lines.push(`    ${C.dim2}(provider not quota-aware)${C.reset}`);
-				continue;
-			}
-			if (a.error) {
-				if (opts.verbose) {
-					for (const ln of wrapText(a.error, 88)) {
-						lines.push(`    ${C.red}${ln}${C.reset}`);
-					}
-				}
-				continue;
-			}
-			const groups = a.groups ?? [];
-			if (groups.length === 0) {
-				lines.push(`    ${C.dim2}(no active quota windows)${C.reset}`);
-				continue;
-			}
-			for (const g of groups) lines.push(formatGroup(g, layout, now, opts.width));
+			const bound = doc.session?.status === "bound" && a.authIndex && a.authIndex === doc.session.authIndex;
+			const share = shared && a.routing?.share !== undefined ? ` ${Math.round(a.routing.share * 100)}%` : "";
+			const route = a.routing?.active ? `  serves new requests${share}` : "";
+			const prefix = `  ${accountStatus(a)} ${bound ? `${C.accent}◆${C.reset} ` : ""}`;
+			const label = truncateToWidth(a.label, Math.max(1, Math.min(layout.account, width - visibleWidth(prefix + route))), "…");
+			rows.push({ kind: "account", provider, account: a, text: `${prefix}${C.bold}${label}${C.reset}${route}` });
+			if (opts.verbose) note(`    ${accountDetails(a, doc.routing?.strategy, now)}`);
+			if (!a.supported) note("    (provider not quota-aware)");
+			else if (a.error) {
+				if (!opts.verbose) note("    quota error · v details · r retry");
+				else for (const ln of wrapTextWithAnsi(safeQuotaError(a.error), Math.max(1, (opts.width ?? 92) - 4)))
+					note(`    ${C.red}${ln}${C.reset}`);
+			} else if (!a.groups?.length) note(`    ${NO_WINDOWS}`);
+			else for (const g of a.groups) rows.push({ kind: "window", text: formatGroup(g, layout, now, opts.width) });
 		}
 	}
-
-	// Legend at the bottom — distinguishes the per-account status icons
-	// (left of label) from the success/fail request counters (right of label).
-	lines.push("");
-	lines.push(
-		`${C.dim}legend:${C.reset}  ` +
-			`${ICON_OK_DOT} ok   ` +
-			`${ICON_WARN} error/unavailable   ` +
-			`${ICON_DISABLED} disabled   ` +
-			`${C.green}✓N${C.reset}/${C.red}✗N${C.reset} requests`,
-	);
-	lines.push(
-		`${C.dim}        ↻ resets in · Nx pace vs sustainable (≥1.0 runs out first) · %/h burn${C.reset}`,
-	);
-	lines.push(
-		`        ${C.accent}◆${C.reset} ${C.dim}serves this session · v verbose · d disabled${C.reset}`,
-	);
-	if (doc.accounts.some((a) => a.routing || a.priority !== undefined)) {
-		lines.push(
-			`        ${C.accent}▶${C.reset} ${C.dim}routes new requests (share) · prio/w routing priority/weight${C.reset}`,
-		);
-	}
-	return lines;
-}
-
-function wrapText(s: string, max: number): string[] {
-	if (s.length <= max) return [s];
-	const out: string[] = [];
-	let rest = s;
-	while (rest.length > max) {
-		let cut = rest.lastIndexOf(" ", max);
-		if (cut < max * 0.6) cut = max;
-		out.push(rest.slice(0, cut));
-		rest = rest.slice(cut).replace(/^\s+/, "");
-	}
-	if (rest) out.push(rest);
-	return out;
-}
-
-interface HeaderContext {
-	servesSession: boolean;
-	strategy?: RoutingStrategy;
-	/** Some account of the provider is in the active tier: reserve the `▶` column. */
-	anyActive: boolean;
-	/** The active tier has more than one account: show each one's share. */
-	sharedTier: boolean;
-	labelWidth: number;
-}
-
-function formatAccountHeader(a: UsageAccount, h: HeaderContext): string {
-	const status = accountStatus(a);
-	const counters = `${C.green}✓${a.success}${C.reset} ${C.red}✗${a.failed}${C.reset}`;
-	const label = truncate(a.label, h.labelWidth);
-	const marker = h.servesSession ? `  ${SESSION_MARKER}` : "";
-	const active = a.routing?.active === true;
-	const tier = h.anyActive ? (active ? `${C.accent}▶${C.reset} ` : "  ") : "";
-	const routing: string[] = [];
-	if (a.priority !== undefined) routing.push(`prio ${fmtNumber(a.priority)}`);
-	const weight = a.weight ?? 1;
-	if (a.weight !== undefined && (h.strategy === "weighted-round-robin" || weight !== 1)) {
-		routing.push(`w ${fmtNumber(weight)}`);
-	}
-	if (active && h.sharedTier) {
-		routing.push(`${C.accent}${Math.round((a.routing?.share ?? 0) * 100)}%${C.reset}`);
-	}
-	const route = routing.length > 0 ? `  ${C.dim}${routing.join(" ")}${C.reset}` : "";
-	return `  ${status} ${tier}${C.bold}${label}${C.reset}${route}  ${counters}${marker}`;
+	const unlisted = doc.unsupportedProviders.filter(p => !byProvider.has(p));
+	if (unlisted.length) note(`No quota lookup: ${unlisted.join(", ")}`);
+	for (const row of rows) if (visibleWidth(row.text) > width) row.text = truncateToWidth(row.text, width, "…");
+	return rows;
 }
 
 /** Integers as is, fractions with up to two decimals. */
@@ -257,10 +220,10 @@ function formatGroup(
 	const pct = Math.round(f * 100);
 	const bar = renderBar(f, layout.bar);
 	const countdown = formatCountdown(g.resetTime, now);
-	const reset = `${C.dim}${(countdown ? `↻${countdown}` : "").padEnd(7)}${C.reset}`;
+	const reset = countdown ? `${C.dim}↻${countdown}${C.reset}` : "";
 	const pace = formatPace(g, now);
 	const row = (labelCells: number) =>
-		`    ${bar} ${formatPct(pct, f)}  ${fitCells(g.label, labelCells)}  ${reset} ${pace}`;
+		`    ${fitCells(g.label, labelCells)}  ${bar} ${formatPct(pct, f)}  ${reset}${pace}`;
 	const full = row(layout.label);
 	const excess = width === undefined ? 0 : visibleWidth(full) - width;
 	if (excess <= 0) return full;
@@ -281,27 +244,19 @@ function fitCells(s: string, cells: number): string {
 	return `${out}…${" ".repeat(cells - 1 - used)}`;
 }
 
-/**
- * Pace columns: multiplier, burn per hour, then when the window runs out —
- * or `lasts` when the pace is sustainable. Without bridge pace data the
- * window is still being sampled.
- */
-function formatPace(g: UsageGroup, now: number): string {
+// At exactly sustainable pace the window lasts until reset; the footer has its own policy.
+function usagePaceLevel(multiplier: number) {
+	return multiplier > 1 ? paceLevel(multiplier) : "ok";
+}
+
+/** No warning (including no estimate) needs no pace column at all. */
+function formatPace(g: UsageGroup, now: number, showClock = true): string {
 	const p = g.pace;
-	if (!p || !Number.isFinite(p.multiplier) || !Number.isFinite(p.burnPerHour)) {
-		return ` ${C.dim2}pace: collecting${C.reset}`;
-	}
-	const level = paceLevel(p.multiplier);
-	const color = { ok: C.green, warning: C.yellow, error: C.red }[level];
-	const mult = `${color}${formatMultiplier(p.multiplier).padStart(5)}${C.reset}`;
-	const burn = `${C.dim}${`${Math.round(Math.max(0, p.burnPerHour) * 100)}%/h`.padStart(6)}${C.reset}`;
-	let outcome = "";
-	if (level === "ok") outcome = `${C.green}lasts${C.reset}`;
-	else {
-		const clock = p.exhaustAt ? formatClock(p.exhaustAt, now) : null;
-		if (clock) outcome = `${color}out ${clock}${C.reset}`;
-	}
-	return `${mult} ${burn}  ${outcome}`.trimEnd();
+	const level = usagePaceLevel(p?.multiplier ?? 0);
+	if (!p || level === "ok") return "";
+	const clock = showClock && p.exhaustAt && formatClock(p.exhaustAt, now);
+	const color = level === "error" ? C.red : C.yellow;
+	return ` ${color}⚠ ${formatMultiplier(p.multiplier)}${clock ? ` · out ${clock}` : ""}${C.reset}`;
 }
 
 function renderBar(fraction: number, width: number): string {
@@ -327,9 +282,4 @@ function colorForFraction(f: number): string {
 
 function clamp(f: number): number {
 	return Math.max(0, Math.min(1, f));
-}
-
-function truncate(s: string, max: number): string {
-	if (s.length <= max) return s;
-	return `${s.slice(0, max - 1)}…`;
 }

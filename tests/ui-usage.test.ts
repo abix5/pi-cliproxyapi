@@ -1,4 +1,4 @@
-// Usage tab rows: running out, lasts, collecting, session marker; widths 80/120.
+// Usage rows: only shortages get a forecast; widths 80/120.
 import { DAY, done, HOUR, MIN, plain, test } from "./_env.ts";
 
 import assert from "node:assert/strict";
@@ -11,8 +11,9 @@ import type {
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 import { pad } from "../src/ui-picker/render-text.ts";
-import { renderUsage } from "../src/ui-usage.ts";
+import { renderUsage as usageRows } from "../src/ui-usage.ts";
 
+const renderUsage = (...args: Parameters<typeof usageRows>) => usageRows(...args).map(row => row.text);
 const NOW = Date.parse("2026-11-30T10:00:00Z");
 const at = (ms: number) => new Date(NOW + ms).toISOString();
 
@@ -99,27 +100,26 @@ for (const width of [80, 120]) {
 		assert.match(row, /\[█+░+\]\s+31%/);
 		assert.ok(row.includes("↻4:40"), row);
 		assert.ok(row.includes("2.1x"), row);
-		assert.ok(row.includes("20%/h"), row);
+		assert.ok(!row.includes("%/h"), row);
 		assert.ok(row.includes("out 14:20"), row);
-		assert.ok(/\x1b\[38;5;167m\s*2\.1x/.test(rowOf(lines, "5h Session")), "2.1x red");
+		assert.ok(/\x1b\[38;5;167m⚠ 2\.1x/.test(rowOf(lines, "5h Session")), "2.1x red");
 	});
 
 	await test(`[${width}] window that lasts`, () => {
 		const row = plain(rowOf(lines, "7d Weekly"));
 		assert.ok(row.includes("↻2д4ч"), row);
-		assert.ok(row.includes("0.4x"), row);
-		assert.ok(row.includes("lasts"), row);
+		assert.doesNotMatch(row, /[0-9]x|lasts|collecting/);
 		assert.ok(!row.includes("out "), row);
 	});
 
 	await test(`[${width}] not enough history`, () => {
 		const raw = rowOf(lines, "7d Fable");
-		assert.ok(plain(raw).includes("pace: collecting"), plain(raw));
-		assert.ok(raw.includes("\x1b[38;5;240mpace: collecting"), "dim");
+		assert.doesNotMatch(plain(raw), /[0-9]x|lasts|collecting/);
+		assert.match(plain(raw), /81%.*↻2д4ч/);
 	});
 
 	await test(`[${width}] session account marked, other not`, () => {
-		assert.ok(rowOf(lines, "daniil@").includes("◆ this session"));
+		assert.ok(rowOf(lines, "daniil@").includes("◆"));
 		assert.ok(!plain(rowOf(lines, "other@")).includes("◆"));
 	});
 
@@ -134,7 +134,7 @@ for (const width of [80, 120]) {
 await test("unbound session: no marker", () => {
 	const doc = { ...DOC, session: { status: "unbound" as const } };
 	const out = renderUsage(doc, { width: 120, now: NOW }).map(plain);
-	assert.ok(!out.some((l) => l.includes("◆ this session") && l.includes("@")));
+	assert.ok(!out.some((l) => l.includes("◆") && l.includes("@")));
 });
 
 await test("no width keeps the wide layout", () => {
@@ -157,4 +157,39 @@ await test("wide (CJK) label: the row fits the hub body and keeps the forecast",
 	assert.ok(plain(row).includes("…"), "label shortened");
 });
 
+const budget = 76; // 80-column frame, borders and cursor gutter
+const hiddenDoc = { ...DOC, accounts: [...DOC.accounts, { ...DOC.accounts[0]!, disabled: true }] };
+await test("Collapsed summary identifies one account and hides disabled rows", () => {
+	const rows = usageRows(hiddenDoc, { width: budget, now: NOW, collapsed: new Set(["claude"]) });
+	assert.ok(rows.every(r => r.kind === "group" || r.kind === "note"));
+	assert.match(rows.map(r => plain(r.text)).join(" "), /claude.*3 accounts.*1 off.*daniil.*5h 31% ↻4:40.*7d 81% ↻2д4ч/);
+});
+await test("Usage fits 80 columns: compact header leaves details to selection", () => {
+	const a = DOC.accounts[0]!;
+	const weekly = { ...a.groups![0]!, id: "seven-day", label: "7d Weekly (all models)" };
+	const rows = usageRows({ ...DOC, accounts: [{ ...a, label: "界".repeat(90), priority: 100, weight: 3,
+		routing: { active: true, share: 1 }, groups: [a.groups![0]!, weekly] }] }, { width: budget, now: NOW });
+	for (const r of rows) assert.ok(visibleWidth(r.text) <= budget, plain(r.text));
+	assert.match(plain(rows[1]!.text), /◆.*界.*….*serves new requests/);
+	assert.doesNotMatch(plain(rows[1]!.text), /prio|✓/);
+	assert.match(plain(rows.at(-1)!.text), /7d W.*….*2.1x.*out 14:20/);
+});
+await test("Verbose error at 80 columns wraps the entire message", () => {
+	const error = "Authorization: Bearer dont-leak;" + "界a".repeat(100);
+	const rows = usageRows({ ...DOC, accounts: [{ ...DOC.accounts[0]!, error }] }, { width: budget, verbose: true });
+	const parts = rows.slice(3);
+	assert.ok(parts.length > 2);
+	assert.equal(parts.map(r => plain(r.text)).join("").replace(/\s/g, ""), error.replace("dont-leak", "[redacted]").replace(/\s/g, ""));
+	for (const r of rows) assert.ok(visibleWidth(r.text) <= budget);
+});
+await test("Shortage boundaries use unrounded multiplier for both color and visibility", () => {
+	const base = DOC.accounts[0]!.groups![0]!;
+	for (const [multiplier, expect] of [[0.9999, null], [1, null], [1.0001, "179m⚠ 1.0x"], [1.4999, "179m⚠ 1.4x"], [1.5, "167m⚠ 1.5x"]] as const) {
+		const g = { ...base, pace: { ...base.pace!, multiplier, exhaustAt: undefined } };
+		const rows = usageRows({ ...DOC, accounts: [account("d1", "user", [g])] }, { width: 76, now: NOW });
+		const window = rows.find(r => r.kind === "window")!.text;
+		if (expect) assert.ok(window.includes(expect), window); else assert.doesNotMatch(window, /⚠|[0-9]x/);
+		assert.doesNotMatch(window, /out /, "no invented exhaustion time");
+	}
+});
 done("ui-usage.test.ts");

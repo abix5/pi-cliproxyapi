@@ -5,13 +5,9 @@
 import type { Api } from "@earendil-works/pi-ai";
 
 import type { CustomProviderModelConfig } from "./config.ts";
+import { globMatch } from "./model-filter.ts";
 
-/** API families we know how to route through CliProxyAPI. */
-export const ALLOWED_APIS: ReadonlySet<Api> = new Set<Api>([
-	"openai-completions",
-	"openai-responses",
-	"anthropic-messages",
-]);
+export { ALLOWED_APIS } from "./apis.ts";
 
 /**
  * For openai-* APIs the proxy endpoint is "https://.../v1" — pass it through.
@@ -25,16 +21,14 @@ export function baseUrlFor(api: Api, endpoint: string): string {
 	return trimmed;
 }
 
-/** Match the well-known glob-ish excludes (server-defined patterns like "*:*"). */
+/**
+ * Match the `discoveryExcludes` globs (e.g. "*:*") with the provider-filter
+ * grammar — whole id, `*` only — without building a RegExp. An empty id is
+ * always excluded.
+ */
 export function isExcluded(id: string, patterns: string[]): boolean {
 	if (!id) return true;
-	for (const pat of patterns) {
-		const rx = new RegExp(
-			"^" + pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$",
-		);
-		if (rx.test(id)) return true;
-	}
-	return false;
+	return patterns.some((pat) => globMatch(pat, id));
 }
 
 /** Defaults used when the catalog has nothing on a model id. */

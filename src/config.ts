@@ -34,6 +34,7 @@ import {
 	linkSync,
 	mkdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	unlinkSync,
 	writeFileSync,
@@ -42,9 +43,10 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Api } from "@earendil-works/pi-ai";
+import { getProviders, type Api } from "@earendil-works/pi-ai";
 
 import { log } from "./log.ts";
+import { MAX_PATTERN_LENGTH, normalizePatterns } from "./model-filter.ts";
 
 export const CONFIG_DIR = join(homedir(), ".pi", "agent", "pi-cliproxyapi");
 export const CONFIG_PATH = join(CONFIG_DIR, "config.json");
@@ -92,10 +94,28 @@ export function migrateLegacyConfig(
 	}
 }
 
-export interface BuiltinProviderConfig {
-	enabled: boolean;
+/** Optional glob filters over the discovered catalogue (see src/model-filter.ts). */
+/**
+ * A hand mark is on only: "on" pins a model; "follow" (stored only for a legacy
+ * `models` member) drops its implied pin. "off" was written by an unreleased
+ * build and is read as "follow".
+ */
+export type ManualMark = "on" | "follow";
+export interface ModelFilterConfig {
+	manual?: Record<string, ManualMark>;
+	/** Register catalogue models matching any of these patterns. */
+	include?: string[];
+	/** Never register a pattern-selected model matching any of these. */
+	exclude?: string[];
+}
+
+export interface BuiltinProviderConfig extends ModelFilterConfig {
+	/** Preserve an explicitly empty entry after its temporary hand marks are cleared. */
+	preserveEmpty?: true;
+	/** Absent keys keep the same defaults as an implicit discovered provider. */
+	enabled?: boolean;
 	apiOverride?: Api | null;
-	models: string[];
+	models?: string[];
 }
 
 export interface CustomProviderModelConfig {
@@ -114,12 +134,63 @@ export interface CustomProviderModelConfig {
 	};
 }
 
-export interface CustomProviderConfig {
+export interface CustomProviderConfig extends ModelFilterConfig {
 	api: Api;
 	models: CustomProviderModelConfig[];
 }
 
+type MarkProvider = ModelFilterConfig & { models?: (string | CustomProviderModelConfig)[] };
+
+function legacyIds(provider: MarkProvider): Set<string> {
+	return new Set(Array.isArray(provider.models) ? provider.models.map(m => typeof m === "string" ? m : m?.id) : []);
+}
+
+/** Read only own literal keys; prototype names and glob characters are ordinary ids. */
+export function manualMark(provider: MarkProvider, id: string, listed = legacyIds(provider).has(id)): ManualMark {
+	const raw: unknown = provider.manual && Object.hasOwn(provider.manual, id) ? provider.manual[id] : undefined;
+	if (raw === "on") return "on";
+	if (raw === "follow" || raw === "off") return "follow";
+	return listed ? "on" : "follow";
+}
+
+/** Count literal hand-on choices, including legacy list defaults, without a catalogue. */
+export function handOnCount(provider: MarkProvider): number {
+	const listed = legacyIds(provider);
+	let count = 0;
+	for (const id of new Set([...listed, ...Object.keys(provider.manual ?? {})]))
+		if (manualMark(provider, id, listed.has(id)) === "on") count++;
+	return count;
+}
+
+export function setManualMark(provider: MarkProvider, id: string, mark: ManualMark): void {
+	const manual = { ...provider.manual, [id]: mark };
+	if (mark === (legacyIds(provider).has(id) ? "on" : "follow")) delete manual[id];
+	if (Object.keys(manual).length) provider.manual = manual;
+	else delete provider.manual;
+}
+
+function normalizeManual(provider: MarkProvider): void {
+	if (!Object.hasOwn(provider, "manual")) return;
+	const listed = legacyIds(provider);
+	const raw = provider.manual;
+	const entries: [string, unknown][] = Object.entries(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {});
+	const deviations = entries
+		// "off" came from an unreleased build: read it as "follow rules".
+		.map(([id, mark]): [string, unknown] => [id, mark === "off" ? "follow" : mark])
+		.filter((e): e is [string, ManualMark] => (e[1] === "on" || e[1] === "follow") && e[1] !== (listed.has(e[0]) ? "on" : "follow"));
+	if (deviations.length) provider.manual = Object.fromEntries(deviations);
+	else delete provider.manual;
+}
+
+export interface LocalAlias {
+	name: string;
+	provider: string;
+	pattern: string;
+}
+
 export interface ProxyConfig {
+	/** Missing only while an existing installation awaits legacy discovery. */
+	aliases?: LocalAlias[];
 	proxy: {
 		endpoint: string;
 		apiKey: string;
@@ -148,11 +219,68 @@ const DEFAULT_CONFIG: ProxyConfig = {
 	usageCacheTtlMs: 15_000,
 };
 
+export const aliasName = (name: string) =>
+	name.includes("/") ? name : `latest/${name}`;
+export function reservedAliasPrefixes(cfg: ProxyConfig): Set<string> {
+	return new Set([
+		...getProviders(),
+		...Object.keys(cfg.builtinProviders),
+		...Object.keys(cfg.customProviders),
+	]);
+}
+export function aliasIssue(
+	def: LocalAlias,
+	names: Set<string>,
+	reserved: Set<string>,
+): string {
+	const name = typeof def?.name === "string" ? aliasName(def.name) : "";
+	if (!/^[^\s/]+\/[^\s/]+$/.test(name)) return "Name: use a name or prefix/id";
+	if (reserved.has(name.split("/")[0]!))
+		return `Name: ${name.split("/")[0]} is a reserved provider prefix`;
+	if (names.has(name)) return `Name: duplicate alias ${name} already exists`;
+	if (typeof def.provider !== "string" || !def.provider.trim())
+		return "Provider: select a provider";
+	if (typeof def.pattern !== "string" || !def.pattern)
+		return "Pattern: type a model name; * stands for the version";
+	if (def.pattern.indexOf("*") !== def.pattern.lastIndexOf("*")) return "Pattern: use at most one * for the version";
+	if (/\s/.test(def.pattern)) return "Pattern: model names have no spaces";
+	if (def.pattern.length > MAX_PATTERN_LENGTH)
+		return `Pattern: maximum ${MAX_PATTERN_LENGTH} characters`;
+	return "";
+}
+function normalizeAliases(
+	raw: unknown,
+	cfg: ProxyConfig,
+	strict: boolean,
+): LocalAlias[] {
+	const result: LocalAlias[] = [];
+	const seen = new Set<string>();
+	const reserved = reservedAliasPrefixes(cfg);
+	function invalid(reason: string) {
+		if (strict) throw new Error(reason);
+		log.warn(reason);
+	}
+	if (!Array.isArray(raw)) {
+		invalid("aliases: expected a list");
+		return result;
+	}
+	for (const entry of raw) {
+		const issue = aliasIssue(entry, seen, reserved);
+		if (issue) invalid(issue);
+		else {
+			const name = aliasName(entry.name);
+			seen.add(name);
+			result.push({ name, provider: entry.provider, pattern: entry.pattern });
+		}
+	}
+	return result;
+}
+
 export function loadConfig(): ProxyConfig {
 	migrateLegacyConfig();
 	if (!existsSync(CONFIG_PATH)) {
 		log.info("config not found, using defaults at", CONFIG_PATH);
-		return structuredClone(DEFAULT_CONFIG);
+		return { ...structuredClone(DEFAULT_CONFIG), aliases: [] };
 	}
 	try {
 		const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
@@ -165,8 +293,66 @@ export function loadConfig(): ProxyConfig {
 
 export function saveConfig(cfg: ProxyConfig): void {
 	mkdirSync(dirname(CONFIG_PATH), { recursive: true });
-	writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+	const out: ProxyConfig = {
+		...cfg,
+		builtinProviders: withoutEmptyFilters(cfg.builtinProviders),
+		customProviders: withoutEmptyFilters(cfg.customProviders),
+	};
+	if (cfg.aliases !== undefined) out.aliases = normalizeAliases(cfg.aliases, cfg, true);
+	else if (!existsSync(CONFIG_PATH)) out.aliases = [];
+	else {
+		// A hub opened before another session imported aliases may save later.
+		// Preserve the now-owned collection rather than reopening migration.
+		const disk = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+		if (Object.hasOwn(disk, "aliases")) out.aliases = normalizeAliases(disk.aliases, out, true);
+	}
+	writeConfigDocument(out);
+}
+
+/** Upgrade only the aliases key. Do not rewrite unrelated or unknown settings. */
+export function saveImportedAliases(expected: ProxyConfig, aliases: LocalAlias[]): boolean {
+	const disk = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
+	if (Object.hasOwn(disk, "aliases")) return false;
+	const current = normalizeConfig(disk);
+	if (current.proxy.endpoint !== expected.proxy.endpoint || current.proxy.apiKey !== expected.proxy.apiKey) {
+		throw new Error("Connection changed during alias migration; retry with a fresh catalogue");
+	}
+	disk.aliases = normalizeAliases(aliases, current, true);
+	writeConfigDocument(disk);
+	return true;
+}
+
+function writeConfigDocument(out: unknown): void {
+	const tmp = `${CONFIG_PATH}.${randomUUID()}.tmp`;
+	try {
+		writeFileSync(tmp, JSON.stringify(out, null, 2) + "\n", { flag: "wx", mode: 0o600, flush: true });
+		renameSync(tmp, CONFIG_PATH);
+	} finally { rmSync(tmp, { force: true }); }
 	log.info("config saved to", CONFIG_PATH);
+}
+
+/**
+ * Copy of `providers` where `include` / `exclude` are omitted unless they hold
+ * at least one pattern, so saving never adds the keys to a provider without
+ * patterns. Key order of everything else is kept; `cfg` is not mutated.
+ */
+function withoutEmptyFilters<T extends MarkProvider>(
+	providers: Record<string, T>,
+): Record<string, T> {
+	// Object.fromEntries defines own properties, so a provider named
+	// `__proto__` stays a key instead of hitting the prototype setter.
+	return Object.fromEntries(
+		Object.entries(providers).map(([name, entry]) => {
+			if (!entry || typeof entry !== "object") return [name, entry];
+			const copy: T = { ...entry };
+			normalizeManual(copy);
+			for (const key of ["include", "exclude"] as const) {
+				const v = copy[key];
+				if (v === undefined || (Array.isArray(v) && v.length === 0)) delete copy[key];
+			}
+			return [name, copy];
+		}),
+	) as Record<string, T>;
 }
 
 function normalizeConfig(raw: unknown): ProxyConfig {
@@ -194,12 +380,20 @@ function normalizeConfig(raw: unknown): ProxyConfig {
 			string,
 			BuiltinProviderConfig
 		>;
+		normalizeFilters(merged.builtinProviders);
 	}
 	if (r.customProviders && typeof r.customProviders === "object") {
 		merged.customProviders = r.customProviders as Record<
 			string,
 			CustomProviderConfig
 		>;
+		for (const group of Object.values(merged.customProviders)) {
+			if (!group || typeof group !== "object") continue;
+			group.models = Array.isArray(group.models)
+				? group.models.filter(m => typeof m?.id === "string")
+				: [];
+		}
+		normalizeFilters(merged.customProviders);
 	}
 	if (Array.isArray(r.discoveryExcludes)) {
 		merged.discoveryExcludes = r.discoveryExcludes.filter(
@@ -216,7 +410,23 @@ function normalizeConfig(raw: unknown): ProxyConfig {
 		merged.refreshIntervalMinutes = r.refreshIntervalMinutes;
 	if (typeof r.usageCacheTtlMs === "number")
 		merged.usageCacheTtlMs = r.usageCacheTtlMs;
+	if (Object.hasOwn(r, "aliases")) merged.aliases = normalizeAliases(r.aliases, merged, false);
 	return merged;
+}
+
+/**
+ * Normalise `include` / `exclude` on every provider entry that has the key;
+ * an entry without the key is left exactly as loaded.
+ */
+function normalizeFilters(providers: Record<string, MarkProvider>): void {
+	for (const [provider, entry] of Object.entries(providers)) {
+		if (!entry || typeof entry !== "object") continue;
+		normalizeManual(entry);
+		for (const key of ["include", "exclude"] as const) {
+			if (!Object.hasOwn(entry, key)) continue;
+			entry[key] = normalizePatterns(entry[key], { provider, key });
+		}
+	}
 }
 
 /**
@@ -239,12 +449,8 @@ export function resolveConfigValue(raw: string | undefined | null): string {
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "pipe"],
 			}).trim();
-		} catch (err) {
-			// Don't dump stack traces for the common "file not found" case — just say what didn't resolve.
-			const msg =
-				(err as { stderr?: Buffer | string })?.stderr?.toString?.()?.trim() ??
-				(err as Error).message;
-			log.warn(`failed to resolve "!" config value (${v}): ${msg}`);
+		} catch {
+			log.warn("failed to resolve command config value; check the command or file");
 			return "";
 		}
 	}

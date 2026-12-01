@@ -6,50 +6,58 @@ Offer latest/<family> models that resolve to the newest model of an allowed fami
 ## Requirements
 
 ### Requirement: Aliases are registered as selectable models
-For every alias in the bridge catalogue whose resolved model this extension registers (a whitelisted model, or a version of an allowed family, see below) the extension SHALL register a model `latest/<alias>` whose metadata (context window, max tokens, reasoning, input, cost) is copied from the resolved model, with a name that shows the current resolution, e.g. `Opus (latest: claude-opus-5-5)`.
+The extension SHALL register a selectable model for each resolved local alias, grouped under one Pi provider per alias prefix. The picker name SHALL be `<id> · now <target>` and metadata (context window, max tokens, reasoning, input and cost) SHALL be copied from the concrete target. Suggestions and unresolved aliases SHALL NOT be registered or forwarded to the server.
 
 #### Scenario: Alias listed
-- **WHEN** the catalogue resolves `opus` to `claude-opus-5-5`
-- **THEN** `/model` lists `latest/opus` named `Opus (latest: claude-opus-5-5)` with that model's context window
+- **WHEN** local `latest/opus` resolves to `claude-opus-5-5`
+- **THEN** `/model` lists `latest/opus` named `opus · now claude-opus-5-5` with the target metadata
 
 #### Scenario: No aliases from the bridge
-- **WHEN** the bridge publishes no `aliases`
-- **THEN** no `latest/*` models are registered
+- **WHEN** the bridge publishes no aliases and local `my/cheap` resolves
+- **THEN** `my/cheap` is registered; with no local definitions there are no alias providers
 
 ### Requirement: Selecting an alias pins the concrete model for the session
-When a session starts with, or switches to, a `latest/*` model, the extension SHALL switch the session to the resolved concrete model (provider and id as registered by this extension). A resumed session SHALL keep the concrete model it was pinned to even if a newer one exists.
+Starting on or selecting any registered local alias SHALL switch to its concrete provider and id and persist that selection in the session. When the catalogue is older than 30 minutes, the extension SHALL attempt revalidation before binding, waiting at most eight seconds. A resumed session SHALL keep its concrete model rather than re-resolve the alias. The extension SHALL warn about a rejected request for an unregistered alias only if Pi exposes that request through its extension API. No failure SHALL result in sending a local alias id to the proxy.
 
 #### Scenario: New session with alias default
-- **WHEN** the default model is `latest/opus` and a new session starts while `opus` resolves to `claude-opus-5-5`
-- **THEN** the session runs on `claude-opus-5-5` and stays on it after `claude-opus-5-6` appears
+- **WHEN** the default is `latest/opus` resolving to `claude-opus-5-5`
+- **THEN** the session runs on that concrete id and stays there when 5-6 appears
 
 #### Scenario: Next session gets the newest
-- **WHEN** `claude-opus-5-6` is registered and a new session starts with default `latest/opus`
-- **THEN** the new session runs on `claude-opus-5-6`
+- **WHEN** 5-6 is now the eligible latest
+- **THEN** a new session starting on latest/opus binds 5-6
 
 #### Scenario: Resume after the alias advanced
-- **WHEN** a session was pinned to `gpt-6.2-sol`, Pi restarts, and `gpt-sol` now resolves to `gpt-6.3-sol` while the proxy still serves `gpt-6.2-sol`
-- **THEN** the resumed session runs on `gpt-6.2-sol` and a new session runs on `gpt-6.3-sol`
+- **WHEN** a session bound gpt-6.2-sol and the proxy still serves it after restart
+- **THEN** the resumed session uses 6.2 while a new session using the alias binds the newer eligible target
 
 #### Scenario: Bridge catalogue down, model listing up
-- **WHEN** the bridge's catalogue routes fail but `/v1/models` answers, and a cached resolution of `gpt-sol` exists
-- **THEN** the cached aliases are kept with their original age and a new session with `latest/gpt-sol` is pinned to the cached target
+- **WHEN** a fallback catalogue still provides eligible concrete candidates for a local rule
+- **THEN** selection resolves locally from available evidence, without using the bridge alias resolution as a routing fallback
 
 #### Scenario: Alias cannot resolve
-- **WHEN** a session selects `latest/fable` but the catalogue has no resolution for it
-- **THEN** the extension leaves the model unchanged and shows a warning naming the alias
+- **WHEN** a requested alias is unresolved and the request is visible to the extension
+- **THEN** warn with its name and `/cliproxy → 2 Aliases`; do not select it or dispatch a request by its local name
 
-### Requirement: New versions of an allowed family are allowed automatically
-When the builtin provider's model whitelist contains at least one model matching an alias's published `pattern`, the alias target and every other version of that family the proxy serves that is not older than the oldest whitelisted one SHALL be registered and selectable even if they are not in the whitelist themselves. Aliases whose family has no whitelisted model SHALL NOT be registered. A `pattern` SHALL be used only when it is inside a safe grammar (anchored `^…$`, literals, `\d+`, `(\d+)`, flat optional groups `(?:…)?`); any other pattern SHALL be ignored with a single warning, and its family is then not auto-allowed.
+#### Scenario: Pi does not expose the rejection
+- **WHEN** Pi rejects an unresolved default or agent selection without exposing a rejected-alias event to the extension
+- **THEN** there is no extension warning for that request and no request is forwarded under the local alias name
 
-#### Scenario: New Opus version appears
-- **WHEN** the whitelist contains `claude-opus-5-5` and the bridge resolves `opus` to `claude-opus-5-6`
-- **THEN** `latest/opus` is listed and pins `claude-opus-5-6`, which is registered even though it is not whitelisted
+### Requirement: Bound targets stay available after the alias moves
+A successful alias binding SHALL record its concrete target and originating alias in durable local state separate from the configuration. If the target later loses to a newer version, keep it registered while served unless excluded. An exclude SHALL suppress registration, not erase history; removing it SHALL restore kept eligibility. On first upgrade the extension SHALL also retain then-registered 0.5.0 concrete versions, even without a recorded binding. Where retention is the only reason, show `kept` for a migration seed or `kept · was <alias>` for a known binding. Refresh alone SHALL NOT create bindings or move a running session.
 
-#### Scenario: Family not allowed
-- **WHEN** no whitelisted model matches the `fable` pattern
-- **THEN** `latest/fable` is not registered
+#### Scenario: Imported name outside the suggestion table
+- **WHEN** a previously selectable non-suggestion has been imported with a usable server-supplied glob or an exact-id fallback
+- **THEN** resolve that definition locally, under its old picker name, without using later server alias resolutions or forwarding the picker id
 
-#### Scenario: Unsafe pattern
-- **WHEN** the catalogue publishes `^(a+)+$` as an alias pattern
-- **THEN** the pattern is rejected without being run, one warning is logged, and only whitelisted models are registered
+#### Scenario: Resume on a legacy family-only version
+- **WHEN** the old family rule registered 5-5, 5-6 and 5-7, an existing session selected 5-6 and the new local alias resolves to 5-7
+- **THEN** after migration and restart 5-6 is still registered as `kept`, the old session resumes on 5-6, and a new alias session binds 5-7
+
+#### Scenario: Bound versus merely observed
+- **WHEN** after migration an alias binds 5-5, advances past a newly served, never-bound 5-6 and now points at 5-7
+- **THEN** 5-5 is kept across restart, 5-7 is current, and 5-6 is not enabled by this alias
+
+#### Scenario: Opt out of retention
+- **WHEN** the user excludes a kept-only model and saves
+- **THEN** it is not reintroduced by retention on the next refresh or restart; removing that exclude permits retention without a new binding
