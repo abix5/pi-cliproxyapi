@@ -100,7 +100,13 @@ export function modelsList(cfg: ProxyConfig, d: Discovery, o: ListOptions) {
 	const catalog = buildCatalog(d),
 		providers = collectProviders(cfg, catalog),
 		view = o.staged ?? cfg,
-		sel: Selection = resolveSelection(view, d);
+		sel: Selection = resolveSelection(view, d),
+		// With on-only, a row the typed rule would turn off must stay visible.
+		was = o.staged && o.onOnly ? resolveSelection(cfg, d) : undefined;
+	const wasOn = (p: ProviderEntry, id: string) =>
+		(p.kind === "builtin" ? was?.builtin : was?.custom)
+			?.get(p.name)
+			?.some((x) => x.id === id && x.on) ?? false;
 	const lines: Line[] = [];
 	const pattern = o.draft?.text.trim() ?? "";
 	for (const p of providers) {
@@ -152,7 +158,7 @@ export function modelsList(cfg: ProxyConfig, d: Discovery, o: ListOptions) {
 		const shown = rows
 			.filter(
 				(r) =>
-					(!o.onOnly || r.on) &&
+					(!o.onOnly || r.on || (editing && wasOn(p, r.id))) &&
 					r.id.toLowerCase().includes(o.filter.toLowerCase()),
 			)
 			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
