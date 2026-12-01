@@ -42,7 +42,6 @@ export const blocked = (
 	if (r.reason === "other-group") return `owned by ${r.by}`;
 	return "";
 };
-export type GroupRef = ProviderEntry | { kind: "unavailable"; name: string };
 
 export type Block = "header" | "Rules" | "model";
 export interface Line {

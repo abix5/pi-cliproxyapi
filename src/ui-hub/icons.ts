@@ -4,7 +4,8 @@
 import type { ProxyConfig } from "../config.ts";
 import type { SelectionRow } from "../model-filter.ts";
 import type { Theme } from "../ui-picker/types.ts";
-import { blocked, markOf, type GroupRef } from "./models-list.ts";
+import type { ProviderEntry } from "../ui-picker/types.ts";
+import { blocked, markOf } from "./models-list.ts";
 
 export const ICON = {
 	on: "●",
@@ -43,12 +44,12 @@ export const ruleIcon = (theme: Theme, kind: "include" | "exclude") =>
 export function causeOf(
 	theme: Theme,
 	cfg: ProxyConfig,
-	p: GroupRef,
+	p: ProviderEntry,
 	row: SelectionRow,
 ): string {
 	const parts: string[] = [];
-	const gate = p.kind === "unavailable" ? "" : blocked(cfg, p, row);
-	const mark = p.kind === "unavailable" ? "follow" : markOf(cfg, p, row.id);
+	const gate = blocked(cfg, p, row);
+	const mark = markOf(cfg, p, row.id);
 	if (gate === "! not on proxy")
 		parts.push(theme.fg("warning", `${ICON.missing} not on proxy`));
 	else if (gate) parts.push(theme.fg("warning", `${ICON.blocked} ${gate}`));

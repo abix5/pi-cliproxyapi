@@ -33,8 +33,6 @@ export interface ModelsViewDeps {
 	cfg: ProxyConfig;
 	getDiscovery: () => Discovery;
 	onChange?: () => void;
-	isClean?: () => boolean;
-	onNotice?: (message: string) => void;
 }
 export interface ModelFocus {
 	provider: string;
