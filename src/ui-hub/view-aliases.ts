@@ -189,9 +189,12 @@ export function buildAliasesView(deps: AliasesViewDeps): AliasesView {
 		if ((k === "a" || k === "+") && cfg.aliases !== undefined) open(false);
 		else if ((k === "e" || matchesKey(k, "enter")) && n) open(true);
 		else if ((k === "d" || matchesKey(k, "delete")) && n) {
-			const gone = aliases()[cursor]!.name;
+			// Clamp against the live list: keys can arrive before the next render.
+			const gone = aliases()[Math.max(0, Math.min(cursor, n - 1))]?.name;
 			cfg.aliases = aliases().filter((a) => a.name !== gone);
+			cursor = Math.max(0, Math.min(cursor, aliases().length - 1));
 			deps.onChange?.();
+			return true;
 		} else if (matchesKey(k, "up") || k === "k") cursor--;
 		else if (matchesKey(k, "down") || k === "j") cursor++;
 		else if (matchesKey(k, "home")) cursor = 0;

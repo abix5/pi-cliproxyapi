@@ -335,6 +335,19 @@ export function buildHub(
 
 	const labels = views.map(({ id, label }) => ({ id, label }));
 	const render = (width: number): string[] => {
+		try {
+			return paint(width);
+		} catch {
+			// A view bug must never take the overlay (and the unsaved draft) down.
+			return frame(theme, {
+				width,
+				title: " /cliproxy ",
+				status: "display error",
+				lines: [" This view failed to draw. Your draft is kept: s saves, q closes."],
+			});
+		}
+	};
+	const paint = (width: number): string[] => {
 		tooNarrow = width < 60;
 		if (tooNarrow)
 			return [
@@ -483,9 +496,20 @@ export function buildHub(
 		render,
 		invalidate() {},
 		handleInput(k) {
-			const result = dispatch(k);
+			let result: ReturnType<typeof dispatch>;
+			try {
+				result = dispatch(k);
+			} catch {
+				// No keypress may throw out of the overlay; the draft stays intact.
+				flash = theme.fg("error", "that key failed · draft kept");
+				result = undefined;
+			}
 			if (result instanceof Promise)
-				void result.then(() => tui.requestRender());
+				void result
+					.catch(() => {
+						flash = theme.fg("error", "that key failed · draft kept");
+					})
+					.then(() => tui.requestRender());
 			else tui.requestRender();
 		},
 	};
