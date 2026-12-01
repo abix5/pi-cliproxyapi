@@ -60,9 +60,10 @@ export function reasons(cfg: ProxyConfig, p: ProviderEntry, r: SelectionRow) {
 	}
 	return why.filter(Boolean).join(" · ") || "no match";
 }
+export type GroupRef = ProviderEntry | { kind: "unavailable"; name: string };
 export interface Item {
 	key: string;
-	p: ProviderEntry;
+	p: GroupRef;
 	left: string;
 	right: string;
 	rule?: Rule;
@@ -71,7 +72,7 @@ export interface Item {
 	block: "Rules" | "Aliases" | "model";
 }
 export interface ListLine {
-	p: ProviderEntry;
+	p: GroupRef;
 	header?: boolean;
 	text: string;
 	item?: Item;
@@ -83,11 +84,60 @@ export function modelsList(
 	onOnly: boolean
 ) {
 	const catalog = buildCatalog(d),
-		providers = collectProviders(cfg, catalog),
+		providers: GroupRef[] = collectProviders(cfg, catalog),
 		sel = resolveSelection(cfg, d);
 	const lines: ListLine[] = [],
 		items: Item[] = [];
+	const present = new Set(providers.map(p => p.name));
+	for (const name of new Set(cfg.aliases?.map(a => a.provider)))
+		if (!present.has(name)) providers.push({ kind: "unavailable", name });
 	for (const p of providers) {
+		function item(
+			block: Item["block"],
+			id: string,
+			left: string,
+			right = "",
+			extra: Partial<Item> = {}
+		) {
+			const i = {
+				p,
+				block,
+				key: JSON.stringify([p.kind, p.name, block, id]),
+				left,
+				right,
+				...extra,
+			};
+			items.push(i);
+			lines.push({ p, text: "", item: i });
+		}
+		function addAliases() {
+			const aliases = cfg.aliases?.filter((a) => a.provider === p.name) ?? [];
+			if (!aliases.length)
+				item(
+					"Aliases",
+					"",
+					"Aliases  " +
+						(cfg.aliases === undefined ? "import pending · r refresh" : "none")
+				);
+			aliases.forEach((alias, i) => {
+				const r = sel.aliases.get(alias.name);
+				item(
+					"Aliases",
+					alias.name,
+					`${i ? "         " : "Aliases  "}${alias.name} = ${alias.pattern}`,
+					r?.target
+						? `→ ${r.target}`
+						: `nothing matches · ${r?.status ?? "unavailable"}`,
+					{ alias }
+				);
+			});
+		}
+		if (p.kind === "unavailable") {
+			if (lines.length) lines.push({ p, text: "" });
+			lines.push({ p, header: true, text: "provider unavailable" });
+			addAliases();
+			continue;
+		}
 		const g = groupConfig(cfg, p);
 		const rows =
 			(p.kind === "builtin" ? sel.builtin : sel.custom).get(p.name) ??
@@ -111,24 +161,6 @@ export function modelsList(
 			header: true,
 			text: `${rows.filter((r) => r.on).length} of ${served.size} on`,
 		});
-		function item(
-			block: Item["block"],
-			id: string,
-			left: string,
-			right = "",
-			extra: Partial<Item> = {}
-		) {
-			const i = {
-				p,
-				block,
-				key: JSON.stringify([p.kind, p.name, block, id]),
-				left,
-				right,
-				...extra,
-			};
-			items.push(i);
-			lines.push({ p, text: "", item: i });
-		}
 		const rules: Rule[] = [];
 		for (const kind of ["include", "exclude"] as const)
 			(g?.[kind] ?? []).forEach((pattern, index) =>
@@ -149,26 +181,7 @@ export function modelsList(
 				{ rule }
 			);
 		});
-		const aliases = cfg.aliases?.filter((a) => a.provider === p.name) ?? [];
-		if (!aliases.length)
-			item(
-				"Aliases",
-				"",
-				"Aliases  " +
-					(cfg.aliases === undefined ? "import pending · r refresh" : "none")
-			);
-		aliases.forEach((alias, i) => {
-			const r = sel.aliases.get(alias.name);
-			item(
-				"Aliases",
-				alias.name,
-				`${i ? "         " : "Aliases  "}${alias.name} = ${alias.pattern}`,
-				r?.target
-					? `→ ${r.target}`
-					: `nothing matches · ${r?.status ?? "unavailable"}`,
-				{ alias }
-			);
-		});
+		addAliases();
 		const shown = rows
 			.filter(
 				(r) =>

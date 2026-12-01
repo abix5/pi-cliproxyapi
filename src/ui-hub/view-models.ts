@@ -20,6 +20,7 @@ import {
 	blocked,
 	markOf,
 	groupConfig,
+	type GroupRef,
 	type Item,
 } from "./models-list.ts";
 import {
@@ -97,7 +98,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		deps.onChange?.();
 		rebuild();
 	};
-	const target = (p: ProviderEntry, pred: (i: Item) => boolean) => {
+	const target = (p: GroupRef, pred: (i: Item) => boolean) => {
 		focus =
 			list.items.find(
 				(i) => i.p.kind === p.kind && i.p.name === p.name && pred(i)
@@ -177,7 +178,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			);
 		const row = i.row,
 			detail: string[] = [];
-		if (row) {
+		if (row && i.p.kind !== "unavailable") {
 			const gate = blocked(cfg, i.p, row),
 				mark = markOf(cfg, i.p, row.id);
 			if (gate === "! not on proxy" && mark !== "follow")
@@ -301,7 +302,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			return true;
 		}
 		if (!i) return false;
-		if (k === "=" || (k === "e" && i.alias)) {
+		if ((k === "=" && i.p.kind !== "unavailable") || (k === "e" && i.alias)) {
 			if (cfg.aliases === undefined) {
 				deps.onNotice?.(
 					"Alias import pending · r refresh with the live catalogue"
@@ -324,7 +325,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			target(i.p, (i) => i.block === "Aliases");
 			return true;
 		}
-		if (k === "+" || (k === "e" && i.rule)) {
+		if (i.p.kind !== "unavailable" && (k === "+" || (k === "e" && i.rule))) {
 			const original = k === "e" ? i.rule : undefined;
 			input = {
 				p: i.p,
@@ -337,12 +338,12 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			};
 			return true;
 		}
-		if (k === "d" && i.rule) {
+		if (k === "d" && i.rule && i.p.kind !== "unavailable") {
 			deletePattern(cfg, i.p, i.rule.kind, i.rule.index);
 			changed();
 			return true;
 		}
-		if (k === " " && i.row) {
+		if (k === " " && i.row && i.p.kind !== "unavailable") {
 			const result = pressCheckbox(cfg, i.p, i.row);
 			if (result !== "blocked") {
 				changed();
@@ -374,7 +375,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			: filterEditing
 			? ["Enter apply", "Esc clear"]
 			: [
-					...(i?.row
+					...(i?.row && i.p.kind !== "unavailable"
 						? markOf(cfg, i.p, i.row.id) !== "follow"
 							? [
 									blocked(cfg, i.p, i.row)
@@ -387,8 +388,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 						: i?.rule || i?.alias
 						? ["e edit", "d delete item"]
 						: []),
-					"+ rule",
-					"= alias",
+					...(i?.p.kind === "unavailable" ? [] : ["+ rule", "= alias"]),
 					i?.row || i?.alias || i?.rule ? "s save" : "r refresh",
 			  ];
 		return labels.map((s, priority) => ({

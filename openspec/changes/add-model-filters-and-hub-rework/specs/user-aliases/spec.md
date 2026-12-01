@@ -13,6 +13,10 @@ The extension SHALL persist each definition (name, provider, pattern) in `aliase
 - **WHEN** the user saves `cheap` for anthropic and `claude-haiku-*`
 - **THEN** the reloaded definition is `latest/cheap` and no request changes the bridge
 
+#### Scenario: Group removed with saved aliases
+- **WHEN** a custom group is deleted or a saved alias is loaded without its provider
+- **THEN** Models keeps the definition under its unavailable provider with edit and delete available; neither group deletion nor reload removes the alias or recreates the group
+
 #### Scenario: Name conflict
 - **WHEN** a user types `anthropic/opus` or a name another definition owns
 - **THEN** the field identifies the collision and Enter does not commit it

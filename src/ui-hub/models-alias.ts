@@ -13,11 +13,10 @@ import {
 } from "../model-filter.ts";
 import { aliasVersion } from "../local-alias-selection.ts";
 import { pad } from "../ui-picker/render-text.ts";
-import type { ProviderEntry } from "../ui-picker/types.ts";
-import { groupConfig } from "./models-list.ts";
+import { groupConfig, type GroupRef } from "./models-list.ts";
 import { takeSlice } from "./shell.ts";
 export interface AliasForm {
-	p: ProviderEntry;
+	p: GroupRef;
 	field: "name" | "pattern";
 	name: string;
 	pattern: string;
@@ -123,7 +122,7 @@ export function renderAliasForm(
 	for (const id of shown) {
 		const a = old.get(id),
 			b = next.get(id),
-			excluded = groupConfig(cfg, f.p)?.exclude?.find((p) => globMatch(p, id));
+			excluded = f.p.kind !== "unavailable" && groupConfig(cfg, f.p)?.exclude?.find((p) => globMatch(p, id));
 		const why =
 			id === r.target
 				? "target of " + def.name
