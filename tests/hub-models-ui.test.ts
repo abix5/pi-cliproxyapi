@@ -201,4 +201,26 @@ await test("the footer never shifts when Space toggles mark/unmark or the draft 
 	hub.handleInput("j");
 	assert.deepEqual(cols(footer()), cols(before), "a marked neighbour row keeps the same columns");
 });
+await test("deleting the last alias twice without a render never throws and keeps the cursor valid", () => {
+	const f = fixture();
+	f.cfg.aliases = [
+		{ name: "latest/a", provider: "openai", pattern: "gpt-*-sol" },
+		{ name: "latest/b", provider: "openai", pattern: "gpt-*-luna" },
+	];
+	const v = buildAliasesView({ theme, cfg: f.cfg, getDiscovery: () => f.discovery });
+	for (const k of ["j", "d", "d", "d", "e", "\r", "j", "k"]) assert.doesNotThrow(() => v.handleInput(k), k);
+	assert.deepEqual(f.cfg.aliases, []);
+	assert.match(v.render(80, 10).map(plain).join("\n"), /No aliases yet/);
+});
+
+await test("a throwing view never escapes the hub's key handler; the draft survives", () => {
+	const f = fixture();
+	const hub = buildHub({ ...f, theme, ctx: {} as ExtensionCommandContext, pi: {} as ExtensionAPI, tui: { rows: 24, requestRender() {} }, done() {} });
+	hub.handleInput(" ");
+	const draft = structuredClone(f.cfg);
+	f.discovery.builtinProviders = null as never; // any view code reading it now throws
+	assert.doesNotThrow(() => hub.handleInput("o"));
+	assert.doesNotThrow(() => hub.render(80));
+	assert.deepEqual(f.cfg, draft);
+});
 done("hub-models-ui");
