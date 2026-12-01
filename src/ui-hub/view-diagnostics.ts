@@ -23,7 +23,7 @@ interface Check {
 	name: string;
 	summary: string;
 	details: (string | Detail)[];
-	tab: 1 | 3;
+	tab: 1 | 2 | 4;
 }
 interface Deps {
 	theme: Theme;
@@ -89,7 +89,7 @@ function selectionChecks(
 			details: [
 				"Cannot verify picker registrations; the saved setup is untouched.",
 			],
-			tab: 3,
+			tab: 4,
 		});
 	const rules: Detail[] = [],
 		misses: Detail[] = [],
@@ -169,7 +169,7 @@ function selectionChecks(
 							? "No local aliases. Add a name or adopt a suggestion."
 							: "No catalogue to check alias targets.",
 					],
-		tab: 1,
+		tab: 2,
 	});
 	const conflicts = [...owners, ...fileConflicts];
 	checks.push({
@@ -231,7 +231,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 							: (s.message ??
 								"Proxy unavailable; browsing the last matching catalogue."),
 				],
-				tab: 3,
+				tab: 4,
 			},
 			{
 				name: "API key",
@@ -242,7 +242,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 						? "The saved key resolves; its value is never displayed."
 						: "Set an API key that resolves in Settings.",
 				],
-				tab: 3,
+				tab: 4,
 			},
 			{
 				name: "Usage key",
@@ -253,7 +253,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 						? "resolves"
 						: "not resolved",
 				details: ["Only the legacy usage sidecar needs this optional key."],
-				tab: 3,
+				tab: 4,
 			},
 			{
 				name: "Catalogue",
@@ -271,7 +271,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 							].join(" · ")
 						: "No model list; r retries using the saved connection.",
 				],
-				tab: 3,
+				tab: 4,
 			},
 			...selectionChecks(cfg, saved, d, known, cache, fileConflicts),
 			{
@@ -293,12 +293,12 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 				details: [
 					"Local configuration; saving the draft does not edit the proxy.",
 				],
-				tab: 3,
+				tab: 4,
 			},
 		];
 	}
-	const link = (tab: 1 | 3) =>
-		`${tab} opens ${{ 1: "Models", 3: "Settings" }[tab]}`;
+	const link = (tab: 1 | 2 | 4) =>
+		`${tab} opens ${{ 1: "Models", 2: "Aliases", 4: "Settings" }[tab]}`;
 	return {
 		id: "diagnostics",
 		label: "Diag",
@@ -337,7 +337,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 					w,
 				),
 				` ${typeof selected === "string" ? selected : selected.text}`,
-				` ${link(c.tab)}${typeof selected === "string" ? "" : ` · ${selected.target.provider} / ${selected.target.block}`} · enter goes there · r runs checks again`,
+				` ${link(c.tab)}${typeof selected === "string" ? "" : ` · ${selected.target.block === "Aliases" ? selected.target.id : `${selected.target.provider} / ${selected.target.block}`}`} · enter goes there · r runs checks again`,
 			].map((l) => pad(truncateToWidth(l, w, "…"), w));
 		},
 		handleInput(k) {

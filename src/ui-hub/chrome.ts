@@ -1,22 +1,17 @@
 import { pad } from "../ui-picker/render-text.ts";
 import { takeSlice } from "./shell.ts";
 
+import type { Theme } from "../ui-picker/types.ts";
+import { ICON } from "./icons.ts";
+
 const keys: Record<string, string[]> = {
-	Models: [
-		"↑↓      move",
-		"←→      select provider",
-		"space   turn model on/off",
-		"n/e/d   new / edit / delete rule",
-		"N/D     create / delete group",
-		"/  o    filter by name / only on",
-	],
 	Usage: [
 		"↑↓      move",
 		"←→      fold / open",
 		"f       fold/open all groups",
 		"v       details and disabled accounts",
 	],
-	Settings: ["e enter edit field", "t       test connection"],
+	Settings: ["e       edit field", "t       test connection"],
 	Diag: [
 		"↑↓      select check",
 		"←→      more detail",
@@ -24,67 +19,75 @@ const keys: Record<string, string[]> = {
 		"r       re-check",
 	],
 };
-export function helpBody(
-	tab: string,
-	w: number,
-	h: number,
-	more = false,
-	examples: string[] = []
-) {
-	if (tab === "Models")
-		return takeSlice(
-			more
-				? [
-						" Models / More help",
-						" N new custom group · D remove group (confirmation required)",
-						" Home/End first/last item · PgUp/PgDn page · q/Esc close",
-						" Enter stages an editor in the draft; only s applies it to Pi.",
-						...examples,
-				  ]
-				: [
-						" [x] available in /model       [ ] not available",
-						" + rule      included by a pattern     − rule       excluded by a pattern",
-						" H by hand   manual on/off             = name       current alias target",
-						" K kept      retained for resume       ! not on proxy",
-						" [ ] H off · + rule = off by hand despite a matching include.",
-						"",
-						" Hand beats exclude. Exclude beats include, aliases and kept versions.",
-						" An alias enables its newest eligible version only. No match = no alias.",
-						" Space: follow → opposite by hand. On a marked row: clear it and follow.",
-						" New sessions follow an alias; running sessions keep their version.",
-						"",
-						" ↑↓ focus · + rule · = alias · e edit · d delete rule/alias · s save",
-						" Tab/1–4 tabs · / filter · o on only · r refresh saved connection",
-				  ],
-			0,
-			h
-		);
-	const halves = (a: string, b: string) => pad(a, Math.floor(w * 0.55)) + b;
-	const common = [
-		" How it works",
-		"   Models    what Pi may use. ● on = the model shows in /model.",
-		"             On by hand (space), by a rule, or because an alias points at it.",
-		"   Rules     + include turns matching names on · − exclude keeps them off.",
-		"             by hand beats − exclude · − exclude beats + include and aliases",
-		"   Aliases   your name for the newest matching model. A session keeps its",
-		"             starting version. Nothing reaches Pi until you save.",
+const GLOBAL = "1-5 tabs · s save · r refresh · q close";
+function modelsHelp(t: Theme, w: number) {
+	const on = t.fg("success", ICON.on),
+		off = t.fg("dim", ICON.off),
+		inc = t.fg("success", ICON.include),
+		exc = t.fg("error", ICON.exclude);
+	const left = [
+		t.bold(" Icons"),
+		pad(`  ${on} on in /model`, 19) + `${off} off`,
+		pad(`  ${inc} on by rule`, 19) + `${exc} off by rule`,
+		`  ${ICON.hand} by hand · beats any rule`,
+		`  ${ICON.hand} ${t.fg("dim", `${ICON.exclude} p`)}  hand overrides rule p`,
+		`  ${t.fg("muted", `${ICON.alias} a`)}   alias a picks this one`,
+		`  ${t.fg("muted", ICON.kept)} kept for a running session`,
+		pad(`  ${t.fg("warning", `${ICON.missing} not on proxy`)}`, 19) + t.fg("warning", `${ICON.blocked} blocked`),
 	];
+	const right = [
+		t.bold("Keys"),
+		"space  hand on/off · again: follow",
+		"+ -    add include / exclude rule",
+		"e d    edit / delete focused rule",
+		"←→     fold / open provider",
+		"/ o    filter · on only",
+		"N D    new / delete custom group",
+		GLOBAL,
+	];
+	const col = Math.min(38, Math.floor(w / 2));
+	return [
+		...left.map((l, i) => pad(l, col) + right[i]),
+		"",
+		" Rules are globs: claude-* turns every Claude on, *haiku* keeps Haiku off.",
+		" New versions that match appear by themselves. A hand mark always wins.",
+	];
+}
+const aliasesHelp = (t: Theme) => [
+	" An alias is your stable name for the newest model matching a pattern:",
+	`   latest/opus = claude-opus-*  ${t.fg("accent", "→")} claude-opus-5-5 today, the next one later.`,
+	" New sessions follow the alias; a running session keeps its version.",
+	"",
+	t.bold(" Keys"),
+	"   a add · e/↵ edit · d delete · ↑↓ move",
+	"   form: tab next field · ←→ provider · ↵ save · esc cancel",
+	`   ${t.fg("warning", ICON.missing)} the alias picks nothing now (no match, excluded, provider off)`,
+	`   ${GLOBAL}`,
+];
+export function helpBody(theme: Theme, tab: string, w: number, h: number) {
+	if (tab === "Models") return takeSlice(modelsHelp(theme, w), 0, h);
+	if (tab === "Aliases") return takeSlice(aliasesHelp(theme), 0, h);
+	const halves = (a: string, b: string) => pad(a, Math.floor(w * 0.55)) + b;
 	const global = [
-		"tab · 1-4   switch tab",
+		"tab · 1-5   switch tab",
 		"s           save and apply",
 		"r           reload from proxy",
-		"3           Settings",
-
+		"4           Settings",
 		"q · esc     close",
 	];
 	return takeSlice(
 		[
-			...common,
+			" How it works",
+			"   Models    what Pi may use: ● on shows in /model. Rules (⊕ include,",
+			"             ⊖ exclude) pick families; ✋ hand marks beat rules.",
+			"   Aliases   your name for the newest matching model. A session keeps its",
+			"             starting version. Nothing reaches Pi until you save.",
+			"",
 			halves(` Keys on ${tab}`, " Everywhere"),
 			...global.map((g, i) => halves(`   ${keys[tab]?.[i] ?? ""}`, ` ${g}`)),
 		],
 		0,
-		h
+		h,
 	);
 }
 export const closeHint =

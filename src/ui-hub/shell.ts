@@ -33,7 +33,7 @@ export function tabBar(
 				? theme.bold(theme.fg("accent", `[${i + 1} ${tab.label}]`))
 				: `${i + 1} ${tab.label}`,
 		)
-		.join("   ");
+		.join("  ");
 	const room = Math.max(0, width - visibleWidth(labels) - 3);
 	const right = truncateToWidth(summary, room, "…");
 	return pad(` ${labels}`, width - visibleWidth(right) - 1) + right + " ";

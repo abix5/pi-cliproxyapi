@@ -1,15 +1,16 @@
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { manualMark, type ProxyConfig, type LocalAlias } from "../config.ts";
+// The Models tab as data: provider headers, their rules, and model rows.
+// Rendering lives in view-models.ts; this module never paints.
+import { manualMark, type ProxyConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import {
 	globMatch,
 	resolveSelection,
+	type Selection,
 	type SelectionRow,
 } from "../model-filter.ts";
 import { buildCatalog } from "../ui-picker/catalog.ts";
 import { ALLOWED_APIS, apiCompatible } from "../apis.ts";
 import { collectProviders } from "../ui-picker/providers.ts";
-import { pad } from "../ui-picker/render-text.ts";
 import type { ProviderEntry } from "../ui-picker/types.ts";
 import type { Rule } from "./models-rule.ts";
 
@@ -21,10 +22,11 @@ export const markOf = (cfg: ProxyConfig, p: ProviderEntry, id: string) => {
 	const g = groupConfig(cfg, p);
 	return g ? manualMark(g, id) : "follow";
 };
+/** A gate Space cannot cross; empty when the row is eligible. */
 export const blocked = (
 	cfg: ProxyConfig,
 	p: ProviderEntry,
-	r: SelectionRow
+	r: SelectionRow,
 ) => {
 	if (r.reason === "not-on-proxy") return "! not on proxy";
 	if (p.kind === "builtin" && cfg.builtinProviders[p.name]?.enabled === false)
@@ -40,208 +42,129 @@ export const blocked = (
 	if (r.reason === "other-group") return `owned by ${r.by}`;
 	return "";
 };
-export function reasons(cfg: ProxyConfig, p: ProviderEntry, r: SelectionRow) {
-	const gate = blocked(cfg, p, r),
-		mark = markOf(cfg, p, r.id),
-		g = groupConfig(cfg, p);
-	const why = [
-		gate,
-		mark === "follow" ? "" : `H ${mark}${gate ? "" : " by hand"}`,
-	];
-	if (r.reason !== "not-on-proxy") {
-		for (const [k, word] of [
-			["exclude", "− rule"],
-			["include", "+ rule"],
-		] as const)
-			if (g?.[k]?.some((p) => globMatch(p, r.id))) why.push(word);
-		for (const a of r.aliases ?? []) why.push(`= ${a}`);
-		if (r.kept || r.reason === "kept") why.push("K kept");
-		if (r.reason === "family") why.push("legacy alias family");
-	}
-	return why.filter(Boolean).join(" · ") || "no match";
-}
 export type GroupRef = ProviderEntry | { kind: "unavailable"; name: string };
-export interface Item {
+
+export type Block = "header" | "Rules" | "model";
+export interface Line {
+	block: Block | "input" | "note";
 	key: string;
-	p: GroupRef;
-	left: string;
-	right: string;
+	p: ProviderEntry;
+	/** header */
+	folded?: boolean;
+	on?: number;
+	total?: number;
+	/** rule */
 	rule?: Rule;
-	alias?: LocalAlias;
+	matches?: number;
+	/** model */
 	row?: SelectionRow;
-	block: "Rules" | "Aliases" | "model";
+	/** Matches the pattern being typed. */
+	hit?: boolean;
+	/** note */
+	text?: string;
 }
-export interface ListLine {
-	p: GroupRef;
-	header?: boolean;
+export const itemKey = (p: ProviderEntry, block: Block, id: string) =>
+	JSON.stringify([p.kind, p.name, block, id]);
+export const focusable = (l: Line) =>
+	l.block === "header" || l.block === "Rules" || l.block === "model";
+
+export interface RuleDraft {
+	p: ProviderEntry;
+	kind: Rule["kind"];
 	text: string;
-	item?: Item;
+	original?: Rule;
 }
-export function modelsList(
-	cfg: ProxyConfig,
-	d: Discovery,
-	filter: string,
-	onOnly: boolean
-) {
+export interface ListOptions {
+	filter: string;
+	onOnly: boolean;
+	folded: ReadonlySet<string>;
+	/** Rule being typed and the draft with it staged, if valid. */
+	draft?: RuleDraft;
+	staged?: ProxyConfig;
+}
+
+export function candidatesOf(cfg: ProxyConfig, d: Discovery, p: ProviderEntry) {
+	return p.kind === "builtin"
+		? (d.builtinProviders.find((b) => b.name === p.name)?.models ?? []).map(
+				(m) => m.id,
+			)
+		: d.customPool
+				.filter((m) => apiCompatible(cfg.customProviders[p.name]?.api ?? p.api, m.api))
+				.map((m) => m.id);
+}
+
+export function modelsList(cfg: ProxyConfig, d: Discovery, o: ListOptions) {
 	const catalog = buildCatalog(d),
-		providers: GroupRef[] = collectProviders(cfg, catalog),
-		sel = resolveSelection(cfg, d);
-	const lines: ListLine[] = [],
-		items: Item[] = [];
-	const present = new Set(providers.map(p => p.name));
-	for (const name of new Set(cfg.aliases?.map(a => a.provider)))
-		if (!present.has(name)) providers.push({ kind: "unavailable", name });
+		providers = collectProviders(cfg, catalog),
+		view = o.staged ?? cfg,
+		sel: Selection = resolveSelection(view, d);
+	const lines: Line[] = [];
+	const pattern = o.draft?.text.trim() ?? "";
 	for (const p of providers) {
-		function item(
-			block: Item["block"],
-			id: string,
-			left: string,
-			right = "",
-			extra: Partial<Item> = {}
-		) {
-			const i = {
-				p,
-				block,
-				key: JSON.stringify([p.kind, p.name, block, id]),
-				left,
-				right,
-				...extra,
-			};
-			items.push(i);
-			lines.push({ p, text: "", item: i });
-		}
-		function addAliases() {
-			const aliases = cfg.aliases?.filter((a) => a.provider === p.name) ?? [];
-			if (!aliases.length)
-				item(
-					"Aliases",
-					"",
-					"Aliases  " +
-						(cfg.aliases === undefined ? "import pending · r refresh" : "none")
-				);
-			aliases.forEach((alias, i) => {
-				const r = sel.aliases.get(alias.name);
-				item(
-					"Aliases",
-					alias.name,
-					`${i ? "         " : "Aliases  "}${alias.name} = ${alias.pattern}`,
-					r?.target
-						? `→ ${r.target}`
-						: `nothing matches · ${r?.status ?? "unavailable"}`,
-					{ alias }
-				);
-			});
-		}
-		if (p.kind === "unavailable") {
-			if (lines.length) lines.push({ p, text: "" });
-			lines.push({ p, header: true, text: "provider unavailable" });
-			addAliases();
-			continue;
-		}
-		const g = groupConfig(cfg, p);
 		const rows =
 			(p.kind === "builtin" ? sel.builtin : sel.custom).get(p.name) ??
 			(catalog.builtinModelIds.get(p.name) ?? []).map(
-				(id): SelectionRow => ({ id, on: false, reason: "none" })
+				(id): SelectionRow => ({ id, on: false, reason: "none" }),
 			);
-		const candidates = new Set(
-			p.kind === "builtin"
-				? catalog.builtinModelIds.get(p.name)
-				: d.customPool
-						.filter((m) => apiCompatible(p.api, m.api))
-						.map((m) => m.id)
-		);
+		const candidates = candidatesOf(cfg, d, p);
 		const served = new Set([
 			...candidates,
 			...rows.filter((r) => r.on).map((r) => r.id),
 		]);
-		if (lines.length) lines.push({ p, text: "" });
+		const editing = o.draft?.p.kind === p.kind && o.draft.p.name === p.name;
+		const folded = o.folded.has(p.name) && !editing;
 		lines.push({
+			block: "header",
+			key: itemKey(p, "header", ""),
 			p,
-			header: true,
-			text: `${rows.filter((r) => r.on).length} of ${served.size} on`,
+			folded,
+			on: rows.filter((r) => r.on).length,
+			total: served.size,
 		});
-		const rules: Rule[] = [];
+		if (folded) continue;
+		const g = groupConfig(cfg, p);
 		for (const kind of ["include", "exclude"] as const)
-			(g?.[kind] ?? []).forEach((pattern, index) =>
-				rules.push({ kind, index, pattern })
-			);
-		if (!rules.length) item("Rules", "", "Rules    none");
-		rules.forEach((rule, i) => {
-			const n = [...candidates].filter((id) =>
-				globMatch(rule.pattern, id)
-			).length;
-			item(
-				"Rules",
-				rule.kind + rule.pattern,
-				`${i ? "         " : "Rules    "}${
-					rule.kind === "include" ? "+" : "−"
-				} ${rule.pattern}`,
-				`${n} match${n === 1 ? "" : "es"}`,
-				{ rule }
-			);
-		});
-		addAliases();
+			(g?.[kind] ?? []).forEach((pattern, index) => {
+				const rule = { kind, index, pattern };
+				const original = editing && o.draft!.original;
+				if (original && original.kind === kind && original.index === index)
+					return lines.push({ block: "input", key: "input", p });
+				lines.push({
+					block: "Rules",
+					key: itemKey(p, "Rules", kind + pattern),
+					p,
+					rule,
+					matches: candidates.filter((id) => globMatch(pattern, id)).length,
+				});
+			});
+		if (editing && !o.draft!.original)
+			lines.push({ block: "input", key: "input", p });
 		const shown = rows
 			.filter(
 				(r) =>
-					(!onOnly || r.on) && r.id.toLowerCase().includes(filter.toLowerCase())
+					(!o.onOnly || r.on) &&
+					r.id.toLowerCase().includes(o.filter.toLowerCase()),
 			)
 			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 		for (const row of shown)
-			item(
-				"model",
-				row.id,
-				`[${row.on ? "x" : " "}] ${row.id}`,
-				reasons(cfg, p, row),
-				{ row }
-			);
-		if (!shown.length) {
-			lines.push(
-				{ p, text: "" },
-				{
-					p,
-					text:
-						"   " +
-						(filter
-							? `no models match "${filter}"`
-							: onOnly
-							? "no models on · o shows all"
-							: `The proxy reports no models for ${p.name}.`),
-				}
-			);
-			if (!filter && !onOnly)
-				lines.push({
-					p,
-					text: "   Add a rule or alias now for future versions; neither invents a model.",
-				});
-		}
+			lines.push({
+				block: "model",
+				key: itemKey(p, "model", row.id),
+				p,
+				row,
+				hit: editing && !!pattern && globMatch(pattern, row.id),
+			});
+		if (!shown.length)
+			lines.push({
+				block: "note",
+				key: "",
+				p,
+				text: o.filter
+					? `nothing matches /${o.filter}`
+					: o.onOnly
+						? "nothing on · o shows all"
+						: "no models on the proxy yet · rules still apply to future ones",
+			});
 	}
-	return { items, lines, sel, providers, catalog };
-}
-export function paintLine(
-	line: ListLine,
-	focused: string | undefined,
-	w: number,
-	range = ""
-) {
-	if (line.header) {
-		const name = ` ── ${line.p.name} `;
-		return (
-			name +
-			"─".repeat(Math.max(1, w - 20 - visibleWidth(name))) +
-			" " +
-			line.text +
-			range
-		);
-	}
-	const i = line.item;
-	if (!i) return line.text;
-	const left = ` ${i.key === focused ? "›" : " "} ${i.left}`;
-	if (!i.right) return left;
-	const col = Math.min(
-		50 + (i.rule || i.right === "no match" ? 2 : 0),
-		Math.floor(w * 0.68)
-	);
-	return pad(left, col) + i.right;
+	return { lines, sel, providers, catalog };
 }

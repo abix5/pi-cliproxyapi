@@ -30,6 +30,7 @@ import {
 } from "./types.ts";
 import { buildDiagnosticsView } from "./view-diagnostics.ts";
 import { buildModelsView, type ModelsView } from "./view-models.ts";
+import { buildAliasesView } from "./view-aliases.ts";
 import { buildUsageView, type UsageView } from "./view-usage.ts";
 
 import { settingsError, settingsView } from "./view-settings.ts";
@@ -75,7 +76,6 @@ export function buildHub(
 	let saving = false;
 	let confirmingClose = false;
 	let showingHelp = false;
-	let moreHelp = false;
 
 	let tooNarrow = false;
 	let flash = ""; // transient status message (save/refresh/setup feedback)
@@ -92,6 +92,14 @@ export function buildHub(
 		},
 		onNotice: (message) => {
 			flash = theme.fg("warning", message);
+		},
+	});
+	const aliasesView = buildAliasesView({
+		theme,
+		cfg,
+		getDiscovery: () => discovery,
+		onChange: () => {
+			flash = "";
 		},
 	});
 	// The session and model let the bridge mark the account serving this session.
@@ -113,7 +121,8 @@ export function buildHub(
 		getStatus: () => catalogueStatus,
 		open: (tab, target) => {
 			switchTab(tab - 1);
-			if (target) models.focusItem(target);
+			if (target?.block === "Aliases") aliasesView.focus(target.id);
+			else if (target) models.focusItem(target);
 		},
 	});
 	const settings = settingsView(
@@ -129,8 +138,9 @@ export function buildHub(
 		settings.invalidateTest();
 		done();
 	};
-	const views: HubView[] = [models, usage, settings, diagnostics];
-	let activeIdx = deps.settings || firstRun ? 2 : 0;
+	const views: HubView[] = [models, aliasesView, usage, settings, diagnostics];
+	const SETTINGS = 3, DIAG = 4;
+	let activeIdx = deps.settings || firstRun ? SETTINGS : 0;
 	const active = (): HubView => views[activeIdx]!;
 
 	const switchTab = (idx: number): void => {
@@ -152,7 +162,7 @@ export function buildHub(
 			if (invalid) {
 				flash = invalid;
 				confirmingClose = false;
-				activeIdx = 2;
+				activeIdx = SETTINGS;
 				return;
 			}
 			++generation;
@@ -189,7 +199,7 @@ export function buildHub(
 			persisted = true;
 			if (next.aliases === undefined) next.aliases = loadConfig().aliases;
 			Object.assign(saved, structuredClone(next));
-			if (activeIdx === 3) diagnostics.onActivate?.();
+			if (activeIdx === DIAG) diagnostics.onActivate?.();
 			firstRun = false;
 			Object.assign(usageConfig, structuredClone(next));
 			usage.reload();
@@ -229,7 +239,7 @@ export function buildHub(
 	};
 	const refresh = async (): Promise<void> => {
 		const request = ++generation;
-		if (activeIdx === 3) diagnostics.onActivate?.();
+		if (activeIdx === DIAG) diagnostics.onActivate?.();
 		const cfgAtFetch = loadConfig();
 		// Usage can retry through the legacy sidecar with no discovery API key.
 		Object.assign(usageConfig, cfgAtFetch);
@@ -347,14 +357,17 @@ export function buildHub(
 			signed(projected[key] - current[key]).replace(/\d+$/, (n) =>
 				noun(Number(n), label),
 			);
+		const moved = (["models", "aliases"] as const)
+			.filter((key) => projected[key] !== current[key])
+			.map((key) => delta(key, key === "models" ? "model" : "alias"));
 		const summary = firstRun
 			? "/model: nothing yet"
 			: catalogueStatus.kind === "error"
 				? "/model: unavailable"
 				: dirty
-					? `on save: ${delta("models", "model")} ${delta("aliases", "alias")}`
+					? `on save: ${moved.join(" ") || "no change"}`
 					: current.models || current.aliases
-						? `/model: ${noun(current.models, "model")} · ${noun(current.aliases, "alias")}`
+						? `${noun(current.models, "model")} · ${noun(current.aliases, "alias")}`
 						: "/model: nothing yet";
 		const notice = firstRun
 			? ""
@@ -374,7 +387,7 @@ export function buildHub(
 			...Object.values(saved.customProviders),
 		];
 		const body = showingHelp
-			? helpBody(active().label, w, h - 1, moreHelp, moreHelp ? models.examples() : [])
+			? helpBody(theme, active().label, w, h - 1)
 			: unavailable && catalogueStatus.kind === "error"
 				? takeSlice(
 						[
@@ -399,17 +412,18 @@ export function buildHub(
 							)}, ${noun(saved.aliases?.length ?? 0, "alias")}.`,
 							" No matching cache. Models needs a catalogue to show targets.",
 							"",
-							" r retry · 3 Settings: edit connection · 4 Diag: see failed check",
+							" r retry · 4 Settings: edit connection · 5 Diag: see failed check",
 						],
 						0,
 						h,
 					)
 				: active().render(w, h - 1);
 		const hints = fitFooter(width, unavailable ? [] : active().hints(), dirty, active().inputActive?.() ?? false);
+		const typing = active().inputActive?.() ?? false;
 		const controls = confirmingClose ? ` ${closeHint}` : showingHelp
-			? activeIdx === 0 && !moreHelp ? " ? or Esc back · ↓ more help (suggested names and group commands)" : " ? or Esc back"
-			: activeIdx === 0 && !unavailable
-			? " " + [...models.hints().map(h => `${h.key} ${h.label}`), ...(models.inputActive?.() ? [] : ["? help"])].join(" · ")
+			? " ? or Esc back"
+			: activeIdx <= 1 && !unavailable
+			? " " + [...active().hints().map(h => `${h.key} ${h.label}`), ...(typing ? [] : [...(dirty ? ["s save"] : []), "? help"])].join(" · ")
 			: hints.hint?.trimEnd() + (hints.badge ? ` ·${hints.badge}` : "");
 		const content = confirmingClose ? closeModal(diff, h - 1) : body;
 		return frame(theme, {
@@ -417,7 +431,7 @@ export function buildHub(
 			title: " /cliproxy ",
 			status: state.replace(/[\r\n\t]/g, " "),
 			dividerAfter: 0,
-			lines: [tabBar(theme, labels, activeIdx, w, dirty || activeIdx !== 0 || firstRun || unavailable ? summary : ""), ...takeSlice(content, 0, h - 1), controls],
+			lines: [tabBar(theme, labels, activeIdx, w, summary), ...takeSlice(content, 0, h - 1), controls],
 		});
 	};
 	const isClose = (k: string) =>
@@ -433,9 +447,7 @@ export function buildHub(
 			return;
 		}
 		if (showingHelp && !tooNarrow) {
-			if (activeIdx === 0 && matchesKey(k, "down")) { moreHelp = true; return; }
-			if (activeIdx === 0 && matchesKey(k, "up")) { moreHelp = false; return; }
-			showingHelp = moreHelp = false;
+			showingHelp = false;
 			return;
 		}
 		if (!tooNarrow && active().inputActive?.()) return active().handleInput(k);
@@ -448,7 +460,7 @@ export function buildHub(
 		if (matchesKey(k, "?")) showingHelp = true;
 		else if (matchesKey(k, "tab")) switchTab((activeIdx + 1) % views.length);
 		else if (matchesKey(k, "shift+tab")) switchTab((activeIdx + views.length - 1) % views.length);
-		else if (/^[1-4]$/.test(k)) switchTab(Number(k) - 1);
+		else if (/^[1-5]$/.test(k)) switchTab(Number(k) - 1);
 		else if (matchesKey(k, "s")) void save();
 		else if (matchesKey(k, "r")) void refresh();
 		else if (!(catalogueStatus.kind === "error" && activeIdx === 0))

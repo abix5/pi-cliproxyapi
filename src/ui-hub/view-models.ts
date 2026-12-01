@@ -1,36 +1,31 @@
-import {
-	aliasExamples,
-	aliasProposal,
-	renderAliasForm,
-	type AliasForm,
-} from "./models-alias.ts";
+// Models tab: providers, their include/exclude rules and model checkboxes.
+// Space is a plain hand mark; + / - type a rule inline with live highlight.
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { matchesKey, visibleWidth } from "@earendil-works/pi-tui";
 import type { ProxyConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
-import { resolveSelection, globMatch } from "../model-filter.ts";
-import { deletePattern, apiCompatible } from "../ui-picker/mutate.ts";
-import { pressCheckbox, nextCheckboxAction } from "./models-hand.ts";
+import { globMatch } from "../model-filter.ts";
+import { deletePattern } from "../ui-picker/mutate.ts";
 import { confirmRemoveProvider } from "../ui-picker/prompt-confirm.ts";
 import { promptNewProviderName } from "../ui-picker/prompt-name.ts";
-import type { OverlayTui, Theme, ProviderEntry } from "../ui-picker/types.ts";
+import { pad } from "../ui-picker/render-text.ts";
+import type { OverlayTui, Theme } from "../ui-picker/types.ts";
+import { causeOf, ICON, ruleIcon, stateIcon } from "./icons.ts";
+import { pressCheckbox } from "./models-hand.ts";
 import {
-	modelsList,
-	paintLine,
 	blocked,
+	candidatesOf,
+	focusable,
+	itemKey,
 	markOf,
-	groupConfig,
-	type GroupRef,
-	type Item,
+	modelsList,
+	type Line,
+	type RuleDraft,
 } from "./models-list.ts";
-import {
-	renderRuleForm,
-	ruleIssue,
-	stageRule,
-	type RuleForm,
-} from "./models-rule.ts";
+import { ruleIssue, stageRule } from "./models-rule.ts";
 import { takeSlice, type KeyHint } from "./shell.ts";
 import type { HubView } from "./types.ts";
+
 export interface ModelsViewDeps {
 	tui: OverlayTui;
 	theme: Theme;
@@ -41,75 +36,73 @@ export interface ModelsViewDeps {
 	isClean?: () => boolean;
 	onNotice?: (message: string) => void;
 }
-export interface ModelFocus { provider: string; block: Item["block"]; id: string }
+export interface ModelFocus {
+	provider: string;
+	block: "Rules" | "Aliases" | "model";
+	id: string;
+}
 export interface ModelsView extends HubView {
 	rebuild(): void;
 	focusItem(where: ModelFocus): void;
-	examples(): string[];
 }
 const printable = (s: string) => s.length > 0 && !/[\x00-\x1f\x7f]/.test(s);
+
 export function buildModelsView(deps: ModelsViewDeps): ModelsView {
-	const { cfg, getDiscovery } = deps;
+	const { cfg, getDiscovery, theme } = deps;
 	let filter = "",
 		onOnly = false,
 		filterEditing = false,
 		scroll = 0,
-		page = 8,
-		notice = "";
-	let alias: AliasForm | undefined;
-	let input: { p: ProviderEntry; form: RuleForm } | undefined;
-	const snapshot = () => modelsList(cfg, getDiscovery(), filter, onOnly);
+		page = 8;
+	let draft: RuleDraft | undefined;
+	const folded = new Set<string>();
+	const issue = () => (draft ? ruleIssue(cfg, draft.p, draft) : "");
+	const snapshot = () => {
+		let staged: ProxyConfig | undefined;
+		if (draft && !issue()) {
+			staged = structuredClone(cfg);
+			stageRule(staged, draft.p, draft);
+		}
+		return modelsList(cfg, getDiscovery(), {
+			filter,
+			onOnly,
+			folded,
+			draft,
+			staged,
+		});
+	};
 	let list = snapshot();
-	let focus = (
-		list.items.find((i) => i.row && i.p === list.providers[0]) ?? list.items[0]
-	)?.key;
-	const current = () => list.items.find((i) => i.key === focus);
+	let focus =
+		list.lines.find((l) => l.block === "model")?.key ??
+		list.lines.find(focusable)?.key;
+	const current = () => list.lines.find((l) => l.key === focus);
 	const rebuild = () => {
-		const old = current(),
-			index = list.items.findIndex((i) => i.key === focus);
+		const old = list.lines.findIndex((l) => l.key === focus);
+		const was = current();
 		list = snapshot();
-		if (
-			alias &&
-			!list.providers.some(
-				(p) => p.name === alias!.p.name && p.kind === alias!.p.kind
-			)
-		)
-			alias = undefined;
-		if (!current())
-			focus = (
-				list.items.find(
-					(i) =>
-						old &&
-						i.p.kind === old.p.kind &&
-						i.p.name === old.p.name &&
-						i.block === old.block
-				) ?? list.items[Math.max(0, Math.min(index, list.items.length - 1))]
-			)?.key;
-		if (
-			input &&
-			!list.providers.some(
-				(p) => p.name === input!.p.name && p.kind === input!.p.kind
-			)
-		)
-			input = undefined;
+		if (current()) return;
+		// Keep the cursor in the same provider, near where it was.
+		const same = list.lines.filter(
+			(l) =>
+				focusable(l) &&
+				was &&
+				l.p.kind === was.p.kind &&
+				l.p.name === was.p.name,
+		);
+		const near = list.lines
+			.slice(Math.max(0, old))
+			.find((l) => focusable(l) && same.includes(l));
+		focus = (near ?? same.at(-1) ?? list.lines.find(focusable))?.key;
 	};
 	const changed = () => {
-		notice = "";
 		deps.onChange?.();
 		rebuild();
 	};
-	const target = (p: GroupRef, pred: (i: Item) => boolean) => {
-		focus =
-			list.items.find(
-				(i) => i.p.kind === p.kind && i.p.name === p.name && pred(i)
-			)?.key ?? focus;
+	const moveTo = (key: string) => {
+		list = snapshot();
+		if (list.lines.some((l) => l.key === key)) focus = key;
 	};
-	function narrow() {
-		const p = current()?.p;
-		rebuild();
-		if (p) target(p, (i) => !!i.row);
-		scroll = 0;
-	}
+
 	async function group(remove: boolean) {
 		const p = current()?.p;
 		if (remove) {
@@ -123,165 +116,155 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		} else {
 			const name = await promptNewProviderName(
 				deps.ctx,
-				cfg.proxy.providerPrefix
+				cfg.proxy.providerPrefix,
 			);
 			if (!name || Object.hasOwn(cfg.customProviders, name)) return true;
 			cfg.customProviders[name] = { api: "openai-completions", models: [] };
 			changed();
-			focus = list.items.find(
-				(i) => i.p.name === name && i.p.kind === "custom"
+			focus = list.lines.find(
+				(l) => l.block === "header" && l.p.name === name,
 			)?.key;
 		}
 		deps.tui.requestRender();
 		return true;
 	}
+
+	// ---------------------------------------------------------------- paint
+	function paint(l: Line, focused: boolean, w: number, idW: number): string {
+		const cur = focused ? theme.fg("accent", ICON.cursor) : " ";
+		let text: string;
+		if (l.block === "header") {
+			const name = theme.bold(theme.fg("accent", l.p.name));
+			const left = ` ${cur} ${theme.fg("dim", l.folded ? ICON.folded : ICON.open)} ${name} `;
+			const count = `${l.on}/${l.total} on`;
+			const right = ` ${l.on ? theme.fg("success", count) : theme.fg("dim", count)} `;
+			const fill = Math.max(1, w - visibleWidth(left) - visibleWidth(right));
+			text = left + theme.fg("dim", "─".repeat(fill)) + right;
+		} else if (l.block === "Rules") {
+			const r = l.rule!;
+			const n = l.matches ?? 0;
+			const count = `${n} model${n === 1 ? "" : "s"}`;
+			const left = ` ${cur} ${ruleIcon(theme, r.kind)} ${focused ? theme.bold(r.pattern) : r.pattern}`;
+			text =
+				pad(left, w - count.length - 1) +
+				(n ? theme.fg("dim", count) : theme.fg("warning", count));
+		} else if (l.block === "input") {
+			const d = draft!;
+			const why = issue();
+			const typed = d.text;
+			const n = candidatesOf(cfg, getDiscovery(), d.p).filter(
+				(id) => typed.trim() && globMatch(typed.trim(), id),
+			).length;
+			const left =
+				` ${theme.fg("accent", ICON.folded)} ${ruleIcon(theme, d.kind)} ` +
+				theme.bold(typed) +
+				theme.fg("accent", "▏") +
+				(typed ? "" : theme.fg("dim", ` e.g. ${d.kind === "include" ? "claude-*" : "*haiku*"}`));
+			const status = !typed
+				? ""
+				: why
+					? theme.fg("error", `${ICON.error} ${why}`)
+					: theme.fg("accent", `${n} match${n === 1 ? "" : "es"}`);
+			text = pad(left, w - visibleWidth(status) - 1) + status;
+		} else if (l.block === "model") {
+			const row = l.row!;
+			const mark = l.hit
+				? theme.fg(draft?.kind === "exclude" ? "error" : "success", ICON.hit)
+				: cur;
+			const id = l.hit
+				? theme.bold(theme.fg("accent", row.id))
+				: focused
+					? theme.bold(row.id)
+					: row.on
+						? row.id
+						: theme.fg("muted", row.id);
+			text =
+				` ${mark} ${stateIcon(theme, row.on)} ` +
+				pad(id, idW) +
+				causeOf(theme, cfg, l.p, row);
+		} else text = `     ${theme.fg("dim", l.text ?? "")}`;
+		return pad(text, w);
+	}
+
 	function render(width: number, height: number) {
 		rebuild();
-		const i = current();
-		if (alias)
-			return renderAliasForm(
-				width,
-				height,
-				cfg,
-				getDiscovery(),
-				list.sel,
-				alias
-			);
-		if (input) {
-			const { p, form } = input,
-				issue = ruleIssue(cfg, p, form),
-				copy = structuredClone(cfg);
-			if (!issue) stageRule(copy, p, form);
-			const d = getDiscovery();
-			return renderRuleForm(
-				width,
-				height,
-				p,
-				form,
-				issue,
-				list.sel,
-				resolveSelection(copy, d),
-				new Set(
-					p.kind === "builtin"
-						? list.catalog.builtinModelIds.get(p.name)
-						: d.customPool
-								.filter((m) => apiCompatible(p.api, m.api))
-								.map((m) => m.id)
-				)
-			);
-		}
-		if (!i)
+		if (!list.lines.length)
 			return takeSlice(
-				[" No providers in the catalogue. N creates a custom group."],
+				[" No providers in the catalogue · N creates a custom group"],
 				0,
-				height
+				height,
 			);
-		const row = i.row,
-			detail: string[] = [];
-		if (row && i.p.kind !== "unavailable") {
-			const gate = blocked(cfg, i.p, row),
-				mark = markOf(cfg, i.p, row.id);
-			if (gate === "! not on proxy" && mark !== "follow")
-				detail.push(
-					"   This saved id is not served. It is not in /model or the counts.",
-					"   Space clears its hand mark; it will not delete a rule or alias."
-				);
-			else {
-				const g = groupConfig(cfg, i.p);
-				const hits = [...(g?.exclude ?? []), ...(g?.include ?? [])].filter(
-					(p) => globMatch(p, row.id)
-				);
-				if (i.right.length > width - 50 || row.id.length > 38)
-					detail.push(` ${row.id} · ${i.right} ${hits.join(", ")}`);
-				if ((row.reason === "include" || row.reason === "exclude") && row.by)
-					detail.push(...wrapTextWithAnsi(`Matched ${row.reason}: ${row.by}`, Math.max(1, width - 2)).map(l => ` ${l}`));
-				detail.push(
-					" " + (notice || nextCheckboxAction(cfg, getDiscovery(), i.p, row))
-				);
-			}
-		}
+		const tail: string[] = [];
 		if (filter || filterEditing || onOnly)
-			detail.unshift(
-				` /${filter}${filterEditing ? "▏" : ""}${onOnly ? " · on only" : ""}`
+			tail.push(
+				theme.fg(
+					"dim",
+					` /${filter}${filterEditing ? "▏" : ""}${onOnly ? " · on only" : ""}`,
+				),
 			);
-		const room = Math.max(2, height - detail.length);
+		const room = Math.max(2, height - tail.length);
 		page = room - 1;
-		const idx = list.lines.findIndex((l) => l.item?.key === focus);
+		const longest = Math.max(
+			0,
+			...list.lines.map((l) => (l.row ? visibleWidth(l.row.id) : 0)),
+		);
+		const idW = Math.max(16, Math.min(longest + 2, width - 26));
+		const at = list.lines.findIndex((l) =>
+			draft ? l.block === "input" : l.key === focus,
+		);
 		scroll = Math.min(scroll, Math.max(0, list.lines.length - room));
-		if (idx <= scroll) scroll = Math.max(0, idx - 1);
-		if (idx >= scroll + room) scroll = idx - room + 1;
-		const clipped = list.lines.length > room;
+		if (at >= 0 && at <= scroll) scroll = Math.max(0, at - 1);
+		if (at >= scroll + room) scroll = at - room + 1;
 		let slice = list.lines.slice(scroll, scroll + room);
-		if (scroll > 0 && !slice[0]?.header) {
-			const p = slice[0]!.p,
-				header = list.lines.find((l) => l.header && l.p === p)!;
+		// Keep the provider visible when its header scrolled away.
+		if (scroll > 0 && slice[0] && slice[0].block !== "header") {
+			const p = slice[0].p;
+			const header = list.lines.find(
+				(l) => l.block === "header" && l.p === p,
+			)!;
 			slice = [header, ...slice.slice(1)];
 		}
 		const lines = slice.map((l) =>
-			paintLine(
-				l,
-				focus,
-				width,
-				l.header && clipped
-					? ` · ${scroll + 1}–${Math.min(list.lines.length, scroll + room)}/${
-							list.lines.length
-					  }`
-					: ""
-			)
+			paint(l, !draft && l.key === focus, width, idW),
 		);
-		if (row?.reason === "not-on-proxy" && lines.length < room - 2)
-			return takeSlice([...lines, "", ...detail], 0, height);
-		return [...takeSlice(lines, 0, room), ...detail].slice(0, height);
+		return [...takeSlice(lines, 0, room), ...tail].slice(0, height);
+	}
+
+	// ---------------------------------------------------------------- input
+	function openRule(kind: RuleDraft["kind"], edit = false) {
+		const l = current();
+		if (!l) return;
+		draft = {
+			p: l.p,
+			kind: edit && l.rule ? l.rule.kind : kind,
+			text: edit && l.rule ? l.rule.pattern : "",
+			original: edit ? l.rule : undefined,
+		};
+		folded.delete(l.p.name);
+	}
+	function ruleInput(k: string) {
+		const d = draft!;
+		if (matchesKey(k, "escape")) draft = undefined;
+		else if (matchesKey(k, "enter")) {
+			if (issue()) return true;
+			const p = d.p;
+			stageRule(cfg, p, d);
+			draft = undefined;
+			changed();
+			moveTo(itemKey(p, "Rules", d.kind + d.text.trim()));
+		} else if (matchesKey(k, "tab") || matchesKey(k, "shift+tab"))
+			d.kind = d.kind === "include" ? "exclude" : "include";
+		else if (matchesKey(k, "backspace")) d.text = d.text.slice(0, -1);
+		else if (printable(k) && k !== " ") d.text += k;
+		rebuild();
+		return true;
+	}
+	function narrow() {
+		rebuild();
+		scroll = 0;
 	}
 	function handleInput(k: string): boolean | Promise<boolean> {
-		const i = current();
-		if (alias) {
-			const f = alias;
-			if (matchesKey(k, "escape")) alias = undefined;
-			else if (matchesKey(k, "tab") || matchesKey(k, "shift+tab"))
-				f.field = f.field === "name" ? "pattern" : "name";
-			else if (matchesKey(k, "enter")) {
-				const { def, aliases, issue } = aliasProposal(cfg, getDiscovery(), f);
-				if (!issue) {
-					cfg.aliases = aliases;
-					alias = undefined;
-					changed();
-					target(f.p, (i) => i.alias?.name === def.name);
-				}
-			} else if (matchesKey(k, "backspace"))
-				f[f.field] = f[f.field].slice(0, -1);
-			else if (printable(k)) f[f.field] += k;
-			return true;
-		}
-		if (input) {
-			const { p, form } = input;
-			if (matchesKey(k, "escape")) input = undefined;
-			else if (matchesKey(k, "enter")) {
-				if (!ruleIssue(cfg, p, form)) {
-					stageRule(cfg, p, form);
-					input = undefined;
-					changed();
-					target(
-						p,
-						(i) =>
-							i.rule?.kind === form.kind && i.rule.pattern === form.text.trim()
-					);
-				}
-			} else if (matchesKey(k, "tab") || matchesKey(k, "shift+tab"))
-				form.field = form.field === "kind" ? "pattern" : "kind";
-			else if (matchesKey(k, "up")) form.field = "kind";
-			else if (matchesKey(k, "down")) form.field = "pattern";
-			else if (
-				form.field === "kind" &&
-				(matchesKey(k, "left") || matchesKey(k, "right"))
-			)
-				form.kind = form.kind === "include" ? "exclude" : "include";
-			else if (form.field === "pattern") {
-				if (matchesKey(k, "backspace")) form.text = form.text.slice(0, -1);
-				else if (printable(k)) form.text += k;
-			}
-			return true;
-		}
+		if (draft) return ruleInput(k);
 		if (filterEditing) {
 			if (matchesKey(k, "escape")) {
 				filter = "";
@@ -292,7 +275,6 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			narrow();
 			return true;
 		}
-		notice = "";
 		if (k === "N" || k === "D") return group(k === "D");
 		if (k === "/") {
 			filterEditing = true;
@@ -303,96 +285,72 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			narrow();
 			return true;
 		}
-		if (!i) return false;
-		if ((k === "=" && i.p.kind !== "unavailable") || (k === "e" && i.alias)) {
-			if (cfg.aliases === undefined) {
-				deps.onNotice?.(
-					"Alias import pending · r refresh with the live catalogue"
-				);
-				return true;
-			}
-			const original = k === "e" ? i.alias : undefined;
-			alias = {
-				p: i.p,
-				field: "name",
-				original: original?.name,
-				name: original?.name ?? "",
-				pattern: original?.pattern ?? "",
-			};
-			return true;
-		}
-		if (k === "d" && i.alias) {
-			cfg.aliases = cfg.aliases!.filter((a) => a.name !== i.alias!.name);
-			changed();
-			target(i.p, (i) => i.block === "Aliases");
-			return true;
-		}
-		if (i.p.kind !== "unavailable" && (k === "+" || (k === "e" && i.rule))) {
-			const original = k === "e" ? i.rule : undefined;
-			input = {
-				p: i.p,
-				form: {
-					original,
-					kind: original?.kind ?? "include",
-					text: original?.pattern ?? "",
-					field: "pattern",
-				},
-			};
-			return true;
-		}
-		if (k === "d" && i.rule && i.p.kind !== "unavailable") {
-			deletePattern(cfg, i.p, i.rule.kind, i.rule.index);
+		const l = current();
+		if (!l) return false;
+		if (k === "+") return openRule("include"), true;
+		if (k === "-") return openRule("exclude"), true;
+		if (l.block === "Rules" && (k === "e" || matchesKey(k, "enter")))
+			return openRule(l.rule!.kind, true), true;
+		if (l.block === "Rules" && (k === "d" || matchesKey(k, "delete"))) {
+			deletePattern(cfg, l.p, l.rule!.kind, l.rule!.index);
 			changed();
 			return true;
 		}
-		if (k === " " && i.row && i.p.kind !== "unavailable") {
-			const result = pressCheckbox(cfg, i.p, i.row);
-			if (result !== "blocked") {
-				changed();
-				if (result === "cleared")
-					notice =
-						"Hand mark cleared." +
-						(deps.isClean?.() ? " No changes left to save." : "");
-			}
+		if (l.block === "header" && (matchesKey(k, "enter") || k === " ")) {
+			if (folded.has(l.p.name)) folded.delete(l.p.name);
+			else folded.add(l.p.name);
+			rebuild();
 			return true;
 		}
-		const at = list.items.indexOf(i);
-		let n = at;
+		if (matchesKey(k, "left")) {
+			folded.add(l.p.name);
+			rebuild();
+			focus = itemKey(l.p, "header", "");
+			return true;
+		}
+		if (matchesKey(k, "right")) {
+			folded.delete(l.p.name);
+			rebuild();
+			return true;
+		}
+		if (k === " " && l.block === "model") {
+			if (pressCheckbox(cfg, l.p, l.row!) !== "blocked") changed();
+			return true;
+		}
+		const items = list.lines.filter(focusable);
+		const i = items.findIndex((x) => x.key === focus);
+		let n = i;
 		if (matchesKey(k, "up") || k === "k") n--;
 		else if (matchesKey(k, "down") || k === "j") n++;
 		else if (matchesKey(k, "pageUp")) n -= page;
 		else if (matchesKey(k, "pageDown")) n += page;
 		else if (matchesKey(k, "home")) n = 0;
-		else if (matchesKey(k, "end")) n = list.items.length - 1;
+		else if (matchesKey(k, "end")) n = items.length - 1;
 		else return false;
-		focus = list.items[Math.max(0, Math.min(n, list.items.length - 1))]?.key;
+		focus = items[Math.max(0, Math.min(n, items.length - 1))]?.key;
 		return true;
 	}
 	function hints(): KeyHint[] {
-		const i = current();
-		const labels = alias
-			? ["Tab field", alias.original ? "Enter edit" : "Enter add", "Esc cancel"]
-			: input
-			? ["Tab field", "←→ kind", "Enter add", "Esc cancel"]
+		const l = current();
+		const rule = ["+ include", "- exclude"];
+		const labels = draft
+			? [draft.original ? "↵ save" : "↵ add", "tab include/exclude", "esc cancel"]
 			: filterEditing
-			? ["Enter apply", "Esc clear"]
-			: [
-					...(i?.row && i.p.kind !== "unavailable"
-						? markOf(cfg, i.p, i.row.id) !== "follow"
+				? ["↵ apply", "esc clear"]
+				: l?.block === "Rules"
+					? ["e edit", "d delete", ...rule]
+					: l?.block === "header"
+						? ["←→ fold", ...rule]
+						: l?.row
 							? [
-									blocked(cfg, i.p, i.row)
-										? "Space clear mark"
-										: "Space follow rules",
-							  ]
-							: blocked(cfg, i.p, i.row)
-							? []
-							: ["Space on/off"]
-						: i?.rule || i?.alias
-						? ["e edit", "d delete item"]
-						: []),
-					...(i?.p.kind === "unavailable" ? [] : ["+ rule", "= alias"]),
-					i?.row || i?.alias || i?.rule ? "s save" : "r refresh",
-			  ];
+									...(markOf(cfg, l.p, l.row.id) !== "follow"
+										? ["space follow rules"]
+										: blocked(cfg, l.p, l.row)
+											? []
+											: ["space hand on/off"]),
+									...rule,
+								]
+							: rule;
 		return labels.map((s, priority) => ({
 			key: s.split(" ")[0]!,
 			label: s.slice(s.indexOf(" ") + 1),
@@ -403,23 +361,38 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		id: "models",
 		label: "Models",
 		focusItem({ provider, block, id }) {
-			if (block === "model") { filter = ""; onOnly = false; rebuild(); }
-			const p = list.providers.find(p => p.name === provider);
-			if (p) target(p, i => i.key === JSON.stringify([p.kind, provider, block, id]));
+			if (block === "model") {
+				filter = "";
+				onOnly = false;
+			}
+			const p = list.providers.find((p) => p.name === provider);
+			if (!p) return;
+			folded.delete(p.name);
+			moveTo(itemKey(p, block === "Aliases" ? "header" : block, id));
 		},
 		rebuild,
 		onActivate: rebuild,
-		examples: () => aliasExamples(cfg, getDiscovery()),
 		render,
 		handleInput,
 		hints,
-		inputActive: () => !!alias || !!input || filterEditing,
+		inputActive: () => !!draft || filterEditing,
 		help: () => ({
-			keys: ["↑/↓/k/j focus", "PgUp/PgDn page", "Home/End first/last item",
-				"/ filter ids", "o on only", "N new custom group", "D remove group with confirmation",
-				"Space set opposite or clear hand mark", "+ add rule", "= add alias", "e edit definition", "d delete definition",
-				"Tab/Shift+Tab editor field", "←/→ rule kind", "Enter stage", "Esc cancel"],
-			legend: "[x] available in /model",
+			keys: [
+				"↑/↓/k/j move",
+				"PgUp/PgDn page",
+				"Home/End first/last",
+				"Space hand on/off, again follows rules",
+				"+/- add include/exclude rule",
+				"e/d edit/delete rule",
+				"←/→ fold/open provider",
+				"/ filter ids",
+				"o on only",
+				"N/D new/delete custom group",
+				"Tab include/exclude while typing",
+				"Enter add",
+				"Esc cancel",
+			],
+			legend: "● on · ○ off · ⊕ rule on · ⊖ rule off · ✋ by hand",
 		}),
 	};
 }
