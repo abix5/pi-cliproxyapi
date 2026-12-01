@@ -31,14 +31,15 @@ On alias selection resolve locally and pin via the existing concrete-model switc
 The owner rejected the previous Models screen: no icons, almost no colour, clipped status text at 80 columns, aliases mixed into every provider block, and a full-screen rule form with prose ("Matches: 0 served models. If added: no net checkbox change."). The rework keeps the resolver, config and migration untouched and replaces only the presentation and editors:
 
 - **Five tabs**: 1 Models, 2 Aliases, 3 Usage, 4 Settings, 5 Diag. Aliases leave Models entirely.
-- **Icons, not words**, coloured through Pi's theme tokens (`success`, `error`, `warning`, `muted`, `dim`, `accent`): `●` on / `○` off, then the cause: `⊕ pattern` include, `⊖ pattern` exclude, `✋` hand mark (with the rule it beats or agrees with, dimmed), `← alias` the alias that picks this model, `⟲ kept · a running session uses it`, `⚠ not on proxy`, `⊘ gate` (provider off, unsupported API, owned by another group). No icon = follows rules, none matches. `❯` is the cursor (as on Usage); a background highlight is not used because `selectedBg` may resolve to the default background.
+- **Icons, not words**, coloured through Pi's theme tokens (`success`, `error`, `warning`, `muted`, `dim`, `accent`). The state circle comes first and reads by colour **and** shape (round 4, no emoji): `◉` accent = on by hand mark, `●` success = on by a rule, alias or kept session, `○` dim = off. Shape is the NO_COLOR / monochrome fallback. Then the causes: `⊕ pattern` include, `⊖ pattern` exclude (dimmed when a hand mark beats it), `← alias` the alias that picks this model, `⟲ kept · a running session uses it`, `⚠ not on proxy`, `⊘ gate`; a dim `manual` appears only when the hand mark is the row's only reason or the proxy/gate ignores it. No cause = follows rules, none match. `❯` (accent) is the cursor on every tab.
+- **Key caps** (round 4): every footer — tabs, rule line, alias form, help, unsaved modal — is one line of `cap label` pairs. The cap is Pi's `inverse` of ` key ` in the accent colour, bold; a theme without inverse output (plain tests, NO_COLOR) draws `[key]` instead, same width. Labels are dim. Tab hints come first, then `s` save (when dirty), `q` close, `?` help; at narrow widths hints are dropped from the lowest priority up and `?` is never dropped.
 - **Rules are a block of their own** under the provider header: the first rule line carries a dim `rules` label, rules are indented under it with their match counts, and a thin dim divider (`╶────`) closes the block before the models. The header names the rule count (`2 rules · 4/5 on`) or says `no rules`; a provider without rules has no block (owner feedback 2026-12-01, round 2).
 - **Rule rows** read `rules  ⊕ claude-*   5 models`. `+` / `-` anywhere in a provider open one inline line there; matching rows are highlighted with `▌` and drawn with the state they will have; `Tab` flips include/exclude; `Enter` stages, `Esc` drops. `e`/`d` edit/delete a focused rule. Errors are one short `✗` phrase.
-- **Space** toggles the focused model's hand mark (`✋`), independently of its rules, aliases and retention (owner feedback 2026-12-01, round 3): add if absent, remove if present. The mark is on only: on if hand-marked OR (include/alias/kept and not excluded); an exclude never turns a hand-marked model off. The row lists every reason side by side, e.g. `✋  ⊕ claude-*  ← latest/opus`, with an overridden exclude dimmed. Space never touches rules or aliases. Space/Enter on a header folds it, `←`/`→` fold/open.
+- **Space** toggles the focused model's hand mark (`◉`), independently of its rules, aliases and retention (owner feedback 2026-12-01, round 3): add if absent, remove if present. The mark is on only: on if hand-marked OR (include/alias/kept and not excluded); an exclude never turns a hand-marked model off. The row lists every reason side by side, e.g. `◉ claude-opus-5-5  ⊕ claude-*  ← latest/opus`, with an overridden exclude dimmed. Space never touches rules or aliases. Space/Enter on a header folds it, `←`/`→` fold/open.
 - When the focused row's cause is cut at the right edge, one dim `↳` line under the list spells it out in full.
 - The tab bar always shows `N models · M aliases`, or `on save: ±N model ±M alias` when dirty; `?` is a compact icon legend + keys.
 
-Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain text without colour.
+Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain text without colour, so key caps show their `[key]` fallback and `◉`/`●`/`○` show only their shape.
 
 #### Models · rules block per provider, then models
 
@@ -59,7 +60,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ space mark · + include · - exclude · ? help                                  │
+│ [space] mark  [+] include  [-] exclude  [q] close  [?] help                  │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -82,7 +83,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ ↵ add · tab include/exclude · esc cancel                                     │
+│ [↵] add  [tab] include/exclude  [esc] cancel                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -105,11 +106,11 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ ↵ add · tab include/exclude · esc cancel                                     │
+│ [↵] add  [tab] include/exclude  [esc] cancel                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Space on an off model · hand mark
+#### Space on an off model · hand mark ◉
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────── 1 unsaved ─╮
@@ -118,7 +119,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │   ▾ anthropic ────────────────────────────────────────────── 1 rule · 3/3 on │
 │    rules  ⊕ claude-opus-*                                           2 models │
 │    ╶──────────────────────────────────────────────────────────────────────── │
-│ ❯ ● claude-haiku-5-5  ✋                                                     │
+│ ❯ ◉ claude-haiku-5-5  manual                                                 │
 │   ● claude-opus-4-8   ⊕ claude-opus-*                                        │
 │   ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
 │   ▾ openai ─────────────────────────────────────────────── no rules · 1/1 on │
@@ -128,11 +129,11 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ space unmark · + include · - exclude · s save · ? help                       │
+│ [space] unmark  [+] include  [-] exclude  [s] save  [q] close  [?] help      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Space on an include-on model · hand mark beside the rule
+#### Space on an include-on model · ◉ beside the rule
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────── 1 unsaved ─╮
@@ -142,7 +143,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │    rules  ⊕ claude-opus-*                                           2 models │
 │    ╶──────────────────────────────────────────────────────────────────────── │
 │   ○ claude-haiku-5-5                                                         │
-│ ❯ ● claude-opus-4-8   ✋  ⊕ claude-opus-*                                    │
+│ ❯ ◉ claude-opus-4-8   ⊕ claude-opus-*                                        │
 │   ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
 │   ▾ openai ─────────────────────────────────────────────── no rules · 1/1 on │
 │   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
@@ -151,7 +152,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ space unmark · + include · - exclude · s save · ? help                       │
+│ [space] unmark  [+] include  [-] exclude  [s] save  [q] close  [?] help      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -162,7 +163,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag       /model: nothing yet │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │   ▾ anthropic ──────────────────────────────────────────── no rules · 0/0 on │
-│ ❯ ○ claude-opus-3-0  ✋  ⚠ not on proxy                                      │
+│ ❯ ○ claude-opus-3-0  manual  ⚠ not on proxy                                  │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -174,30 +175,30 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ space unmark · + include · - exclude · ? help                                │
+│ [space] unmark  [+] include  [-] exclude  [q] close  [?] help                │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### ? · Models icons and keys
+#### ? · Models circles, reasons and keys
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
 │ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ Icons                                Keys                                    │
-│  ● on in /model   ○ off              space  hand mark on / off               │
-│  ⊕ on by rule     ⊖ off by rule      + -    add include / exclude rule       │
-│  ✋ hand mark · keeps it on          e d    edit / delete focused rule       │
-│  ✋ ⊖ p  hand beats exclude p        ←→     fold / open provider             │
-│  ← a   alias a picks this one        / o    filter · on only                 │
-│  ⟲ kept for a running session        N D    new / delete custom group        │
-│  ⚠ not on proxy   ⊘ blocked          1-5 tabs · s save · r refresh · q close │
+│ Circles                              Keys                                    │
+│  ◉ on by hand (space)                space  hand mark on / off               │
+│  ● on by a rule, alias or kept       + -    add include / exclude rule       │
+│  ○ off                               e d    edit / delete focused rule       │
+│ Reasons                              ←→     fold / open provider             │
+│  ⊕ include       ⊖ exclude           / o    filter · on only                 │
+│  ← alias         ⟲ kept              N D    new / delete custom group        │
+│  ⚠ not on proxy  ⊘ blocked           1-5 tabs · s save · r refresh · q close │
 │                                                                              │
 │ Rules are globs: claude-* turns every Claude on, *haiku* keeps Haiku off.    │
-│ ✋ is independent of rules: it keeps a model on even if excluded.            │
+│ A hand mark ◉ is independent of rules and keeps a model on even if excluded. │
 │                                                                              │
 │                                                                              │
-│ ? or Esc back                                                                │
+│ [esc] back                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -220,7 +221,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ s save and close · d discard and close · Esc keep editing                    │
+│ [s] save and close  [d] discard and close  [esc] keep editing                │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -243,7 +244,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ a add · e edit · d delete · ? help                                           │
+│ [a] add  [e] edit  [d] delete  [q] close  [?] help                           │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -266,7 +267,7 @@ Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ ↵ add · tab next · esc cancel                                                │
+│ [↵] add  [tab] next  [esc] cancel                                            │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -282,7 +283,7 @@ Outside text entry Tab/Shift+Tab or 1–5 change tabs, `s` saves the shared draf
 
 1. Evaluate on one catalogue + draft snapshot (same resolver for saved registration). Provider disabled, unsupported API, incompatible/not-served ids and custom ownership remain gates: a hand mark never makes the proxy serve a model. If discovery fails without matching cache, show unavailable, not an empty provider; with matching cache show age. On missing marked rows allow clearing, not invented registration. On a blocked provider do not silently enable it.
 2. For each local alias consider compatible owned candidates matching its pattern; reject **all** exclude hits, even if the concrete id is manually on. Compare numeric captures as before (6.10 > 6.2), skip nonversions. Winner enables only that id via this alias; skip a blocked newest and try the next. With no winner show `nothing matches` plus reason (e.g. all excluded), register neither a placeholder nor the whole family. A disabled provider shows `provider off`.
-3. For each served concrete id: hand mark (on) > exclude > include OR alias winner OR kept > off. There is no hand-off; only rules turn models off. Show losing contributors, e.g. `● ✋ ⊖ *opus*`. An alias moving after Space or a pattern edit is a recomputed **result**, never an edit to its definition. A kept-only version remains available for running/resumed sessions while served and not blocked. Explain the resume consequence before manually opting out. Clearing the mark restores eligibility; don't erase binding history. No session rewrite or automatic switch.
+3. For each served concrete id: hand mark (on) > exclude > include OR alias winner OR kept > off. There is no hand-off; only rules turn models off. Show losing contributors, e.g. `◉ id  ⊖ *opus*`. An alias moving after Space or a pattern edit is a recomputed **result**, never an edit to its definition. A kept-only version remains available for running/resumed sessions while served and not blocked. Explain the resume consequence before manually opting out. Clearing the mark restores eligibility; don't erase binding history. No session rewrite or automatic switch.
 4. Space on an unmarked eligible row stores a hand mark (`on`), whatever its current state; Space on a marked row **always clears** it. Recompute the whole provider including alias fallback on each draft edit; two presses restore the original draft, dirty count and saved bytes.
 
 ### Config: one exception map, no rewritten 0.5.0 lists

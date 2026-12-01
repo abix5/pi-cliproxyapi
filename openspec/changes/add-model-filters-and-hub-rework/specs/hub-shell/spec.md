@@ -18,7 +18,7 @@ The hub SHALL show Models (1), Aliases (2), Usage (3), Settings (4), Diag (5), w
 - **THEN** the first two frames fit exactly; at 50 the notice fits
 
 ### Requirement: The frame explains state and available actions
-The upper border SHALL show save state, counted unsaved changes or actionable failure/cache age. Counts and previews SHALL distinguish saved availability from draft changes. Endpoint and credentials SHALL NOT occupy the header. The footer SHALL show keys applicable to the cursor; browse help explains close and navigation; during input only form controls apply. `?` SHALL show the common mental model (selection, rule precedence, aliases, session pinning and save boundary) plus current/global keys, fitting at 80×24. `?`, q or Esc SHALL dismiss help without acting on the underlying tab.
+The upper border SHALL show save state, counted unsaved changes or actionable failure/cache age. Counts and previews SHALL distinguish saved availability from draft changes. Endpoint and credentials SHALL NOT occupy the header. The footer SHALL show keys applicable to the cursor as key caps (the key drawn as an inverse accent cap, or `[key]` where the theme cannot draw inverse) followed by a dim label, on every tab, form, help and modal; at narrow widths it SHALL drop hints from the lowest priority up and SHALL always keep `?` outside text entry. Browse help explains close and navigation; during input only form controls apply. `?` SHALL show the common mental model (selection, rule precedence, aliases, session pinning and save boundary) plus current/global keys, fitting at 80×24. `?`, q or Esc SHALL dismiss help without acting on the underlying tab.
 
 #### Scenario: Dirty draft
 - **WHEN** adding a rule would enable three models
@@ -27,6 +27,10 @@ The upper border SHALL show save state, counted unsaved changes or actionable fa
 #### Scenario: Input owns keys
 - **WHEN** q, s, ?, a digit and Tab are typed in a form
 - **THEN** printable keys enter text, Tab acts inside the form (next alias field, or include/exclude on a rule line), and no global close, save, help or tab switch occurs
+
+#### Scenario: Key caps fit
+- **WHEN** the Models footer is rendered at 60 and 80 columns with a dirty draft
+- **THEN** each hint reads as a key cap plus label within the width, `[?] help` is present, and lower-priority hints such as close are dropped first
 
 #### Scenario: Contextual keys
 - **WHEN** a user opens help on Usage and presses q
