@@ -10,8 +10,8 @@ import {
 	addPattern,
 	deletePattern,
 	editPattern,
-	providerRows,
 } from "../src/ui-picker/mutate.ts";
+import { resolveSelection } from "../src/model-filter.ts";
 import type { ProviderEntry } from "../src/ui-picker/types.ts";
 
 const entry = (id: string) => ({
@@ -74,7 +74,7 @@ const anthropic: ProviderEntry = {
 	subtitle: "",
 };
 function row(f: Fixture, prov: ProviderEntry, id: string) {
-	const r = providerRows(f.cfg, prov, f.discovery).find((x) => x.id === id);
+	const r = resolveSelection(f.cfg, f.discovery)[prov.kind].get(prov.name)?.find((x) => x.id === id);
 	assert.ok(r, `no row for ${id}`);
 	return r;
 }

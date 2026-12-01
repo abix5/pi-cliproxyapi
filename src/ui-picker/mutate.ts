@@ -1,85 +1,7 @@
-// State mutations + read helpers shared by the picker UI.
-// Nothing in this module touches the rendering layer.
-
-
-import type {
-	CustomProviderModelConfig,
-	ModelFilterConfig,
-	ProxyConfig,
-} from "../config.ts";
-import type { Discovery } from "../fetch-models.ts";
-import {
-	MAX_PATTERN_LENGTH,
-	resolveSelection,
-	type SelectionRow,
-} from "../model-filter.ts";
-import type { CatalogIndex, ModelEntry, ProviderEntry } from "./types.ts";
-
-function toEntry(m: ModelEntry): CustomProviderModelConfig {
-	return {
-		id: m.id,
-		name: m.name,
-		contextWindow: m.contextWindow,
-		maxTokens: m.maxTokens,
-		reasoning: m.reasoning,
-		cost: m.cost,
-	};
-}
-
-export function attachModel(
-	cfg: ProxyConfig,
-	prov: ProviderEntry,
-	model: ModelEntry,
-): void {
-	if (prov.kind === "builtin") {
-		const cur = cfg.builtinProviders[prov.name] ?? {
-			enabled: true,
-			models: [],
-		};
-		const { enabled: _enabled, apiOverride, models, ...rest } = cur;
-		const set = new Set(models);
-		set.add(model.id);
-		// Same three leading keys as before; everything else on the entry
-		// (include / exclude patterns, unknown keys) is carried over.
-		cfg.builtinProviders[prov.name] = {
-			enabled: true,
-			apiOverride: apiOverride ?? null,
-			models: Array.from(set).sort(),
-			...rest,
-		};
-		return;
-	}
-	// custom \u2014 exclusive: remove from any other custom group first, every
-	// occurrence (a legacy file may list an id twice in one group).
-	for (const [slug, p] of Object.entries(cfg.customProviders)) {
-		if (slug === prov.name) continue;
-		if (p.models.some((mm) => mm.id === model.id))
-			p.models = p.models.filter((mm) => mm.id !== model.id);
-	}
-	const cur = cfg.customProviders[prov.name] ?? { api: prov.api, models: [] };
-	if (!cur.models.some((mm) => mm.id === model.id)) {
-		cur.models.push(toEntry(model));
-	}
-	cfg.customProviders[prov.name] = cur;
-}
-
-export function detachModel(
-	cfg: ProxyConfig,
-	prov: ProviderEntry,
-	modelId: string,
-): void {
-	if (prov.kind === "builtin") {
-		const cur = cfg.builtinProviders[prov.name];
-		if (!cur) return;
-		cur.models = (cur.models ?? []).filter((id) => id !== modelId);
-		// Patterns can still select models, so an include keeps it enabled.
-		cur.enabled = cur.models.length > 0 || (cur.include?.length ?? 0) > 0;
-		return;
-	}
-	const cur = cfg.customProviders[prov.name];
-	if (!cur) return;
-	cur.models = cur.models.filter((mm) => mm.id !== modelId);
-}
+// Local rule edits for the Models view.
+import type { ModelFilterConfig, ProxyConfig } from "../config.ts";
+import { MAX_PATTERN_LENGTH } from "../model-filter.ts";
+import type { CatalogIndex, ProviderEntry } from "./types.ts";
 
 export { apiCompatible } from "../apis.ts";
 
@@ -99,36 +21,6 @@ export function groupPoolByOwnedBy(
 	return Array.from(groups.entries())
 		.sort((a, b) => a[0].localeCompare(b[0]))
 		.map(([label, arr]) => ({ label, ids: arr }));
-}
-
-/**
- * Substring filter over model id + display name (case-insensitive). Empty
- * query returns the input untouched. Used by the pool filter box.
- */
-export function filterModelIds(
-	ids: string[],
-	catalog: CatalogIndex,
-	query: string,
-): string[] {
-	const q = query.trim().toLowerCase();
-	if (!q) return ids;
-	return ids.filter((id) => {
-		if (id.toLowerCase().includes(q)) return true;
-		const name = catalog.byId.get(id)?.name;
-		return name ? name.toLowerCase().includes(q) : false;
-	});
-}
-
-// --------------------------------------------------------------------------- filters
-
-/** The rows the resolver returns for one provider of the draft. */
-export function providerRows(
-	cfg: ProxyConfig,
-	prov: Pick<ProviderEntry, "kind" | "name">,
-	discovery: Discovery,
-): SelectionRow[] {
-	const sel = resolveSelection(cfg, discovery);
-	return (prov.kind === "builtin" ? sel.builtin : sel.custom).get(prov.name) ?? [];
 }
 
 function filterEntry(
