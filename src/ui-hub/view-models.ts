@@ -364,7 +364,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 										? ["space unmark"]
 										: blocked(cfg, l.p, l.row)
 											? []
-											: ["space mark"]),
+											: ["space mark  "]), // as wide as "unmark": the footer never shifts
 									...rule,
 								]
 							: rule;

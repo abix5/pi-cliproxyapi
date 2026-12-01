@@ -5,6 +5,8 @@ import { loadConfig, type ProxyConfig } from "../src/config.ts";
 import type { Discovery, DiscoveryModelEntry } from "../src/fetch-models.ts";
 import { buildModelsView } from "../src/ui-hub/view-models.ts";
 import { buildAliasesView } from "../src/ui-hub/view-aliases.ts";
+import { buildHub } from "../src/ui-hub/hub.ts";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const theme = { fg: (_: string, s: string) => s, bold: (s: string) => s };
 const ids = (...list: string[]) => list.map((id) => ({ id }) as DiscoveryModelEntry);
@@ -180,5 +182,23 @@ await test("the circle's colour and shape tell hand-on from rule-on and off, wit
 	assert.match(s, /<dim>○<\/dim> /, "off is dim");
 	const plainText = s.replace(/<\/?[a-z]+>/g, "");
 	assert.match(plainText, /◉ gpt-6-luna +manual/, "hand-only rows say manual so they read without colour");
+});
+await test("the footer never shifts when Space toggles mark/unmark or the draft becomes dirty", () => {
+	const f = fixture();
+	const hub = buildHub({ ...f, theme, ctx: {} as ExtensionCommandContext, pi: {} as ExtensionAPI, tui: { rows: 24, requestRender() {} }, done() {} });
+	const footer = () => plain(hub.render(80).at(-2)!);
+	const cols = (line: string) => ["[+]", "[-]", "[q]", "[?]"].map((k) => line.indexOf(k));
+	// Rule-on, unmarked, clean: [space] mark.
+	hub.handleInput("\x1b[H");
+	for (let i = 0; i < 3; i++) hub.handleInput("j"); // claude-fable-5-2
+	const before = footer();
+	assert.match(before, /\[space\] mark /);
+	hub.handleInput(" ");
+	const after = footer();
+	assert.match(after, /\[space\] unmark/);
+	assert.match(after, /\[s\] save/);
+	assert.deepEqual(cols(after), cols(before), `${before}\n${after}`);
+	hub.handleInput("j");
+	assert.deepEqual(cols(footer()), cols(before), "a marked neighbour row keeps the same columns");
 });
 done("hub-models-ui");

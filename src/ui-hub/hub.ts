@@ -420,13 +420,14 @@ export function buildHub(
 					)
 				: active().render(w, h - 1);
 		const typing = active().inputActive?.() ?? false;
-		// Tab keys first, then save, close and help; `?` is never dropped.
+		// Tab keys first, then close and help; `?` is never dropped. `s save`
+		// comes last so its appearing on the first edit shifts nothing.
 		const global: KeyHint[] = typing
 			? []
 			: [
-					...(dirty ? [{ key: "s", label: "save", priority: 50 }] : []),
 					{ key: "q", label: "close", priority: 90 },
 					{ key: "?", label: "help", priority: -1 },
+					...(dirty ? [{ key: "s", label: "save", priority: 50 }] : []),
 				];
 		const controls = keyBar(
 			theme,

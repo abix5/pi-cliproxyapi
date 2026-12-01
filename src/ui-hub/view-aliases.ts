@@ -202,7 +202,7 @@ export function buildAliasesView(deps: AliasesViewDeps): AliasesView {
 	}
 	function hints(): KeyHint[] {
 		const labels = form
-			? [form.original ? "↵ save" : "↵ add", "tab next", ...(form.field === "provider" ? ["←→ provider"] : []), "esc cancel"]
+			? [form.original ? "↵ save" : "↵ add", "tab next", "esc cancel", ...(form.field === "provider" ? ["←→ provider"] : [])]
 			: cfg.aliases === undefined
 				? []
 				: aliases().length
