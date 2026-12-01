@@ -266,6 +266,15 @@ await test("with on-only, a model the typed exclude would turn off stays visible
 	t.key("\x1b");
 	assert.match(t.text(), /● claude-fable-5-2/);
 	t.key("-", ..."claude-fable-5-2", "\r");
-	assert.doesNotMatch(t.text(), /claude-fable-5-2  /, "after Enter on-only applies again");
+	assert.doesNotMatch(t.text(), /[●○◉] claude-fable-5-2/, "after Enter on-only applies again");
+});
+await test("a pasted pattern with an inner space cannot stage", () => {
+	const t = models();
+	const before = structuredClone(t.f.cfg);
+	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6-luna" });
+	t.key("+", "gpt- 2", "\r");
+	assert.match(t.text(), /✗ no spaces/);
+	assert.ok(t.v.inputActive?.(), "the line stays open after Enter");
+	assert.deepEqual(t.f.cfg, before);
 });
 done("hub-models-ui");
