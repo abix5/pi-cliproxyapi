@@ -361,18 +361,18 @@ await test("Activating a model of a built-in provider with an unsupported API ov
 
 // ---- "Patterns are edited in a rules panel" scenarios ----------------------
 
-await test("Add an include pattern (enables the provider)", () => {
+await test("Add an include pattern without enabling a disabled provider", () => {
 	const f = fixture();
 	f.cfg.builtinProviders.anthropic = { enabled: false, models: [] };
 	assert.deepEqual(addPattern(f.cfg, anthropic, "include", "claude-opus-*"), {
 		kind: "added",
 	});
 	const p = f.cfg.builtinProviders.anthropic!;
-	assert.equal(p.enabled, true);
+	assert.equal(p.enabled, false);
 	assert.deepEqual(p.include, ["claude-opus-*"]);
 	assert.equal(
 		state(row(f, anthropic, "claude-opus-5-6")),
-		"on include claude-opus-*",
+		"off include claude-opus-*",
 	);
 });
 
@@ -438,23 +438,6 @@ await test("Edit a pattern re-evaluates the rows", () => {
 		"on include claude-sonnet-*",
 	);
 	assert.equal(state(row(f, anthropic, "claude-opus-5-6")), "off none");
-});
-
-await test("No patterns yet", () => {
-	const f = fixture();
-	const v = buildModelsView({
-		tui: { requestRender() {} },
-		theme: { fg: (_: string, s: string) => s, bold: (s: string) => s },
-		ctx: {} as ExtensionCommandContext,
-		cfg: f.cfg,
-		getDiscovery: () => f.discovery,
-	});
-	v.handleInput("l"); // anthropic → corp-a, which has no patterns
-	const lines = v.render(80, 12);
-	const rules = lines.filter((l) => l.includes("none yet"));
-	assert.equal(rules.length, 1);
-	assert.match(rules[0]!, /none yet/);
-	assert.ok(!lines.some((l) => /match$/.test(l.trimEnd())));
 });
 
 done("models-flip");

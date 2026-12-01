@@ -17,7 +17,9 @@ import { buildHub } from "../src/ui-hub/hub.ts";
 import { buildModelsView } from "../src/ui-hub/view-models.ts";
 import { writeFileSync } from "node:fs";
 
+let fetchCalls = 0;
 globalThis.fetch = async () => {
+	fetchCalls++;
 	throw Error("offline test");
 };
 
@@ -257,5 +259,58 @@ await test("range, sticky provider context and confirmed group controls", async 
 	assert.ok(f.cfg.customProviders["new-group"]);
 	await t.key("D");
 	assert.equal(f.cfg.customProviders["new-group"], undefined);
+});
+const right = "\x1b[C",
+	tab = "\t";
+await test("blank provider rule editor compares raw hits with net selection and alias fallback", () => {
+	const f = compact();
+	delete f.cfg.builtinProviders.anthropic!.include;
+	const h = screen(f);
+	h.key(down, "+");
+	assert.match(h.text(), /Pattern +▏/);
+	const calls = fetchCalls;
+	h.key("claude-opus-*");
+	assert.match(
+		h.text("02-include"),
+		/2 served models.*1 more checkbox on[\s\S]*already on by latest\/opus/
+	);
+	assert.equal(fetchCalls, calls);
+	assert.equal(f.cfg.builtinProviders.anthropic!.include, undefined);
+	h.key(enter);
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.include, [
+		"claude-opus-*",
+	]);
+	const exclude = screen(f);
+	exclude.key("+", tab, right, tab);
+	assert.match(exclude.text(), /\[Exclude\][\s\S]*Pattern +▏/);
+	exclude.key("*5-5");
+	assert.match(
+		exclude.text("03-exclude"),
+		/2 served models.*1 fewer checkbox on[\s\S]*latest\/opus would move to claude-opus-4-8/
+	);
+	exclude.key(esc);
+	assert.equal(f.cfg.builtinProviders.anthropic!.exclude, undefined);
+});
+await test("empty, duplicate and oversized rules cannot stage; exact, future, edit, delete stay provider-local", () => {
+	const f = compact();
+	const g = f.cfg.builtinProviders.openai!,
+		h = screen(f);
+	h.key(end, "+", enter);
+	assert.match(h.text(), /type a model name/);
+	h.key("z".repeat(129), enter);
+	assert.match(h.text(), /128/);
+	h.key(esc, "+", "never", enter);
+	assert.deepEqual(g.include, ["never"]);
+	h.key("+", "never", enter);
+	assert.match(h.text(), /already exists/);
+	h.key(esc, "e", tab, right, tab, enter);
+	assert.deepEqual(g.exclude, ["never"]);
+	h.key("d");
+	assert.deepEqual(g.exclude, []);
+	h.key("+", "gpt-6.1-sol", enter);
+	assert.deepEqual(g.include, ["gpt-6.1-sol"]);
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.include, [
+		"claude-opus-*",
+	]);
 });
 done("models-view");

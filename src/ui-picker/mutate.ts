@@ -262,7 +262,7 @@ function ensureEntry(
 	prov: ProviderEntry,
 ): ModelFilterConfig {
 	if (prov.kind === "builtin") {
-		cfg.builtinProviders[prov.name] ??= { enabled: false, models: [] };
+		cfg.builtinProviders[prov.name] ??= { enabled: true, models: [] };
 		return cfg.builtinProviders[prov.name]!;
 	}
 	cfg.customProviders[prov.name] ??= { api: prov.api, models: [] };
@@ -272,7 +272,7 @@ function ensureEntry(
 /**
  * Add an include / exclude pattern. Empty text cancels, a pattern the list
  * already holds leaves it unchanged, one over MAX_PATTERN_LENGTH is rejected.
- * An include on a built-in provider enables it.
+ * An explicitly disabled provider remains disabled.
  */
 export function addPattern(
 	cfg: ProxyConfig,
@@ -286,8 +286,6 @@ export function addPattern(
 	const list = entry[kind] ?? [];
 	if (list.includes(checked)) return { kind: "unchanged" };
 	entry[kind] = [...list, checked];
-	if (kind === "include" && prov.kind === "builtin")
-		cfg.builtinProviders[prov.name]!.enabled = true;
 	return { kind: "added" };
 }
 
@@ -306,8 +304,6 @@ export function editPattern(
 	if (index < 0 || index >= list.length) return { kind: "unchanged" };
 	if (list.includes(checked)) return { kind: "unchanged" };
 	entry[kind] = list.map((p, i) => (i === index ? checked : p));
-	if (kind === "include" && prov.kind === "builtin")
-		cfg.builtinProviders[prov.name]!.enabled = true;
 	return { kind: "edited" };
 }
 

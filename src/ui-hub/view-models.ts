@@ -127,18 +127,15 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				issue = ruleIssue(cfg, p, form),
 				copy = structuredClone(cfg);
 			if (!issue) stageRule(copy, p, form);
-			const d = getDiscovery(),
-				rows = (s: typeof list.sel) =>
-					(p.kind === "builtin" ? s.builtin : s.custom).get(p.name) ?? [];
+			const d = getDiscovery();
 			return renderRuleForm(
-				deps.theme,
 				width,
 				height,
-				p.name,
+				p,
 				form,
 				issue,
-				rows(list.sel),
-				rows(resolveSelection(copy, d)),
+				list.sel,
+				resolveSelection(copy, d),
 				new Set(
 					p.kind === "builtin"
 						? list.catalog.builtinModelIds.get(p.name)
@@ -235,7 +232,9 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 							i.rule?.kind === form.kind && i.rule.pattern === form.text.trim()
 					);
 				}
-			} else if (matchesKey(k, "up")) form.field = "kind";
+			} else if (matchesKey(k, "tab") || matchesKey(k, "shift+tab"))
+				form.field = form.field === "kind" ? "pattern" : "kind";
+			else if (matchesKey(k, "up")) form.field = "kind";
 			else if (matchesKey(k, "down")) form.field = "pattern";
 			else if (
 				form.field === "kind" &&
@@ -270,13 +269,13 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			return true;
 		}
 		if (!i) return false;
-		if (k === "i" || k === "x" || (k === "e" && i.rule)) {
+		if (k === "+" || (k === "e" && i.rule)) {
 			const original = k === "e" ? i.rule : undefined;
 			input = {
 				p: i.p,
 				form: {
 					original,
-					kind: original?.kind ?? (k === "x" ? "exclude" : "include"),
+					kind: original?.kind ?? "include",
 					text: original?.pattern ?? "",
 					field: "pattern",
 				},

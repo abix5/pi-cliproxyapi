@@ -153,7 +153,7 @@ await test("Settings uses saved connection on refresh, preserves expressions and
 		keys(h, enter, "t");
 		await pause();
 		assert.match(render(h, "tested-success"), /catalogue answered/);
-		keys(h, "1", "i", "one", enter, "3");
+		keys(h, "1", "+", "one", enter, "3");
 		keys(h, down);
 		type(h, "$HUB_TEST_KEY");
 		keys(h, down, down);

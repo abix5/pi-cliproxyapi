@@ -128,7 +128,7 @@ await test("Tab cycles both ways and help returns without acting", () => {
 });
 await test("concrete bounded diff; only explicit discard closes a dirty draft", () => {
 	const h = hub();
-	for (let i = 0; i < 6; i++) for (const k of ["i", `z${i}`, "\r"]) h.key(k);
+	for (let i = 0; i < 6; i++) for (const k of ["+", `z${i}`, "\r"]) h.key(k);
 	assert.match(h.render()[0]!, /6 unsaved/);
 	assert.match(h.render()[1]!, /on save:/);
 	h.key("q");
@@ -146,7 +146,7 @@ await test("concrete bounded diff; only explicit discard closes a dirty draft", 
 });
 await test("dirty save and close applies once and persists the rule", async () => {
 	const h = hub();
-	for (const key of ["i", "z-*", "\r", "q", "s"]) h.key(key);
+	for (const key of ["+", "z-*", "\r", "q", "s"]) h.key(key);
 	await new Promise((r) => setImmediate(r));
 	assert.equal(h.closes(), 1);
 	assert.ok(loadConfig().customProviders.alpha?.include?.includes("z-*"));
@@ -400,7 +400,7 @@ function diagRender(h: ReturnType<typeof buildHub>, name: string) {
 await test("command opens matching 4:40 cache and refresh replaces cached catalogue", async () => {
 	await openOffline(true, async (h) => {
 		assert.match(plain(h.render(80)[0]!), /cache.*4:40/);
-		for (const k of ["i", "future-*", "\r"])
+		for (const k of ["+", "future-*", "\r"])
 			h.handleInput(k);
 		h.handleInput("4");
 		assert.match(diagRender(h, "cached"), /Catalogue[^\n]*cache[^\n]*4:40/);
@@ -619,7 +619,7 @@ if (process.env.HUB_RENDER_DIR) {
 	dump("help");
 	h.key("q");
 	for (let i = 0; i < 6; i++)
-		for (const k of ["i", `demo-${i}`, "\r"]) h.key(k);
+		for (const k of ["+", `demo-${i}`, "\r"]) h.key(k);
 	h.key("q");
 	dump("close");
 }
