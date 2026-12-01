@@ -109,7 +109,7 @@ await test("alias provider follows the pattern until ←/→ picks one", () => {
 	key("\x1b");
 	assert.deepEqual(f.cfg.aliases, []);
 });
-await test("Space pins an off model, unpins it, and never turns a rule-on model off", () => {
+await test("Space toggles the hand mark on any model, whatever its rules", () => {
 	const t = models();
 	const before = structuredClone(t.f.cfg);
 	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6-luna" });
@@ -117,17 +117,20 @@ await test("Space pins an off model, unpins it, and never turns a rule-on model 
 	assert.deepEqual(t.f.cfg.builtinProviders.openai!.manual, { "gpt-6-luna": "on" });
 	assert.match(t.text(), /❯ ● gpt-6-luna +✋/);
 	t.key(" ");
-	assert.deepEqual(t.f.cfg, before, "second press removes the pin byte-for-byte");
+	assert.deepEqual(t.f.cfg, before, "second press removes the mark byte-for-byte");
 	t.v.focusItem({ provider: "anthropic", block: "model", id: "claude-sonnet-5-5" });
 	t.key(" ");
-	assert.deepEqual(t.f.cfg, before, "an include-on model cannot be turned off by hand");
-	assert.match(t.text(), /on by ⊕ claude-\* — edit the rule to change/);
-	t.key("j");
-	assert.doesNotMatch(t.text(), /edit the rule to change/, "the hint is one-shot");
-	assert.ok(!t.v.hints().some((h) => h.key === "space"), "no space hint on a rule-on row");
+	assert.deepEqual(t.f.cfg.builtinProviders.anthropic!.manual!["claude-sonnet-5-5"], "on", "a rule-on model takes a hand mark too");
+	assert.match(t.text(), /❯ ● claude-sonnet-5-5 +✋  ⊕ claude-\*/, "both reasons side by side");
+	assert.ok(t.v.hints().some((h) => h.key === "space" && /unmark/.test(h.label)));
+	t.key(" ");
+	assert.deepEqual(t.f.cfg, before);
+	assert.match(t.text(), /❯ ● claude-sonnet-5-5 +⊕ claude-\*/);
+	assert.ok(t.v.hints().some((h) => h.key === "space" && /mark/.test(h.label)));
+	assert.doesNotMatch(t.text(), /edit the rule/);
 });
 
-await test("a pin beats an exclude; an alias-on model explains instead of toggling", () => {
+await test("a hand mark beats an exclude; an alias-on model takes a mark and shows every reason", () => {
 	const f = fixture();
 	f.cfg.aliases = [{ name: "latest/sol", provider: "openai", pattern: "gpt-*-sol" }];
 	const t = models(f);
@@ -135,8 +138,12 @@ await test("a pin beats an exclude; an alias-on model explains instead of toggli
 	const before = structuredClone(f.cfg);
 	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6.1-sol" });
 	t.key(" ");
+	assert.deepEqual(f.cfg.builtinProviders.openai!.manual, { "gpt-6.1-sol": "on" });
+	assert.match(t.text(), /❯ ● gpt-6.1-sol +✋  ← latest\/sol/);
+	t.key(" ");
 	assert.deepEqual(f.cfg, before);
-	assert.match(t.text(), /on by ← latest\/sol — edit the alias to change/);
+	f.cfg.builtinProviders.anthropic!.include = ["claude-*", "*opus*"];
+	assert.match(t.text(), /● claude-opus-5-5 +✋  ⊕ claude-\* \*opus\*/, "every matching rule is listed");
 });
 
 await test("each provider's rules sit in their own block, apart from the models", () => {

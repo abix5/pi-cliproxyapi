@@ -130,7 +130,8 @@ await test("concrete bounded diff; only explicit discard closes a dirty draft", 
 	const h = hub();
 	for (let i = 0; i < 6; i++) for (const k of ["+", `z${i}`, "\r"]) h.key(k);
 	assert.match(h.render()[0]!, /6 unsaved/);
-	assert.match(h.render()[1]!, /on save:/);
+	assert.match(h.render()[1]!, /save: \+\d+ \w+/);
+	assert.doesNotMatch(h.render()[1]!, /…/, "the after-save summary fits beside five tabs");
 	h.key("q");
 	h.key("q");
 	assert.equal(h.closes(), 0);

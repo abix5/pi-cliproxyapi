@@ -418,8 +418,13 @@ for (const shape of ["absent", "empty"] as const) await test(`Space/save/reopen/
 	const before = readFileSync(CONFIG_PATH, "utf8");
 	const h = screen(f);
 	h.key("/", "claude-opus-5-5", enter, " ");
-	assert.deepEqual(f.cfg.builtinProviders.anthropic, shape === "empty" ? {} : undefined, "alias-on: Space cannot turn it off");
-	assert.match(h.text(), /on by ← latest\/opus — edit the alias to change/);
+	assert.deepEqual(f.cfg.builtinProviders.anthropic, {
+		...(shape === "empty" ? { preserveEmpty: true } : {}),
+		manual: { "claude-opus-5-5": "on" },
+	}, "an alias-on model takes a hand mark too");
+	assert.match(h.text(), /❯ ● claude-opus-5-5 +✋  ← latest\/opus/);
+	h.key(" ");
+	assert.deepEqual(f.cfg.builtinProviders.anthropic, shape === "empty" ? {} : undefined);
 	h.key("/", esc, "/", "claude-haiku-5-5", enter, " ");
 	assert.deepEqual(f.cfg.builtinProviders.anthropic, {
 		...(shape === "empty" ? { preserveEmpty: true } : {}),
@@ -441,7 +446,7 @@ for (const shape of ["absent", "empty"] as const) await test(`Space/save/reopen/
 	assert.deepEqual(h2.picker.get("anthropic"), ["claude-opus-5-5"]);
 	assert.equal(readFileSync(CONFIG_PATH, "utf8"), before);
 });
-await test("Space pins and unpins an off row; an include-on row only explains; dirty-close names staged changes", () => {
+await test("Space marks and unmarks any row; dirty-close names staged changes", () => {
 	const f = compact(),
 		prior = structuredClone(f.cfg),
 		h = screen(f);
@@ -458,21 +463,23 @@ await test("Space pins and unpins an off row; an include-on row only explains; d
 	});
 	assert.match(
 		h.text("05-pin"),
-		/1 unsaved[\s\S]*❯ ● claude-haiku-5-5 +✋[\s\S]*space unpin/
+		/1 unsaved[\s\S]*❯ ● claude-haiku-5-5 +✋[\s\S]*space unmark/
 	);
 	h.key(" ");
 	assert.deepEqual(f.cfg, prior);
-	assert.match(h.text(), /saved ─╮[\s\S]*❯ ○ claude-haiku-5-5 *│[\s\S]*space pin on/);
+	assert.match(h.text(), /saved ─╮[\s\S]*❯ ○ claude-haiku-5-5 *│[\s\S]*space mark/);
 	h.key(down, " ");
-	assert.deepEqual(f.cfg, prior, "Space never turns an include-on model off");
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.manual, { "claude-opus-4-8": "on" });
 	assert.match(
 		h.text("13-rule-on"),
-		/saved ─╮[\s\S]*❯ ● claude-opus-4-8 +⊕ claude-opus-\*[\s\S]*on by ⊕ claude-opus-\* — edit the rule to change/
+		/1 unsaved[\s\S]*❯ ● claude-opus-4-8 +✋  ⊕ claude-opus-\*[\s\S]*space unmark/
 	);
+	h.key(" ");
+	assert.deepEqual(f.cfg, prior);
 	h.key("k", " ", "-", "*haiku*", enter, "q");
 	assert.match(
 		h.text("10-close"),
-		/2 unsaved[\s\S]*claude-haiku-5-5: follow rules → pinned on by hand[\s\S]*Rules: add exclude \*haiku\*/
+		/2 unsaved[\s\S]*claude-haiku-5-5: follow rules → on by hand[\s\S]*Rules: add exclude \*haiku\*/
 	);
 });
 await test("Space uses literal ids: save only changes the targeted mark on legacy, excluded and unmatched rows", async () => {
@@ -496,7 +503,7 @@ await test("Space uses literal ids: save only changes the targeted mark on legac
 		["p*z", "follow"],
 		["glm-5", "on"],
 		["unclaimed", "on"],
-		["pz", undefined], // on by the include: Space changes nothing
+		["pz", "on"], // on by the include: Space adds an independent hand mark
 	] as const) {
 		const cfg = loadConfig(),
 			before = structuredClone(cfg);
@@ -516,7 +523,7 @@ await test("Space uses literal ids: save only changes the targeted mark on legac
 			);
 	}
 });
-await test("kept-only Space explains instead of opting out; an exclude drops it without erasing the binding; gates never enable a provider", () => {
+await test("kept-only Space marks and unmarks; an exclude drops it without erasing the binding; gates never enable a provider", () => {
 	const f = compact(),
 		id = "claude-haiku-5-5",
 		kept = [{ provider: "anthropic", id, alias: "latest/old" }];
@@ -525,8 +532,10 @@ await test("kept-only Space explains instead of opting out; an exclude drops it 
 	assert.match(h.text(), /● claude-haiku-5-5 +⟲ kept · a running session uses it/);
 	const prior = structuredClone(f.cfg);
 	h.key(" ");
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.manual, { [id]: "on" });
+	assert.match(h.text(), /● claude-haiku-5-5 +✋  ⟲ kept/);
+	h.key(" ");
 	assert.deepEqual(f.cfg, prior);
-	assert.match(h.text(), /on: ⟲ kept for a running session — an exclude rule drops it/);
 	h.key("-", id, enter);
 	assert.deepEqual(f.cfg.builtinProviders.anthropic!.exclude, [id]);
 	assert.deepEqual(previewBindings(f.discovery, f.cfg), kept);
