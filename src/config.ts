@@ -95,7 +95,9 @@ export function migrateLegacyConfig(
 }
 
 /** Optional glob filters over the discovered catalogue (see src/model-filter.ts). */
+export type ManualMark = "on" | "off" | "follow";
 export interface ModelFilterConfig {
+	manual?: Record<string, ManualMark>;
 	/** Register catalogue models matching any of these patterns. */
 	include?: string[];
 	/** Never register a pattern-selected model matching any of these. */
@@ -127,6 +129,34 @@ export interface CustomProviderModelConfig {
 export interface CustomProviderConfig extends ModelFilterConfig {
 	api: Api;
 	models: CustomProviderModelConfig[];
+}
+
+type MarkProvider = ModelFilterConfig & { models: (string | CustomProviderModelConfig)[] };
+
+function legacyIds(provider: MarkProvider): Set<string> {
+	return new Set(Array.isArray(provider.models) ? provider.models.map(m => typeof m === "string" ? m : m?.id) : []);
+}
+
+/** Read only own literal keys; prototype names and glob characters are ordinary ids. */
+export function manualMark(provider: MarkProvider, id: string, listed = legacyIds(provider).has(id)): ManualMark {
+	return provider.manual && Object.hasOwn(provider.manual, id) ? provider.manual[id]! : listed ? "on" : "follow";
+}
+
+export function setManualMark(provider: MarkProvider, id: string, mark: ManualMark): void {
+	const manual = { ...provider.manual, [id]: mark };
+	if (mark === (legacyIds(provider).has(id) ? "on" : "follow")) delete manual[id];
+	if (Object.keys(manual).length) provider.manual = manual;
+	else delete provider.manual;
+}
+
+function normalizeManual(provider: MarkProvider): void {
+	if (!Object.hasOwn(provider, "manual")) return;
+	const listed = legacyIds(provider);
+	const raw = provider.manual;
+	const deviations = Object.entries(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {})
+		.filter(([id, mark]) => (mark === "off" || mark === "on" || mark === "follow") && mark !== (listed.has(id) ? "on" : "follow"));
+	if (deviations.length) provider.manual = Object.fromEntries(deviations);
+	else delete provider.manual;
 }
 
 export interface LocalAlias {
@@ -283,7 +313,7 @@ function writeConfigDocument(out: unknown): void {
  * at least one pattern, so saving never adds the keys to a provider without
  * patterns. Key order of everything else is kept; `cfg` is not mutated.
  */
-function withoutEmptyFilters<T extends ModelFilterConfig>(
+function withoutEmptyFilters<T extends MarkProvider>(
 	providers: Record<string, T>,
 ): Record<string, T> {
 	// Object.fromEntries defines own properties, so a provider named
@@ -292,6 +322,7 @@ function withoutEmptyFilters<T extends ModelFilterConfig>(
 		Object.entries(providers).map(([name, entry]) => {
 			if (!entry || typeof entry !== "object") return [name, entry];
 			const copy: T = { ...entry };
+			normalizeManual(copy);
 			for (const key of ["include", "exclude"] as const) {
 				const v = copy[key];
 				if (v === undefined || (Array.isArray(v) && v.length === 0)) delete copy[key];
@@ -358,9 +389,10 @@ function normalizeConfig(raw: unknown): ProxyConfig {
  * Normalise `include` / `exclude` on every provider entry that has the key;
  * an entry without the key is left exactly as loaded.
  */
-function normalizeFilters(providers: Record<string, ModelFilterConfig>): void {
+function normalizeFilters(providers: Record<string, MarkProvider>): void {
 	for (const [provider, entry] of Object.entries(providers)) {
 		if (!entry || typeof entry !== "object") continue;
+		normalizeManual(entry);
 		for (const key of ["include", "exclude"] as const) {
 			if (!Object.hasOwn(entry, key)) continue;
 			entry[key] = normalizePatterns(entry[key], { provider, key });
