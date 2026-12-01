@@ -299,7 +299,7 @@ await test("a long typed rule keeps its caret and status visible", () => {
 	const t = models();
 	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6-luna" });
 	t.key("+", "gpt-" + "x".repeat(90));
-	const line = t.text().split("\n").find((l) => l.includes("⊕ gpt-"))!;
+	const line = t.text().split("\n").find((l) => l.includes("▏"))!;
 	assert.match(line, /x▏ +✗ max 128 chars|x▏ +0 matches/, line);
 });
 done("hub-models-ui");
