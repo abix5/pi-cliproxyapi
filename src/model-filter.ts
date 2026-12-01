@@ -408,11 +408,13 @@ function resolveCustom(
 		const rows = ids.map((id): SelectionRow => {
 			const api = pool.get(id);
 			const mark = manualMark(g,id,listed.has(id));
-			// Legacy lists supplied their own metadata, even outside the pool.
-			const legacyOn = listed.has(id) && mark === "on";
-			if (!proxyIds.has(id) || (!api && !legacyOn)) return {id, on:false, reason:"not-on-proxy"};
+			// Legacy lists supplied their own metadata, even outside the pool or
+			// for another API. That makes the id eligible for a hand mark whether
+			// or not the mark is set right now, so a cleared one can be set again.
+			const legacy = listed.has(id);
+			if (!proxyIds.has(id) || (!api && !legacy)) return {id, on:false, reason:"not-on-proxy"};
 			const compatible = api !== undefined && apiCompatible(g.api, api);
-			if (!compatible && !legacyOn) return {id, on:false, reason:"api-mismatch"};
+			if (!compatible && !legacy) return {id, on:false, reason:"api-mismatch"};
 			return ruleRow(id,g,mark,compatible);
 		});
 		if (canRegister(g.api)) out.set(slug, rows);
