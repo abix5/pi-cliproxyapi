@@ -333,6 +333,7 @@ async function openOffline(
 	inspect: (h: ReturnType<typeof buildHub>) => Promise<void> | void,
 ) {
 	const { cfg, discovery } = fixture();
+	if (!cached) cfg.customProviders.alpha!.manual = { pin: "follow", explicit: "on", another: "on", ignored: "off" };
 	cfg.proxy.apiKey = cached ? "cache-key" : "other-key";
 	saveConfig(cfg);
 	if (cached) {
@@ -412,7 +413,7 @@ await test("command rejects another key's cache; Models shows retry, other tabs 
 				"r retry",
 				"saved setup is untouched",
 				"No matching cache",
-				"1 model by hand",
+				"2 models by hand",
 				"2 rules",
 				"3 Settings",
 				"4 Diag",

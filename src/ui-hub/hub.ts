@@ -12,7 +12,7 @@ import {
 import { historyDirectory, hydrateBindings } from "../alias-history.ts";
 import { applyAll } from "../apply.ts";
 import type { ProxyConfig } from "../config.ts";
-import { loadConfig, resolveConfigValue, saveConfig } from "../config.ts";
+import { handOnCount, loadConfig, resolveConfigValue, saveConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { fetchDiscovery } from "../fetch-models.ts";
 import { formatDuration } from "../quota-format.ts";
@@ -387,7 +387,7 @@ export function buildHub(
 							),
 							"",
 							` Your saved setup is untouched: ${noun(
-								savedGroups.reduce((n, g) => n + (g.models?.length ?? 0), 0),
+								savedGroups.reduce((n, g) => n + handOnCount(g), 0),
 								"model",
 							)} by hand, ${noun(
 								savedGroups.reduce(

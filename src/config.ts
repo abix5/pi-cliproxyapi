@@ -145,6 +145,15 @@ export function manualMark(provider: MarkProvider, id: string, listed = legacyId
 	return provider.manual && Object.hasOwn(provider.manual, id) ? provider.manual[id]! : listed ? "on" : "follow";
 }
 
+/** Count literal hand-on choices, including legacy list defaults, without a catalogue. */
+export function handOnCount(provider: MarkProvider): number {
+	const listed = legacyIds(provider);
+	let count = 0;
+	for (const id of new Set([...listed, ...Object.keys(provider.manual ?? {})]))
+		if (manualMark(provider, id, listed.has(id)) === "on") count++;
+	return count;
+}
+
 export function setManualMark(provider: MarkProvider, id: string, mark: ManualMark): void {
 	const manual = { ...provider.manual, [id]: mark };
 	if (mark === (legacyIds(provider).has(id) ? "on" : "follow")) delete manual[id];
