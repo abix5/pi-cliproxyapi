@@ -2,15 +2,15 @@
 
 ## Purpose
 
-Give all five hub tabs a shared keyboard, draft and frame so that setup, discovery, changes and recovery work in one compact overlay.
+Give all four hub tabs a shared keyboard, draft and frame so that setup, discovery, changes and recovery work in one compact overlay.
 
 ## ADDED Requirements
 
-### Requirement: Five tabs share one frame
-The hub SHALL show Models (1), Aliases (2), Usage (3), Settings (4), Diag (5), with the active tab bracketed independently of colour. Tab/Shift+Tab cycle and 1–5 jump in browse mode. At 80×24 the overlay SHALL use 18 lines: top border, tabs and right-aligned picker total, divider, 14 body lines, bottom border. Every line SHALL be exactly the supplied width at 60 columns or more. At 60–79 shorten details before controls; below 60 show a bounded `Need 60 columns` notice and a close key.
+### Requirement: Four tabs share one frame
+The hub SHALL show Models (1), Usage (2), Settings (3), Diag (4), with the active tab bracketed independently of colour. Tab/Shift+Tab cycle and 1–4 jump in browse mode. At 80×24 the overlay SHALL use 18 lines: top border, tabs, divider, 14 body lines, bottom border. Every line SHALL be exactly the supplied width at 60 columns or more. At 60–79 shorten details before controls; below 60 show a bounded `Need 60 columns` notice and a close key.
 
 #### Scenario: Navigation at 80 columns
-- **WHEN** the user cycles from Diag back to Models and presses 4
+- **WHEN** the user cycles from Diag back to Models and presses 3
 - **THEN** Settings is bracketed; tab names fit on one line without clipping and no draft is lost
 
 #### Scenario: Narrow render
@@ -18,7 +18,7 @@ The hub SHALL show Models (1), Aliases (2), Usage (3), Settings (4), Diag (5), w
 - **THEN** the first two frames fit exactly; at 50 the notice fits
 
 ### Requirement: The frame explains state and available actions
-The upper border SHALL show save state, counted unsaved changes or actionable failure/cache age. The tab line SHALL distinguish current `/model` totals from projected after-save changes in model and alias counts. Endpoint and credentials SHALL NOT occupy the header. The bottom border SHALL show keys applicable to the cursor, with `? keys` and `q close` at right in browse mode; during input only form controls apply. `?` SHALL show the common mental model (selection, rule precedence, aliases, session pinning and save boundary) plus current/global keys, fitting at 80×24. Any return key SHALL dismiss help without acting on the underlying tab.
+The upper border SHALL show save state, counted unsaved changes or actionable failure/cache age. Counts and previews SHALL distinguish saved availability from draft changes. Endpoint and credentials SHALL NOT occupy the header. The footer SHALL show keys applicable to the cursor; browse help explains close and navigation; during input only form controls apply. `?` SHALL show the common mental model (selection, rule precedence, aliases, session pinning and save boundary) plus current/global keys, fitting at 80×24. `?`, q or Esc SHALL dismiss help without acting on the underlying tab.
 
 #### Scenario: Dirty draft
 - **WHEN** adding a rule would enable three models
@@ -48,7 +48,7 @@ First run without usable config SHALL open Settings inside the hub without requi
 
 #### Scenario: First connection
 - **WHEN** there is no config and /cliproxy opens
-- **THEN** Settings names the required endpoint, API key and prefix, explains testing and saving and points to Models or Aliases as the next step; cancel does not create a config
+- **THEN** Settings names the required endpoint, API key and prefix, explains testing and saving and points to Models as the next step; cancel does not create a config
 
 #### Scenario: Invalid endpoint
 - **WHEN** editing a literal endpoint without /v1 and pressing Enter
@@ -70,11 +70,11 @@ On Settings `t` SHALL test the draft endpoint and key and show a redacted succes
 - **THEN** the result advises checking the key without echoing it and the user can edit and retry
 
 ### Requirement: Offline and diagnostic states explain recovery
-On discovery failure the hub SHALL use a matching cached catalogue with its age, or replace the bodies of Models and Aliases with the failure, saved configuration counts and `r` retry, `4` Settings, `5` Diag. Settings, Usage and Diag SHALL remain accessible. Diag SHALL list proxy, API/usage key status, catalogue source and counts, picker registrations, rule matches, alias resolution failures, ownership conflicts, discovery excludes and extension version/config path. Each check SHALL carry a status (fine, warning, broken, unused, or informational), and Selected SHALL explain its significance and remedy. Refresh SHALL retry without applying the draft. Ages/countdowns use `h:mm` below a day, `NдNч` thereafter.
+On discovery failure the hub SHALL use a matching cached catalogue with its age, or replace the Models body with the failure, saved configuration counts and `r` retry, `3` Settings, `4` Diag. Settings, Usage and Diag SHALL remain accessible. Diag SHALL list proxy, API/usage key status, catalogue source and counts, picker registrations, rule matches, alias resolution failures, ownership conflicts, discovery excludes and extension version/config path. Each check SHALL carry a status (fine, warning, broken, unused, or informational), and Selected SHALL explain its significance and remedy. Refresh SHALL retry without applying the draft. Ages/countdowns use `h:mm` below a day, `NдNч` thereafter.
 
 #### Scenario: No catalogue
 - **WHEN** the proxy refuses a connection and no matching cache exists
-- **THEN** Models and Aliases say the saved setup is untouched rather than reporting zero registered models; Diag identifies the failed check
+- **THEN** Models says the saved setup is untouched rather than reporting zero registered models; Diag identifies the failed check
 
 #### Scenario: Cache then recovery
 - **WHEN** only a cache aged 4h40m exists, then retry succeeds
@@ -82,4 +82,4 @@ On discovery failure the hub SHALL use a matching cached catalogue with its age,
 
 #### Scenario: Diagnostic warning
 - **WHEN** latest/gemini has no matches
-- **THEN** the Aliases check identifies the definition, explains why it is hidden and points to tab 2
+- **THEN** the Aliases check identifies the definition, explains why it is hidden and points to that provider’s Aliases block on tab 1 Models

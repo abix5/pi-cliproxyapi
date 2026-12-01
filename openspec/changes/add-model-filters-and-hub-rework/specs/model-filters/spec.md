@@ -48,8 +48,23 @@ A pattern SHALL match a model id only when it matches the whole id. The characte
 - **WHEN** the pattern `*a*a*a*a*a*a*b` is matched against an id of 256 `a` characters
 - **THEN** the result is "no match", reached within the bounded number of steps and without running a regular expression
 
+### Requirement: Manual marks are sparse provider-local exceptions
+Both provider kinds SHALL accept an optional `manual` object keyed by literal concrete ids, not globs. Absent entries mean hand-on for members of the legacy `models` list (strings for built-ins, `.id` for custom objects), follow otherwise. `on` and `off` set a hand mark; `follow` suppresses a legacy member’s implied on. Saving SHALL omit deviations equal to the legacy default and omit an empty map. Toggling SHALL preserve `models` order, duplicate entries and metadata; clearing a legacy mark SHALL NOT remove that entry or leave it with explicit ownership priority. Loading or saving unedited 0.5.0 lists SHALL NOT require a `manual` key.
+
+#### Scenario: Clear a legacy mark without losing metadata
+- **WHEN** a listed custom id with a context limit is cleared, saved and reloaded
+- **THEN** its map entry is `follow`, its metadata and position are unchanged, and it participates in selection and ownership as an unmarked id
+
+#### Scenario: Marks are literal and local
+- **WHEN** a provider saves `manual: {"a*b":"off","__proto__":"on"}`
+- **THEN** only those exact ids receive those marks in that provider; `ab`, other providers and object prototypes are unaffected
+
 ### Requirement: A provider registers explicit models plus pattern matches
-For each provider the extension SHALL register the union of (a) the models of its explicit `models` list that the proxy serves, (b) every candidate matching an `include` and no `exclude`, and (c) eligible current local alias targets and still-served, non-excluded versions retained from the one-time 0.5.0 registration snapshot or subsequent successful bindings. A bridge suggestion alone is not a selection source. The candidates of a built-in provider SHALL be the models the catalogue lists for that provider; the candidates of a custom group SHALL be the models of the catalogue's custom pool whose API is compatible with the group's API. An explicitly listed model SHALL be registered even when it matches an `exclude` pattern. `exclude` patterns without any `include` pattern SHALL NOT remove explicitly listed models. A model SHALL be registered at most once per provider, with one 0.5.0 compatibility exception: when no provider of the config has a pattern, an explicit `models` list that names the same id more than once SHALL be sent as 0.5.0 sent it (each entry, with its own metadata), while the hub's rows and counts SHALL show that id once. A pattern-selected model SHALL get the same metadata sources and `overrides` as a listed one.
+For each eligible served id the extension SHALL use manual on/off (including implied legacy on) > exclude > include OR local alias winner OR kept > off. Kept means retained from the 0.5.0 registration snapshot or a successful binding. A suggestion selects nothing. Alias eligibility SHALL be computed separately: reject every excluded or manual-off target before choosing the newest match, even if a manual-on makes an excluded concrete id selectable. Built-ins see their catalogue subset; custom pattern selection uses API-compatible pool candidates. Availability, provider enablement, API and ownership gates take precedence over marks. Registration SHALL preserve legacy list order/metadata and existing catalogue ordering for matches, use the same metadata sources and `overrides`, and count distinct ids. For configs without patterns, selected duplicate legacy list entries within a provider retain their 0.5.0 registration metadata/order; the UI still counts one id.
+
+#### Scenario: Manual marks win in both directions
+- **WHEN** `v2` is included but manually off and `v1` is excluded but manually on
+- **THEN** only `v1` is available as a concrete model and neither is eligible for an alias; clearing the marks restores rule selection and alias eligibility for `v2`
 
 #### Scenario: Include adds matching models
 - **WHEN** `anthropic` has `models: ["claude-haiku-5-5"]`, `include: ["claude-opus-*"]`, and the catalogue lists `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5-6` and `claude-sonnet-5-5` for it
@@ -76,19 +91,19 @@ For each provider the extension SHALL register the union of (a) the models of it
 - **THEN** `corp-glm` registers `glm-4.7` with a 200000-token context window
 
 ### Requirement: Explicit lists and absent pattern keys remain compatible
-When no provider has `include` or `exclude` patterns, the registered providers, their models, the model order and the model metadata SHALL be identical to those of release 0.5.0 for the same config and catalogue, except for the replacement of server family auto-allow by local current and kept targets (`alias-models`) and single ownership: a model listed explicitly in more than one custom group SHALL be registered only under the first of them in config order whose API can be registered (see "A model belongs to at most one custom group"), where 0.5.0 registered it under each. This holds for any listed id, whether or not the catalogue lists it in the custom pool. The extension SHALL NOT introduce a default pattern: not when loading a config, not when creating one in the Settings tab, and not when saving from the hub. Saving the config SHALL NOT add `include` or `exclude` keys to a provider that has no patterns.
+When no provider has manual exceptions or `include` or `exclude` patterns, the registered providers, their models, the model order and the model metadata SHALL be identical to those of release 0.5.0 for the same config and catalogue, except for the replacement of server family auto-allow by local current and kept targets (`alias-models`) and single ownership: a model listed explicitly in more than one custom group SHALL be registered only under the first of them in config order whose API can be registered (see "A model belongs to at most one custom group"), where 0.5.0 registered it under each. This holds for any listed id, whether or not the catalogue lists it in the custom pool. The extension SHALL NOT introduce a default pattern: not when loading a config, not when creating one in the Settings tab, and not when saving from the hub. Saving the config SHALL NOT add `include` or `exclude` keys to a provider that has no patterns.
 
 #### Scenario: Existing config
 - **WHEN** a 0.5.0 config with `"anthropic": { "enabled": true, "models": ["claude-opus-5-5"] }` is loaded and applied against a catalogue that also lists `claude-opus-5-4` and `claude-sonnet-5-5`
 - **THEN** in the absence of effective aliases, only the listed 5-5 is registered, with unchanged metadata and order
 
 #### Scenario: Save does not add keys
-- **WHEN** that config is opened in the hub, a model is pinned, and the config is saved
+- **WHEN** that config is opened in the hub, a model is marked on by hand, and the config is saved
 - **THEN** the saved file contains no `include` and no `exclude` key
 
 #### Scenario: Fresh setup
 - **WHEN** the Settings tab creates a new config
-- **THEN** no provider has any pattern and nothing is registered until the user selects models, adds a matching include or adopts a resolving local alias
+- **THEN** no provider has any pattern and nothing is registered until the user selects models, adds a matching include or defines a resolving local alias
 
 ### Requirement: Newly served models that match a pattern appear without a config edit
 Patterns SHALL be evaluated against the catalogue every time a catalogue is applied: at startup from the cached catalogue, after the background revalidation, on a hub refresh, on the periodic refresh, and on the revalidation that precedes an alias pin. A model that newly appears in the catalogue and is selected by a pattern SHALL be registered by that apply; a pattern-selected model the catalogue no longer lists SHALL no longer be registered. Evaluation SHALL NOT need network access beyond the catalogue fetch itself and SHALL NOT modify the config file. A hub refresh, the periodic refresh and the background revalidation SHALL apply the config as saved when the fetched catalogue arrives, not a copy read earlier: a save made while the hub is open or the request is in flight SHALL NOT be undone. While the hub holds unsaved edits, the refresh SHALL NOT register the draft, and the draft and the counted unsaved indicator SHALL be kept. When the saved proxy endpoint or key changed while the catalogue was being fetched, that catalogue SHALL NOT be applied.
@@ -129,7 +144,7 @@ Adding, removing or re-evaluating patterns SHALL only change which models are re
 - **THEN** the resumed session runs on `gpt-6.2-sol`
 
 ### Requirement: A built-in provider is registered when its list or its patterns select a model
-A built-in provider with `enabled: true` SHALL be registered when its explicit list or its `include` patterns select at least one model the proxy serves, even when `models` is empty. A provider with `enabled: false` SHALL NOT be registered regardless of its patterns or saved aliases. An alias SHALL NOT enable an explicitly disabled provider. A provider with no explicit, pattern, eligible local alias or kept selection SHALL be skipped. A provider with no served selection from any source SHALL be skipped, and the skip SHALL be reported with a reason that names the provider.
+A built-in provider with `enabled: true` SHALL register if any served row is selected after resolving hand marks, patterns, local aliases and kept candidates. If none are selected, report the provider as skipped with a reason. `enabled: false` SHALL block registration from every source and saving an alias or hand mark SHALL NOT flip that flag.
 
 #### Scenario: Patterns only
 - **WHEN** `openai` has `enabled: true`, `models: []`, `include: ["gpt-*"]`, and the catalogue lists `gpt-6.1-sol` for it
@@ -144,7 +159,7 @@ A built-in provider with `enabled: true` SHALL be registered when its explicit l
 - **THEN** `openai` is not registered and the apply report lists it as skipped with a reason
 
 ### Requirement: A model belongs to at most one custom group
-A model SHALL be registered under at most one custom group. This SHALL hold for every id a custom group lists explicitly, whether or not the catalogue lists it in the custom pool, and for every custom-pool model a group selects by pattern. A group whose API cannot be registered SHALL own no model: it SHALL NOT keep a model from a group that can register it, and its rows SHALL read `unsupported API`, not `in <group>`. Among the groups whose API can be registered, a group that lists the model explicitly SHALL win over any group that only matches it by pattern. When several such groups list the model explicitly, the first of them in config order SHALL register it, and in every other such group the model's row SHALL be off with the reason `in <group>` naming the owner; this SHALL hold whether or not the config has patterns. When several such groups match a custom-pool model by pattern only, the group whose name sorts first in ordinal string order SHALL register it, and the others SHALL NOT.
+A model SHALL be registered under at most one supported custom group. Among eligible claims, effective hand-on takes priority, with ties in config order. This includes legacy hand-on entries for served ids outside the custom pool. An unmarked legacy entry provides metadata but no hand-on claim. A manual-off SHALL withdraw only that group’s claim. Among non-manual claims on compatible pool ids, use ordinal group-name order. A group whose API cannot register owns nothing; show `unsupported API` rather than `in <group>`. Other losing claimants SHALL show the owner.
 
 #### Scenario: Explicit listing beats a pattern
 - **WHEN** `corp-a` has `include: ["*"]` and `corp-glm` lists `glm-4.7` explicitly

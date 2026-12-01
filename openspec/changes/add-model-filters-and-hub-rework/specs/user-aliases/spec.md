@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let users own stable model names locally, preview which concrete version each name selects, and adopt useful defaults without enabling them implicitly.
+Let users own stable model names locally, preview which concrete version each name selects, and discover useful names without enabling them implicitly.
 
 ## ADDED Requirements
 
@@ -18,7 +18,7 @@ The extension SHALL persist each definition (name, provider, pattern) in `aliase
 - **THEN** the field identifies the collision and Enter does not commit it
 
 ### Requirement: Newest is a numeric comparison within the selected provider
-An alias SHALL match the whole candidate id, with `*` capturing a version: one or more decimal components separated by dots or dashes. Compare those components numerically from left to right, not by catalogue order or string order. A non-version capture SHALL be identified as skipped. The resolver SHALL choose the newest eligible match, even if it was previously off; an `exclude` SHALL disqualify a candidate as an alias target. If all are excluded the UI SHALL name the blocking rule; if none match it SHALL say so. Neither state registers the alias. An explicitly disabled provider SHALL block the definition regardless of matches. Saving the alias SHALL NOT enable that provider.
+An alias SHALL match the whole candidate id, with `*` capturing a version: one or more decimal components separated by dots or dashes. Compare those components numerically from left to right, not by catalogue order or string order. A non-version capture SHALL be identified as skipped. The resolver SHALL choose the newest eligible match, even if it had no include. Manual-off or any matching `exclude` SHALL disqualify a candidate as an alias target, even when a manual-on makes the excluded concrete id selectable. Only the newest eligible match is enabled by this alias. With no eligible match the UI SHALL say `nothing matches` and explain the cause, naming a blocking rule where applicable. Neither state registers the alias. An explicitly disabled provider SHALL block the definition regardless of matches. Saving the alias SHALL NOT enable that provider.
 
 #### Scenario: Provider off
 - **WHEN** a user saves an alias with a matching model under an explicitly disabled provider
@@ -36,19 +36,19 @@ An alias SHALL match the whole candidate id, with `*` capturing a version: one o
 - **WHEN** 5-6 and 5-5 match but 5-6 is excluded
 - **THEN** the alias selects 5-5; if it too is excluded the alias remains configured but hidden
 
-### Requirement: Suggestions are inert until adopted
-The hub SHALL offer the historical `latest/` names opus, sonnet, haiku, fable (anthropic, `claude-<name>-*`) and gpt-astra, gpt-sol, gpt-terra, gpt-luna (openai, `gpt-*-<suffix>`). Show only suggestions with a matching catalogue model and neither an occupied name nor an owned provider/pattern pair. `a` or Enter adopts one, `A` adopts all visible suggestions into the draft. Adoption creates ordinary editable definitions; suggestions alone SHALL NOT enable any name or target.
+#### Scenario: Disable the current winner by hand
+- **WHEN** 5-6 and 5-5 match, neither is excluded and the user disables 5-6 by hand
+- **THEN** the draft winner becomes 5-5; clearing the mark restores 5-6 without editing the alias definition
 
-#### Scenario: Rename or remove a suggestion
-- **WHEN** the user adopts latest/haiku and renames it my/cheap
-- **THEN** the same provider/pattern suggestion stays hidden; deleting my/cheap makes it eligible again
+### Requirement: Suggested names are examples only
+Help SHALL offer the historical `latest/` examples opus, sonnet, haiku, fable (anthropic, `claude-<name>-*`) and gpt-astra, gpt-sol, gpt-terra, gpt-luna (openai, `gpt-*-<suffix>`), limited to applicable matches with no occupied name or existing provider/pattern pair. Examples SHALL NOT become entries by navigation, bulk adoption or opening the blank form.
 
 #### Scenario: Fresh installation
-- **WHEN** all eight families are available on a new connection
-- **THEN** the list offers eight suggestions and `/model` contains none of those aliases until adopted and saved
+- **WHEN** all eight families are served but the user has not defined an alias
+- **THEN** help can show eight examples, the provider blocks contain no definitions and none of the names appear in `/model`
 
 ### Requirement: Upgrade imports only effective legacy aliases once
-For an existing 0.5.0 config with no `aliases` key, the first usable live legacy catalogue SHALL seed local definitions for the aliases actually selectable under the old config and catalogue, using the old names. In the same migration the extension SHALL seed retention with all concrete provider/id pairs registered by 0.5.0 in that snapshot, including former family-only versions. The migration SHALL remain retryable until both the seed and alias import are durable. The extension SHALL persist the collection even if empty and notify the user how many were imported and where to edit them. An unavailable legacy catalogue SHALL NOT complete migration as an empty result. A fresh config SHALL start with an explicit empty collection. Subsequent runs SHALL NOT restore deleted aliases or consume server resolutions as local choices.
+For an existing 0.5.0 config with no `aliases` key, the first usable live legacy catalogue SHALL seed local definitions for the aliases actually selectable under the old config and catalogue, using the old names. In the same migration the extension SHALL seed retention with all concrete provider/id pairs registered by 0.5.0 in that snapshot, including former family-only versions. The migration SHALL remain retryable until both the seed and alias import are durable. The extension SHALL persist the collection even if empty and notify the user how many were imported and how to edit them in Models under the relevant provider. An unavailable legacy catalogue SHALL NOT complete migration as an empty result. A fresh config SHALL start with an explicit empty collection. Subsequent runs SHALL NOT restore deleted aliases or consume server resolutions as local choices.
 
 #### Scenario: Non-suggestion alias
 - **WHEN** an effective legacy alias is outside the eight suggestions
@@ -70,17 +70,13 @@ For an existing 0.5.0 config with no `aliases` key, the first usable live legacy
 - **WHEN** the old config owns a custom group called latest
 - **THEN** the group keeps its name and no shadow latest provider is imported
 
-### Requirement: The Aliases tab previews and edits local names
-The tab SHALL be one scrollable list, owned aliases above Suggested, with name, provider, pattern and current target or warning; Selected explains new versus resumed sessions. `n` opens a form prefilled with `latest/`, `e` edits, `d` deletes from the draft. Name, provider and pattern fields SHALL have inline guidance; Resolves to recomputes locally on every edit, newest first, showing skipped versions, picker label and Models effect. Empty/incomplete or invalid input (including spaces in a pattern) SHALL not commit. Enter commits valid input to the draft only; Esc cancels.
+### Requirement: Provider-local aliases are edited in Models
+The provider’s Aliases block SHALL list owned names, patterns and their current target or reason, independently of Rules. `=` opens Name and Pattern empty in this provider; `e` edits the focused definition and `d` removes it from the draft. The local preview SHALL show `→ newest`, skipped captures, projected picker and concrete selection effects. No keystroke fetches data. Invalid names, collisions and malformed patterns cannot stage; valid unresolved definitions can. Enter stages, Esc cancels, global Save persists. Focus explains new versus resumed sessions.
 
-#### Scenario: No owned aliases
-- **WHEN** the list has suggestions only
-- **THEN** the cursor starts on the first suggestion and Selected explains what adding it means
-
-#### Scenario: Edit and cancel
-- **WHEN** changing the pattern changes the winner
-- **THEN** the preview shows the new target and whether it would turn on; Esc restores the original definition and registrations
+#### Scenario: Add and cancel
+- **WHEN** a user opens `=` from an anthropic row and types `latest/opus` and `claude-opus-*`
+- **THEN** the preview shows the newest eligible concrete id and whether it becomes checked; Esc restores the prior draft with no alias registration
 
 #### Scenario: No target
 - **WHEN** a saved definition matches no current candidate
-- **THEN** its warning explains why it is hidden; a later live match resolves it without a config edit
+- **THEN** its warning explains why it is hidden; a later eligible live match resolves it without a config edit

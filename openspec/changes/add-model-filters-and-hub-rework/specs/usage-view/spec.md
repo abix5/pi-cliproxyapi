@@ -58,7 +58,7 @@ Usage SHALL show the snapshot time and account count for each provider. A collap
 - **THEN** it appears with the detailed routing and request fields; another v restores the compact view
 
 ### Requirement: Usage states explain missing data
-Usage SHALL distinguish fetching, failed fetch, no accounts, unsupported provider, account quota error and no active windows. After failure show a safe cause, `r` retry and `4` Settings. Details SHALL wrap long per-account errors within the frame. At 80×24 summary, warning and Selected SHALL fit without a separate legend panel.
+Usage SHALL distinguish fetching, failed fetch, no accounts, unsupported provider, account quota error and no active windows. After failure show a safe cause, `r` retry and `3` Settings. Details SHALL wrap long per-account errors within the frame. At 80×24 summary, warning and Selected SHALL fit without a separate legend panel.
 
 #### Scenario: Fetch failed
 - **WHEN** the usage endpoint returns 401
