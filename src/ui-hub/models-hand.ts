@@ -13,14 +13,20 @@ export function pressCheckbox(
 ) {
 	const mark = markOf(cfg, p, row.id);
 	if (mark === "follow" && blocked(cfg, p, row)) return "blocked";
-	const entry = groupConfig(cfg, p) ?? (cfg.builtinProviders[p.name] = {});
+	const existing = groupConfig(cfg, p);
+	if (p.kind === "builtin" && existing && !Object.keys(existing).length)
+		cfg.builtinProviders[p.name]!.preserveEmpty = true;
+	const entry = existing ?? (cfg.builtinProviders[p.name] = {});
 	setManualMark(
 		entry,
 		row.id,
 		mark === "follow" ? (row.on ? "off" : "on") : "follow"
 	);
-	if (p.kind === "builtin" && !Object.keys(entry).length)
-		delete cfg.builtinProviders[p.name];
+	if (p.kind === "builtin" && !entry.manual) {
+		const builtin = cfg.builtinProviders[p.name]!;
+		if (builtin.preserveEmpty === true) delete builtin.preserveEmpty;
+		else if (!Object.keys(builtin).length) delete cfg.builtinProviders[p.name];
+	}
 	return mark === "follow" ? "set" : "cleared";
 }
 export function nextCheckboxAction(

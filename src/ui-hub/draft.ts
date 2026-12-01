@@ -28,6 +28,8 @@ function choices(cfg: ProxyConfig) {
 				manual: _manual,
 				...settings
 			} = provider;
+			// Preservation metadata is not a second user choice.
+			if (kind === "builtin" && "preserveEmpty" in settings) delete settings.preserveEmpty;
 			if (Object.keys(settings).length)
 				add([kind, name], `group  ${name}`, settings);
 			for (const model of models ?? []) {

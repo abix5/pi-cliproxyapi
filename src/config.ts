@@ -105,6 +105,8 @@ export interface ModelFilterConfig {
 }
 
 export interface BuiltinProviderConfig extends ModelFilterConfig {
+	/** Preserve an explicitly empty entry after its temporary hand marks are cleared. */
+	preserveEmpty?: true;
 	/** Absent keys keep the same defaults as an implicit discovered provider. */
 	enabled?: boolean;
 	apiOverride?: Api | null;

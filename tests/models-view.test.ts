@@ -416,14 +416,16 @@ await test("sparse builtin entries preserve implicit registration and alias fall
 	assert.ok(!registrations.get("latest")?.includes("opus"));
 });
 const saveTick = () => new Promise<void>((r) => setImmediate(r));
-await test("Space/save/reopen/clear on an implicit alias restores the exact original bytes", async () => {
+for (const shape of ["absent", "empty"] as const) await test(`Space/save/reopen/clear restores the exact bytes for an ${shape} provider`, async () => {
 	const f = compact();
-	delete f.cfg.builtinProviders.anthropic;
+	if (shape === "absent") delete f.cfg.builtinProviders.anthropic;
+	else f.cfg.builtinProviders.anthropic = {};
 	saveConfig(f.cfg);
 	const before = readFileSync(CONFIG_PATH, "utf8");
 	const h = screen(f);
 	h.key("/", "claude-opus-5-5", enter, " ");
 	assert.deepEqual(f.cfg.builtinProviders.anthropic, {
+		...(shape === "empty" ? { preserveEmpty: true } : {}),
 		manual: { "claude-opus-5-5": "off" },
 	});
 	assert.match(h.text(), /1 unsaved/);
@@ -433,6 +435,7 @@ await test("Space/save/reopen/clear on an implicit alias restores the exact orig
 	assert.ok(h.picker.get("latest")?.includes("opus"));
 	const reload = loadConfig();
 	assert.deepEqual(reload.builtinProviders.anthropic, {
+		...(shape === "empty" ? { preserveEmpty: true } : {}),
 		manual: { "claude-opus-5-5": "off" },
 	});
 	const h2 = screen({ ...f, cfg: reload });
