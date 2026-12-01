@@ -14,5 +14,5 @@
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ ↵ add · tab include/exclude · esc cancel                                     │
+│ [↵] add  [tab] include/exclude  [esc] cancel                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯

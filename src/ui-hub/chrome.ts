@@ -1,5 +1,5 @@
 import { pad } from "../ui-picker/render-text.ts";
-import { takeSlice } from "./shell.ts";
+import { takeSlice, type KeyHint } from "./shell.ts";
 
 import type { Theme } from "../ui-picker/types.ts";
 import { ICON } from "./icons.ts";
@@ -21,19 +21,20 @@ const keys: Record<string, string[]> = {
 };
 const GLOBAL = "1-5 tabs · s save · r refresh · q close";
 function modelsHelp(t: Theme, w: number) {
-	const on = t.fg("success", ICON.on),
+	const hand = t.fg("accent", ICON.hand),
+		on = t.fg("success", ICON.on),
 		off = t.fg("dim", ICON.off),
 		inc = t.fg("success", ICON.include),
 		exc = t.fg("error", ICON.exclude);
 	const left = [
-		t.bold(" Icons"),
-		pad(`  ${on} on in /model`, 19) + `${off} off`,
-		pad(`  ${inc} on by rule`, 19) + `${exc} off by rule`,
-		`  ${ICON.hand} hand mark · keeps it on`,
-		`  ${ICON.hand} ${t.fg("dim", `${ICON.exclude} p`)}  hand beats exclude p`,
-		`  ${t.fg("muted", `${ICON.alias} a`)}   alias a picks this one`,
-		`  ${t.fg("muted", ICON.kept)} kept for a running session`,
-		pad(`  ${t.fg("warning", `${ICON.missing} not on proxy`)}`, 19) + t.fg("warning", `${ICON.blocked} blocked`),
+		t.bold(" Circles"),
+		`  ${hand} on by hand (space)`,
+		`  ${on} on by a rule, alias or kept`,
+		`  ${off} off`,
+		t.bold(" Reasons"),
+		pad(`  ${inc} include`, 18) + `${exc} exclude`,
+		pad(`  ${t.fg("muted", ICON.alias)} alias`, 18) + `${t.fg("muted", ICON.kept)} kept`,
+		pad(`  ${t.fg("warning", `${ICON.missing} not on proxy`)}`, 18) + t.fg("warning", `${ICON.blocked} blocked`),
 	];
 	const right = [
 		t.bold("Keys"),
@@ -50,7 +51,7 @@ function modelsHelp(t: Theme, w: number) {
 		...left.map((l, i) => pad(l, col) + right[i]),
 		"",
 		" Rules are globs: claude-* turns every Claude on, *haiku* keeps Haiku off.",
-		" ✋ is independent of rules: it keeps a model on even if excluded.",
+		` A hand mark ${hand} is independent of rules and keeps a model on even if excluded.`,
 	];
 }
 const aliasesHelp = (t: Theme) => [
@@ -79,7 +80,7 @@ export function helpBody(theme: Theme, tab: string, w: number, h: number) {
 		[
 			" How it works",
 			"   Models    what Pi may use: ● on shows in /model. Rules (⊕ include,",
-			"             ⊖ exclude) pick families; ✋ hand marks beat excludes.",
+			"             ⊖ exclude) pick families; ◉ hand marks beat excludes.",
 			"   Aliases   your name for the newest matching model. A session keeps its",
 			"             starting version. Nothing reaches Pi until you save.",
 			"",
@@ -90,8 +91,11 @@ export function helpBody(theme: Theme, tab: string, w: number, h: number) {
 		h,
 	);
 }
-export const closeHint =
-	"s save and close · d discard and close · Esc keep editing";
+export const closeKeys: KeyHint[] = [
+	{ key: "s", label: "save and close", priority: -1 },
+	{ key: "d", label: "discard and close", priority: -1 },
+	{ key: "esc", label: "keep editing", priority: -1 },
+];
 export function closeModal(diff: string[], height: number) {
 	return takeSlice(
 		[

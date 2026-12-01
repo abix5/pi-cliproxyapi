@@ -253,7 +253,7 @@ await test("list reasons and counts agree with the recorded registrations", asyn
 		const lines = text
 			.split(/\n(?=\s*[▾▸] )/)
 			.find((b) => new RegExp(`[▾▸] ${name} ─`).test(b))!;
-		for (const id of ids) assert.ok(lines.includes("● " + id), id);
+		for (const id of ids) assert.ok(lines.includes("● " + id) || lines.includes("◉ " + id), id);
 		assert.ok(lines.includes(`${ids.length}/`));
 	}
 	assert.match(text, /owned by corp-a/);

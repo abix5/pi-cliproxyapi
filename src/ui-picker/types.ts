@@ -5,6 +5,8 @@ import type { Api } from "@earendil-works/pi-ai";
 export interface Theme {
 	fg(name: string, s: string): string;
 	bold(s: string): string;
+	/** Pi's theme has it; plain test themes may not. */
+	inverse?(s: string): string;
 }
 
 export interface OverlayTui {

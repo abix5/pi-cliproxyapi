@@ -1,6 +1,6 @@
-// One coherent glyph set for the hub. Every glyph is a single terminal cell
-// except ✋, which pi-tui and common terminals measure as two; layout code
-// always pads with visibleWidth, so columns stay aligned either way.
+// One coherent glyph set for the hub; every glyph is a single terminal cell.
+// State reads by colour AND shape, so it survives NO_COLOR / monochrome:
+// ◉ on by hand (accent), ● on by rule/alias/kept (success), ○ off (dim).
 import type { ProxyConfig } from "../config.ts";
 import type { SelectionRow } from "../model-filter.ts";
 import type { Theme } from "../ui-picker/types.ts";
@@ -11,7 +11,7 @@ export const ICON = {
 	off: "○",
 	include: "⊕",
 	exclude: "⊖",
-	hand: "✋",
+	hand: "◉",
 	alias: "←",
 	kept: "⟲",
 	missing: "⚠",
@@ -23,8 +23,12 @@ export const ICON = {
 	error: "✗",
 } as const;
 
-export const stateIcon = (theme: Theme, on: boolean) =>
-	on ? theme.fg("success", ICON.on) : theme.fg("dim", ICON.off);
+export const stateIcon = (theme: Theme, on: boolean, hand = false) =>
+	on && hand
+		? theme.fg("accent", ICON.hand)
+		: on
+			? theme.fg("success", ICON.on)
+			: theme.fg("dim", ICON.off);
 
 export const ruleIcon = (theme: Theme, kind: "include" | "exclude") =>
 	kind === "include"
@@ -45,7 +49,6 @@ export function causeOf(
 	const parts: string[] = [];
 	const gate = p.kind === "unavailable" ? "" : blocked(cfg, p, row);
 	const mark = p.kind === "unavailable" ? "follow" : markOf(cfg, p, row.id);
-	if (mark !== "follow") parts.push(ICON.hand);
 	if (gate === "! not on proxy")
 		parts.push(theme.fg("warning", `${ICON.missing} not on proxy`));
 	else if (gate) parts.push(theme.fg("warning", `${ICON.blocked} ${gate}`));
@@ -71,5 +74,9 @@ export function causeOf(
 		for (const a of row.aliases ?? [])
 			parts.push(theme.fg("muted", `${ICON.alias} ${a}`));
 	}
+	// The circle shows the hand mark; say `manual` only where nothing else
+	// explains the row (hand-only, or a mark the proxy/gate ignores).
+	if (mark !== "follow" && (!parts.length || !row.on))
+		parts.unshift(theme.fg("dim", "manual"));
 	return parts.join("  ");
 }

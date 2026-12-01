@@ -1,18 +1,18 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
 │ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ Icons                                Keys                                    │
-│  ● on in /model   ○ off              space  hand mark on / off               │
-│  ⊕ on by rule     ⊖ off by rule      + -    add include / exclude rule       │
-│  ✋ hand mark · keeps it on          e d    edit / delete focused rule       │
-│  ✋ ⊖ p  hand beats exclude p        ←→     fold / open provider             │
-│  ← a   alias a picks this one        / o    filter · on only                 │
-│  ⟲ kept for a running session        N D    new / delete custom group        │
-│  ⚠ not on proxy   ⊘ blocked          1-5 tabs · s save · r refresh · q close │
+│ Circles                              Keys                                    │
+│  ◉ on by hand (space)                space  hand mark on / off               │
+│  ● on by a rule, alias or kept       + -    add include / exclude rule       │
+│  ○ off                               e d    edit / delete focused rule       │
+│ Reasons                              ←→     fold / open provider             │
+│  ⊕ include       ⊖ exclude           / o    filter · on only                 │
+│  ← alias         ⟲ kept              N D    new / delete custom group        │
+│  ⚠ not on proxy  ⊘ blocked           1-5 tabs · s save · r refresh · q close │
 │                                                                              │
 │ Rules are globs: claude-* turns every Claude on, *haiku* keeps Haiku off.    │
-│ ✋ is independent of rules: it keeps a model on even if excluded.            │
+│ A hand mark ◉ is independent of rules and keeps a model on even if excluded. │
 │                                                                              │
 │                                                                              │
-│ ? or Esc back                                                                │
+│ [esc] back                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────╯

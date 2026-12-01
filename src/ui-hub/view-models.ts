@@ -183,7 +183,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 						? row.id
 						: theme.fg("muted", row.id);
 			text =
-				` ${mark} ${stateIcon(theme, row.on)} ` +
+				` ${mark} ${stateIcon(theme, row.on, markOf(cfg, l.p, row.id) !== "follow")} ` +
 				pad(id, idW) +
 				causeOf(theme, cfg, l.p, row);
 		} else if (l.block === "divider")
@@ -409,7 +409,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				"Enter add",
 				"Esc cancel",
 			],
-			legend: "● on · ○ off · ⊕ rule on · ⊖ rule off · ✋ hand mark",
+			legend: "◉ on by hand · ● on by rule/alias/kept · ○ off · ⊕ include · ⊖ exclude",
 		}),
 	};
 }

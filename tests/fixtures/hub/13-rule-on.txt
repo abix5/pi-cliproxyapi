@@ -5,7 +5,7 @@
 │    rules  ⊕ claude-opus-*                                           2 models │
 │    ╶──────────────────────────────────────────────────────────────────────── │
 │   ○ claude-haiku-5-5                                                         │
-│ ❯ ● claude-opus-4-8   ✋  ⊕ claude-opus-*                                    │
+│ ❯ ◉ claude-opus-4-8   ⊕ claude-opus-*                                        │
 │   ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
 │   ▾ openai ─────────────────────────────────────────────── no rules · 1/1 on │
 │   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
@@ -14,5 +14,5 @@
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ space unmark · + include · - exclude · s save · ? help                       │
+│ [space] unmark  [+] include  [-] exclude  [s] save  [q] close  [?] help      │
 ╰──────────────────────────────────────────────────────────────────────────────╯

@@ -14,5 +14,5 @@
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ s save and close · d discard and close · Esc keep editing                    │
+│ [s] save and close  [d] discard and close  [esc] keep editing                │
 ╰──────────────────────────────────────────────────────────────────────────────╯

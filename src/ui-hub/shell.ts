@@ -6,7 +6,6 @@
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
-import type { FrameFooter } from "../ui-frame.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import type { Theme } from "../ui-picker/types.ts";
 
@@ -54,26 +53,36 @@ export const GLOBAL_KEYS = [
 	{ keys: ["q", "esc", "ctrl+c"], action: "close" },
 ];
 
-export function fitFooter(
-	width: number,
-	hints: KeyHint[],
-	dirty: boolean,
-	input: boolean,
-): FrameFooter {
-	const badge = input ? "" : " ? keys · q close ";
-	const save = dirty && !input ? "s save " : "";
-	const available =
-		width - 3 - visibleWidth(badge) - visibleWidth(save) - (save ? 2 : 0);
-	let hint = "";
-	const optional = [...hints]
-		.sort((a, b) => a.priority - b.priority)
-		.map((h) => `${h.key} ${h.label}`);
-	for (const text of optional) {
-		const next = `${hint}${hint ? "· " : " "}${text} `;
-		if (visibleWidth(next) > available) break;
-		hint = next;
+/**
+ * A key as a key cap: inverse accent ` key ` in Pi's theme, `[key]` when the
+ * theme cannot draw inverse (plain tests, NO_COLOR). Both take key + 2 cells.
+ */
+export function keyCap(theme: Theme, key: string): string {
+	const cap = ` ${key} `;
+	const inv = theme.inverse?.(cap);
+	return inv && inv !== cap
+		? theme.bold(theme.fg("accent", inv))
+		: theme.bold(theme.fg("accent", `[${key}]`));
+}
+
+/**
+ * One footer line of `cap label` pairs in the given order. When too wide,
+ * hints are dropped from the highest priority number down; a negative
+ * priority is never dropped.
+ */
+export function keyBar(theme: Theme, hints: KeyHint[], width: number): string {
+	const kept = [...hints];
+	const cell = (h: KeyHint) =>
+		`${keyCap(theme, h.key)} ${theme.fg("dim", h.label)}`;
+	const line = () => " " + kept.map(cell).join("  ");
+	while (visibleWidth(line()) > width) {
+		const drop = kept
+			.filter((h) => h.priority >= 0)
+			.sort((a, b) => b.priority - a.priority)[0];
+		if (!drop) break;
+		kept.splice(kept.indexOf(drop), 1);
 	}
-	return { hint: hint + (save ? (hint ? "· " : " ") + save : ""), badge };
+	return truncateToWidth(line(), width, "");
 }
 
 export function stateLine(

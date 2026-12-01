@@ -17,11 +17,11 @@ import type { Discovery } from "../fetch-models.ts";
 import { fetchDiscovery } from "../fetch-models.ts";
 import { formatDuration } from "../quota-format.ts";
 import { changes, noun, pickerCounts, signed } from "./draft.ts";
-import { closeHint, closeModal, helpBody } from "./chrome.ts";
+import { closeKeys, closeModal, helpBody } from "./chrome.ts";
 import { frame } from "../ui-frame.ts";
 import type { OverlayTui, Theme } from "../ui-picker/types.ts";
 
-import { fitFooter, stateLine, tabBar, takeSlice } from "./shell.ts";
+import { keyBar, stateLine, tabBar, takeSlice, type KeyHint } from "./shell.ts";
 import {
 	catalogueFailure,
 	unavailableCatalogue,
@@ -418,13 +418,24 @@ export function buildHub(
 						h,
 					)
 				: active().render(w, h - 1);
-		const hints = fitFooter(width, unavailable ? [] : active().hints(), dirty, active().inputActive?.() ?? false);
 		const typing = active().inputActive?.() ?? false;
-		const controls = confirmingClose ? ` ${closeHint}` : showingHelp
-			? " ? or Esc back"
-			: activeIdx <= 1 && !unavailable
-			? " " + [...active().hints().map(h => `${h.key} ${h.label}`), ...(typing ? [] : [...(dirty ? ["s save"] : []), "? help"])].join(" · ")
-			: hints.hint?.trimEnd() + (hints.badge ? ` ·${hints.badge}` : "");
+		// Tab keys first, then save, close and help; `?` is never dropped.
+		const global: KeyHint[] = typing
+			? []
+			: [
+					...(dirty ? [{ key: "s", label: "save", priority: 50 }] : []),
+					{ key: "q", label: "close", priority: 90 },
+					{ key: "?", label: "help", priority: -1 },
+				];
+		const controls = keyBar(
+			theme,
+			confirmingClose
+				? closeKeys
+				: showingHelp
+					? [{ key: "esc", label: "back", priority: -1 }]
+					: [...(unavailable ? [{ key: "r", label: "retry", priority: 0 }] : active().hints()), ...global],
+			w,
+		);
 		const content = confirmingClose ? closeModal(diff, h - 1) : body;
 		return frame(theme, {
 			width,
