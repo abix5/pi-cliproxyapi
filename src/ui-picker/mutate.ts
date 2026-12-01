@@ -73,7 +73,7 @@ export function detachModel(
 	if (prov.kind === "builtin") {
 		const cur = cfg.builtinProviders[prov.name];
 		if (!cur) return;
-		cur.models = cur.models.filter((id) => id !== modelId);
+		cur.models = (cur.models ?? []).filter((id) => id !== modelId);
 		// Patterns can still select models, so an include keeps it enabled.
 		cur.enabled = cur.models.length > 0 || (cur.include?.length ?? 0) > 0;
 		return;

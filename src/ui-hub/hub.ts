@@ -383,7 +383,7 @@ export function buildHub(
 							),
 							"",
 							` Your saved setup is untouched: ${noun(
-								savedGroups.reduce((n, g) => n + g.models.length, 0),
+								savedGroups.reduce((n, g) => n + (g.models?.length ?? 0), 0),
 								"model",
 							)} by hand, ${noun(
 								savedGroups.reduce(

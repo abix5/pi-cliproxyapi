@@ -23,7 +23,7 @@ function choices(cfg: ProxyConfig) {
 		for (const [name, provider] of Object.entries(providers)) {
 			const { models, include, exclude, ...settings } = provider;
 			add([kind, name], `group  ${name}`, settings);
-			for (const model of models) {
+			for (const model of models ?? []) {
 				const id = typeof model === "string" ? model : model.id;
 				add([kind, name, "model", id], `model  ${name}  ${id}`, model);
 			}

@@ -105,9 +105,10 @@ export interface ModelFilterConfig {
 }
 
 export interface BuiltinProviderConfig extends ModelFilterConfig {
-	enabled: boolean;
+	/** Absent keys keep the same defaults as an implicit discovered provider. */
+	enabled?: boolean;
 	apiOverride?: Api | null;
-	models: string[];
+	models?: string[];
 }
 
 export interface CustomProviderModelConfig {
@@ -131,7 +132,7 @@ export interface CustomProviderConfig extends ModelFilterConfig {
 	models: CustomProviderModelConfig[];
 }
 
-type MarkProvider = ModelFilterConfig & { models: (string | CustomProviderModelConfig)[] };
+type MarkProvider = ModelFilterConfig & { models?: (string | CustomProviderModelConfig)[] };
 
 function legacyIds(provider: MarkProvider): Set<string> {
 	return new Set(Array.isArray(provider.models) ? provider.models.map(m => typeof m === "string" ? m : m?.id) : []);

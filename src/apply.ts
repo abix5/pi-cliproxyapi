@@ -166,7 +166,7 @@ export async function applyAll(
 
 	for (const name of selection.builtin.keys()) {
 		const p = cfg.builtinProviders[name] ?? { enabled: true, models: [] };
-		if (!p?.enabled) {
+		if (p.enabled === false) {
 			report.skipped.push({ provider: name, reason: "disabled" });
 			continue;
 		}

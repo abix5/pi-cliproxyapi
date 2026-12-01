@@ -349,10 +349,10 @@ function resolveBuiltin(
 		const firstOn = rows.find((r) => r.on)?.id;
 		const api = builtinApi(name, p.apiOverride, firstOn, apis);
 		const supported = api === undefined || ALLOWED_APIS.has(api);
-		if (p.enabled && !supported) {
+		if (p.enabled !== false && !supported) {
 			unsupported.set(name, api);
 			out.set(name, unsupportedRows(rows, api));
-		} else out.set(name, p.enabled ? rows : rows.map((r) => ({ ...r, on: false })));
+		} else out.set(name, p.enabled !== false ? rows : rows.map((r) => ({ ...r, on: false })));
 	}
 	return out;
 }

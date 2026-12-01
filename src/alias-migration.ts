@@ -46,7 +46,7 @@ function legacySnapshot(cfg: ProxyConfig, d: Discovery): UpgradeSnapshot {
 	// Same last-registration-wins registry as Pi, keyed by provider then id.
 	const registry = new Map<string, Map<string, string[]>>();
 	for (const [name, p] of Object.entries(cfg.builtinProviders)) {
-		if (!p?.enabled || !p.models?.length) continue;
+		if (p?.enabled === false || !p?.models?.length) continue;
 		const listed = new Set(
 			d.builtinProviders
 				.filter((b) => b.name === name)

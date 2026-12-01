@@ -380,4 +380,13 @@ await test("alias preview skips blocked versions and qualifiers, allows unresolv
 	assert.deepEqual(h.picker.get("latest"), ["gpt-sol"]);
 	assert.ok(!h.picker.has("anthropic"));
 });
+await test("sparse builtin entries preserve implicit registration and alias fallback",async()=>{
+ const f=compact();f.cfg.builtinProviders={};
+ const registrations=new Map<string,string[]>();const pi={registerProvider(name:string,opts:{models?:{id:string}[]}){registrations.set(name,opts.models?.map(m=>m.id)??[])},unregisterProvider(name:string){registrations.delete(name)}} as unknown as ExtensionAPI;
+ const apply=async()=>{await applyAll(pi,f.cfg,f.discovery,{live:true});return registrations.get("anthropic")};
+ assert.deepEqual(await apply(),["claude-opus-5-5"]);f.cfg.builtinProviders.anthropic={manual:{"claude-opus-5-5":"off"}};
+ assert.deepEqual(await apply(),["claude-opus-4-8"]);assert.ok(registrations.get("latest")?.includes("opus"));
+ f.cfg.builtinProviders.anthropic={models:["claude-haiku-5-5"]};assert.deepEqual(new Set(await apply()),new Set(["claude-haiku-5-5","claude-opus-5-5"]));
+ f.cfg.builtinProviders.anthropic={enabled:false};assert.equal(await apply(),undefined);assert.ok(!registrations.get("latest")?.includes("opus"));
+});
 done("models-view");
