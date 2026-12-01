@@ -277,4 +277,12 @@ await test("a pasted pattern with an inner space cannot stage", () => {
 	assert.ok(t.v.inputActive?.(), "the line stays open after Enter");
 	assert.deepEqual(t.f.cfg, before);
 });
+await test("the Aliases list resolves the draft once per render, not once per row", () => {
+	const f = fixture();
+	f.cfg.aliases = Array.from({ length: 20 }, (_, i) => ({ name: `latest/a${i}`, provider: "openai", pattern: "gpt-*-sol" }));
+	let reads = 0;
+	const v = buildAliasesView({ theme, cfg: f.cfg, getDiscovery: () => (reads++, f.discovery) });
+	v.render(80, 24);
+	assert.ok(reads <= 2, `catalogue read ${reads} times for one render`);
+});
 done("hub-models-ui");
