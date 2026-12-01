@@ -432,7 +432,7 @@ export function buildHub(
 			else if (matchesKey(k, "s")) void save(true);
 			return;
 		}
-		if (showingHelp) {
+		if (showingHelp && !tooNarrow) {
 			if (activeIdx === 0 && matchesKey(k, "down")) { moreHelp = true; return; }
 			if (activeIdx === 0 && matchesKey(k, "up")) { moreHelp = false; return; }
 			showingHelp = moreHelp = false;

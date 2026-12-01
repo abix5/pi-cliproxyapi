@@ -1,0 +1,18 @@
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ anthropic / Rules / Add                                                      │
+│   Kind         Include   [Exclude]                                           │
+│   Pattern     *5-5▏                                                          │
+│                                                                              │
+│   Matches: 2 served models. If added: 1 fewer checkbox on.                   │
+│     claude-opus-5-5      [x] → [ ]   excluded                                │
+│     claude-haiku-5-5     [ ] → [ ]   excluded                                │
+│                                                                              │
+│   latest/opus would move to claude-opus-4-8.                                 │
+│   A running session never switches to that version on refresh.               │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Tab field · ←→ kind · Enter add · Esc cancel                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯

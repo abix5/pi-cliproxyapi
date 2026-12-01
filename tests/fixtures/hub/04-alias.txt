@@ -1,0 +1,18 @@
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ anthropic / Aliases / Add                                                    │
+│   Name        latest/opus                                                    │
+│   Pattern     claude-opus-*▏                                                 │
+│                                                                              │
+│   2 numeric matches. Newest eligible → claude-opus-5-5                       │
+│     claude-opus-5-5      [ ] → [x]   target of latest/opus                   │
+│     claude-opus-4-8      [ ] → [ ]   older match                             │
+│                                                                              │
+│   After save: /model gains latest/opus and the concrete 5-5 model.           │
+│   Only a new alias selection follows a newer version.                        │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Tab field · Enter add · Esc cancel                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯

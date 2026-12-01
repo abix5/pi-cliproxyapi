@@ -1,0 +1,18 @@
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ anthropic / Rules / Add                                                      │
+│   Kind        [Include]   Exclude                                            │
+│   Pattern     claude-opus-*▏                                                 │
+│                                                                              │
+│   Matches: 2 served models. If added: 1 more checkbox on.                    │
+│     claude-opus-4-8      [ ] → [x]   include                                 │
+│     claude-opus-5-5      [x] → [x]   already on by latest/opus               │
+│                                                                              │
+│ Enter adds this pattern to the draft, not to the saved config.               │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Tab field · ←→ kind · Enter add · Esc cancel                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯

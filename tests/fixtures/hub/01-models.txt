@@ -1,0 +1,18 @@
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ── anthropic ──────────────────────────────────────────── 2 of 3 on          │
+│   Rules    + claude-opus-*                         2 matches                 │
+│   Aliases  latest/opus = claude-opus-*           → claude-opus-5-5           │
+│   [ ] claude-haiku-5-5                             no match                  │
+│ › [x] claude-opus-4-8                            + rule                      │
+│   [x] claude-opus-5-5                            + rule · = latest/opus      │
+│                                                                              │
+│ ── openai ─────────────────────────────────────────────── 1 of 1 on          │
+│   Rules    none                                                              │
+│   Aliases  latest/gpt-sol = gpt-*-sol            → gpt-6.1-sol               │
+│   [x] gpt-6.1-sol                                = latest/gpt-sol            │
+│                                                                              │
+│ Space: turn claude-opus-4-8 off by hand.                                     │
+│ Space on/off · + rule · = alias · s save · ? help                            │
+╰──────────────────────────────────────────────────────────────────────────────╯

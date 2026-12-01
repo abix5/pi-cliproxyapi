@@ -1,0 +1,18 @@
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ── anthropic ──────────────────────────────────────────── 0 of 0 on          │
+│   Rules    none                                                              │
+│   Aliases  none                                                              │
+│ › [ ] claude-opus-3-0                            ! not on proxy · H on       │
+│                                                                              │
+│   This saved id is not served. It is not in /model or the counts.            │
+│   Space clears its hand mark; it will not delete a rule or alias.            │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Space clear mark · + rule · = alias · s save · ? help                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
