@@ -9,11 +9,8 @@ import { matchesKey } from "@earendil-works/pi-tui";
 import type { ProxyConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { resolveSelection, globMatch } from "../model-filter.ts";
-import {
-	flipModel,
-	deletePattern,
-	apiCompatible,
-} from "../ui-picker/mutate.ts";
+import { deletePattern, apiCompatible } from "../ui-picker/mutate.ts";
+import { pressCheckbox, nextCheckboxAction } from "./models-hand.ts";
 import { confirmRemoveProvider } from "../ui-picker/prompt-confirm.ts";
 import { promptNewProviderName } from "../ui-picker/prompt-name.ts";
 import type { OverlayTui, Theme, ProviderEntry } from "../ui-picker/types.ts";
@@ -40,6 +37,7 @@ export interface ModelsViewDeps {
 	cfg: ProxyConfig;
 	getDiscovery: () => Discovery;
 	onChange?: () => void;
+	isClean?: () => boolean;
 	onNotice?: (message: string) => void;
 }
 export interface ModelsView extends HubView {
@@ -180,7 +178,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		if (row) {
 			const gate = blocked(cfg, i.p, row),
 				mark = markOf(cfg, i.p, row.id);
-			if (gate === "! not on proxy")
+			if (gate === "! not on proxy" && mark !== "follow")
 				detail.push(
 					"   This saved id is not served. It is not in /model or the counts.",
 					"   Space clears its hand mark; it will not delete a rule or alias."
@@ -193,17 +191,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				if (i.right.length > width - 50 || row.id.length > 38)
 					detail.push(` ${row.id} · ${i.right} ${hits.join(", ")}`);
 				detail.push(
-					" " +
-						(notice ||
-							(gate
-								? `Space: ${gate}${
-										mark === "follow"
-											? " · cannot turn on"
-											: "; clear hand mark"
-								  }.`
-								: mark !== "follow"
-								? "Space: clear hand mark and follow rules."
-								: `Space: turn ${row.id} ${row.on ? "off" : "on"} by hand.`))
+					" " + (notice || nextCheckboxAction(cfg, getDiscovery(), i.p, row))
 				);
 			}
 		}
@@ -353,9 +341,14 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			return true;
 		}
 		if (k === " " && i.row) {
-			const result = flipModel(cfg, i.p, i.row, getDiscovery());
-			if (result.kind === "refused") deps.onNotice?.(result.message);
-			else changed();
+			const result = pressCheckbox(cfg, i.p, i.row);
+			if (result !== "blocked") {
+				changed();
+				if (result === "cleared")
+					notice =
+						"Hand mark cleared." +
+						(deps.isClean?.() ? " No changes left to save." : "");
+			}
 			return true;
 		}
 		const at = list.items.indexOf(i);
@@ -380,7 +373,15 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			? ["Enter apply", "Esc clear"]
 			: [
 					...(i?.row
-						? ["Space on/off"]
+						? markOf(cfg, i.p, i.row.id) !== "follow"
+							? [
+									blocked(cfg, i.p, i.row)
+										? "Space clear mark"
+										: "Space follow rules",
+							  ]
+							: blocked(cfg, i.p, i.row)
+							? []
+							: ["Space on/off"]
 						: i?.rule || i?.alias
 						? ["e edit", "d delete item"]
 						: []),

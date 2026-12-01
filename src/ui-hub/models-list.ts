@@ -7,7 +7,7 @@ import {
 	type SelectionRow,
 } from "../model-filter.ts";
 import { buildCatalog } from "../ui-picker/catalog.ts";
-import { apiCompatible } from "../apis.ts";
+import { ALLOWED_APIS, apiCompatible } from "../apis.ts";
 import { collectProviders } from "../ui-picker/providers.ts";
 import { pad } from "../ui-picker/render-text.ts";
 import type { ProviderEntry } from "../ui-picker/types.ts";
@@ -29,6 +29,12 @@ export const blocked = (
 	if (r.reason === "not-on-proxy") return "! not on proxy";
 	if (p.kind === "builtin" && cfg.builtinProviders[p.name]?.enabled === false)
 		return "provider off";
+	const override =
+		p.kind === "builtin"
+			? cfg.builtinProviders[p.name]?.apiOverride
+			: cfg.customProviders[p.name]?.api;
+	if (override && !ALLOWED_APIS.has(override))
+		return `unsupported API ${override}`;
 	if (r.reason === "unsupported-api") return `unsupported API ${r.by}`;
 	if (r.reason === "api-mismatch") return "incompatible API";
 	if (r.reason === "other-group") return `owned by ${r.by}`;

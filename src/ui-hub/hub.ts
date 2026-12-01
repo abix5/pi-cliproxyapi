@@ -86,6 +86,7 @@ export function buildHub(
 		ctx,
 		cfg,
 		getDiscovery: () => discovery,
+		isClean:()=>changes(saved,cfg).length===0,
 		onChange: () => {
 			flash = "";
 		},

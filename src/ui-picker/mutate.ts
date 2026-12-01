@@ -13,8 +13,6 @@ import {
 	resolveSelection,
 	type SelectionRow,
 } from "../model-filter.ts";
-import { previewBindings } from "../alias-history.ts";
-import { buildCatalog } from "./catalog.ts";
 import type { CatalogIndex, ModelEntry, ProviderEntry } from "./types.ts";
 
 function toEntry(m: ModelEntry): CustomProviderModelConfig {
@@ -140,103 +138,6 @@ function filterEntry(
 	return prov.kind === "builtin"
 		? cfg.builtinProviders[prov.name]
 		: cfg.customProviders[prov.name];
-}
-
-function modelEntryFor(id: string, discovery: Discovery): ModelEntry {
-	return (
-		buildCatalog(discovery).byId.get(id) ?? {
-			id,
-			name: id,
-			suggestedApi: "openai-completions",
-			reasoning: false,
-			contextWindow: 0,
-			maxTokens: 0,
-		}
-	);
-}
-
-export type FlipResult = { kind: "flipped" } | { kind: "refused"; message: string };
-
-/** Shown in the hub status line when a flip is refused. */
-export const UNNAMEABLE_ID_HINT = "no pattern can name this id · disable the provider or unpin it";
-
-/** Shown when a model of a provider whose API cannot be registered is activated. */
-export const UNSUPPORTED_API_HINT = "unsupported API · nothing here can be registered";
-
-/**
- * True when `id` written into `exclude` would match exactly that id after a
- * save and reload: no `*`, within the length limit, and no leading or
- * trailing whitespace (patterns are trimmed on load).
- */
-export function nameableById(id: string): boolean {
-	return !id.includes("*") && id.length <= MAX_PATTERN_LENGTH && id === id.trim();
-}
-
-/**
- * Flip one model of the draft with the smallest change (models-view spec,
- * "One key flips a model on or off"). Patterns the user wrote are never
- * rewritten; only exact-id `exclude` entries are added or removed.
- * A pinned model the proxy no longer serves has nothing to turn on; flipping
- * it drops the stale pin.
- *
- * An id with `*`, longer than MAX_PATTERN_LENGTH, or with whitespace at
- * either end cannot be written as an exact `exclude` entry (no escape in the
- * grammar; long patterns are dropped, patterns are trimmed). Turning such a model off when that would need an exclude is
- * refused and the draft is left unchanged (owner decision 2026-11-30).
- *
- * A provider whose API cannot be registered turns nothing on, so activating
- * one of its rows is refused before the draft is touched: pinning there
- * would only take the model from a group where it works.
- */
-export function flipModel(
-	cfg: ProxyConfig,
-	prov: ProviderEntry,
-	row: SelectionRow,
-	discovery: Discovery,
-): FlipResult {
-	const isOn = (draft: ProxyConfig = cfg) =>
-		providerRows(draft, prov, discovery).find((r) => r.id === row.id)?.on === true;
-	const pin = () => attachModel(cfg, prov, modelEntryFor(row.id, discovery));
-
-	const unpin = (draft: ProxyConfig) => {
-		detachModel(draft, prov, row.id);
-		// Removing the last manual choice must not disable aliases or retained sessions.
-		if (prov.kind === "builtin" && (draft.aliases?.some(a => a.provider === prov.name) ||
-			previewBindings(discovery, draft).some(k => k.provider === prov.name)))
-			draft.builtinProviders[prov.name]!.enabled = true;
-	};
-
-	if (row.reason === "unsupported-api")
-		return { kind: "refused", message: UNSUPPORTED_API_HINT };
-
-	if (row.on) {
-		if (!nameableById(row.id)) {
-			const trial = structuredClone(cfg);
-			if (row.reason === "pinned") unpin(trial);
-			if (isOn(trial)) return { kind: "refused", message: UNNAMEABLE_ID_HINT };
-		}
-		if (row.reason === "pinned") unpin(cfg);
-		if (isOn()) {
-			const entry = ensureEntry(cfg, prov);
-			if (prov.kind === "builtin") cfg.builtinProviders[prov.name]!.enabled = true;
-			if (!entry.exclude?.includes(row.id))
-				entry.exclude = [...(entry.exclude ?? []), row.id];
-		}
-		return { kind: "flipped" };
-	}
-	if (row.reason === "not-on-proxy") {
-		detachModel(cfg, prov, row.id);
-		return { kind: "flipped" };
-	}
-	if (row.reason === "exclude" && row.by === row.id) {
-		const entry = filterEntry(cfg, prov);
-		if (entry?.exclude) entry.exclude = entry.exclude.filter((p) => p !== row.id);
-		if (prov.kind === "builtin" && entry) (entry as { enabled: boolean }).enabled = true;
-		if (isOn()) return { kind: "flipped" };
-	}
-	// none, wildcard exclude, other group, api mismatch, disabled provider.
-	pin();
-	return { kind: "flipped" };
 }
 
 export type PatternKind = "include" | "exclude";

@@ -11,11 +11,17 @@ import type {
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 import { applyAll } from "../src/apply.ts";
-import { loadConfig, type ProxyConfig } from "../src/config.ts";
+import {
+	CONFIG_PATH,
+	loadConfig,
+	saveConfig,
+	type ProxyConfig,
+} from "../src/config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "../src/fetch-models.ts";
 import { buildHub } from "../src/ui-hub/hub.ts";
 import { buildModelsView } from "../src/ui-hub/view-models.ts";
-import { writeFileSync } from "node:fs";
+import { rememberBindings, previewBindings } from "../src/alias-history.ts";
+import { readFileSync, writeFileSync } from "node:fs";
 
 let fetchCalls = 0;
 globalThis.fetch = async () => {
@@ -380,13 +386,174 @@ await test("alias preview skips blocked versions and qualifiers, allows unresolv
 	assert.deepEqual(h.picker.get("latest"), ["gpt-sol"]);
 	assert.ok(!h.picker.has("anthropic"));
 });
-await test("sparse builtin entries preserve implicit registration and alias fallback",async()=>{
- const f=compact();f.cfg.builtinProviders={};
- const registrations=new Map<string,string[]>();const pi={registerProvider(name:string,opts:{models?:{id:string}[]}){registrations.set(name,opts.models?.map(m=>m.id)??[])},unregisterProvider(name:string){registrations.delete(name)}} as unknown as ExtensionAPI;
- const apply=async()=>{await applyAll(pi,f.cfg,f.discovery,{live:true});return registrations.get("anthropic")};
- assert.deepEqual(await apply(),["claude-opus-5-5"]);f.cfg.builtinProviders.anthropic={manual:{"claude-opus-5-5":"off"}};
- assert.deepEqual(await apply(),["claude-opus-4-8"]);assert.ok(registrations.get("latest")?.includes("opus"));
- f.cfg.builtinProviders.anthropic={models:["claude-haiku-5-5"]};assert.deepEqual(new Set(await apply()),new Set(["claude-haiku-5-5","claude-opus-5-5"]));
- f.cfg.builtinProviders.anthropic={enabled:false};assert.equal(await apply(),undefined);assert.ok(!registrations.get("latest")?.includes("opus"));
+await test("sparse builtin entries preserve implicit registration and alias fallback", async () => {
+	const f = compact();
+	f.cfg.builtinProviders = {};
+	const registrations = new Map<string, string[]>();
+	const pi = {
+		registerProvider(name: string, opts: { models?: { id: string }[] }) {
+			registrations.set(name, opts.models?.map((m) => m.id) ?? []);
+		},
+		unregisterProvider(name: string) {
+			registrations.delete(name);
+		},
+	} as unknown as ExtensionAPI;
+	const apply = async () => {
+		await applyAll(pi, f.cfg, f.discovery, { live: true });
+		return registrations.get("anthropic");
+	};
+	assert.deepEqual(await apply(), ["claude-opus-5-5"]);
+	f.cfg.builtinProviders.anthropic = { manual: { "claude-opus-5-5": "off" } };
+	assert.deepEqual(await apply(), ["claude-opus-4-8"]);
+	assert.ok(registrations.get("latest")?.includes("opus"));
+	f.cfg.builtinProviders.anthropic = { models: ["claude-haiku-5-5"] };
+	assert.deepEqual(
+		new Set(await apply()),
+		new Set(["claude-haiku-5-5", "claude-opus-5-5"])
+	);
+	f.cfg.builtinProviders.anthropic = { enabled: false };
+	assert.equal(await apply(), undefined);
+	assert.ok(!registrations.get("latest")?.includes("opus"));
+});
+const saveTick = () => new Promise<void>((r) => setImmediate(r));
+await test("Space/save/reopen/clear on an implicit alias restores the exact original bytes", async () => {
+	const f = compact();
+	delete f.cfg.builtinProviders.anthropic;
+	saveConfig(f.cfg);
+	const before = readFileSync(CONFIG_PATH, "utf8");
+	const h = screen(f);
+	h.key("/", "claude-opus-5-5", enter, " ");
+	assert.deepEqual(f.cfg.builtinProviders.anthropic, {
+		manual: { "claude-opus-5-5": "off" },
+	});
+	assert.match(h.text(), /1 unsaved/);
+	h.key("s");
+	await saveTick();
+	assert.deepEqual(h.picker.get("anthropic"), ["claude-opus-4-8"]);
+	assert.ok(h.picker.get("latest")?.includes("opus"));
+	const reload = loadConfig();
+	assert.deepEqual(reload.builtinProviders.anthropic, {
+		manual: { "claude-opus-5-5": "off" },
+	});
+	const h2 = screen({ ...f, cfg: reload });
+	h2.key("/", "claude-opus-5-5", enter, " ", "s");
+	await saveTick();
+	assert.deepEqual(h2.picker.get("anthropic"), ["claude-opus-5-5"]);
+	assert.equal(readFileSync(CONFIG_PATH, "utf8"), before);
+});
+await test("Space twice restores a clean included row; dirty-close names only staged changes", () => {
+	const f = compact(),
+		prior = structuredClone(f.cfg),
+		h = screen(f);
+	h.key(down, " ");
+	assert.deepEqual(f.cfg, {
+		...prior,
+		builtinProviders: {
+			...prior.builtinProviders,
+			anthropic: {
+				...prior.builtinProviders.anthropic,
+				manual: { "claude-opus-4-8": "off" },
+			},
+		},
+	});
+	assert.match(
+		h.text("05-hand-off"),
+		/1 unsaved[\s\S]*H off by hand · \+ rule[\s\S]*clear hand mark; include would turn this model back on/
+	);
+	h.key(" ");
+	assert.deepEqual(f.cfg, prior);
+	assert.match(
+		h.text("06-follow"),
+		/Hand mark cleared. No changes left to save./
+	);
+	h.key(" ", "+", tab, right, tab, "*haiku*", enter, "q");
+	assert.match(
+		h.text("10-close"),
+		/2 unsaved[\s\S]*claude-opus-4-8: follow rules → off by hand[\s\S]*Rules: add exclude \*haiku\*/
+	);
+});
+await test("Space uses literal ids: save only changes the targeted mark on legacy, excluded and unmatched rows", async () => {
+	const f = compact();
+	f.cfg.customProviders = {
+		"corp-a": {
+			api: "openai-completions",
+			models: [
+				{ id: "p*z", name: "custom", maxTokens: 123 },
+				{ id: "glm-4.7" },
+			],
+			include: ["p*", "glm-*"],
+			exclude: ["glm-5", "never"],
+		},
+	};
+	f.discovery.customPool = ["p*z", "pz", "unclaimed", "glm-4.7", "glm-5"].map(
+		(id) => pool(id)
+	);
+	saveConfig(f.cfg);
+	for (const [id, mark] of [
+		["p*z", "follow"],
+		["glm-5", "on"],
+		["unclaimed", "on"],
+		["pz", "off"],
+	] as const) {
+		const cfg = loadConfig(),
+			before = structuredClone(cfg);
+		const h = screen({ ...f, cfg });
+		h.key(end, "/", id, enter);
+		h.key(" ");
+		const g = before.customProviders["corp-a"]!;
+		g.manual = { ...g.manual, [id]: mark };
+		assert.deepEqual(cfg, before);
+		h.key("s");
+		await saveTick();
+		assert.deepEqual(loadConfig(), before);
+		if (id === "p*z")
+			assert.ok(
+				h.picker.get("corp-a")?.includes(id),
+				"cleared legacy hand mark, rule still selects it"
+			);
+	}
+});
+await test("kept-only Space warns before opting out and does not erase the binding; gates never enable a provider", () => {
+	const f = compact(),
+		id = "claude-haiku-5-5",
+		kept = [{ provider: "anthropic", id, alias: "latest/old" }];
+	rememberBindings(f.discovery, f.cfg, structuredClone(kept));
+	const h = screen(f);
+	assert.match(h.text(), /K kept[\s\S]*resume/);
+	h.key(" ");
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.manual, { [id]: "off" });
+	assert.deepEqual(previewBindings(f.discovery, f.cfg), kept);
+	h.key(" ");
+	assert.match(h.text(), /K kept/);
+	f.cfg.builtinProviders.anthropic!.enabled = false;
+	const disabled = screen(f),
+		before = structuredClone(f.cfg);
+	disabled.key(" ");
+	assert.deepEqual(f.cfg, before);
+	assert.match(disabled.text(), /provider off/);
+});
+await test("Space clears missing hand marks without inventing a model or overriding ownership/API gates", () => {
+	const f = fixture();
+	f.cfg.aliases = [];
+	f.cfg.builtinProviders.anthropic = { manual: { "missing-id": "on" } };
+	const h = screen(f);
+	h.key("/", "missing-id", enter);
+	assert.match(h.text(), /! not on proxy · H on/);
+	h.key(" ");
+	assert.equal(f.cfg.builtinProviders.anthropic, undefined);
+	assert.doesNotMatch(h.text(), /\[x\] missing-id/);
+	const t = screen(f);
+	t.key(end, "/", "glm-4.7", enter);
+	assert.match(t.text(), /owned by corp-a/);
+	const prior = structuredClone(f.cfg);
+	t.key(" ");
+	assert.deepEqual(f.cfg, prior);
+	const bad = compact();
+	bad.cfg.builtinProviders.anthropic = { apiOverride: "google-generative-ai" };
+	const b = screen(bad),
+		initial = structuredClone(bad.cfg);
+	b.key(" ");
+	assert.deepEqual(bad.cfg, initial);
+	assert.match(b.text(), /unsupported API/);
 });
 done("models-view");
