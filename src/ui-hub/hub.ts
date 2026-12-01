@@ -404,7 +404,9 @@ export function buildHub(
 		const hints = fitFooter(width, unavailable ? [] : active().hints(), dirty, active().inputActive?.() ?? false);
 		const controls = confirmingClose ? ` ${closeHint}` : showingHelp
 			? activeIdx === 0 && !moreHelp ? " ? or Esc back · ↓ more help (suggested names and group commands)" : " ? or Esc back"
-			: hints.hint?.trimEnd() + (hints.badge ? `·${hints.badge}` : "");
+			: activeIdx === 0 && !unavailable
+			? " " + [...models.hints().map(h => `${h.key} ${h.label}`), ...(models.inputActive?.() ? [] : ["? help"])].join(" · ")
+			: hints.hint?.trimEnd() + (hints.badge ? ` ·${hints.badge}` : "");
 		const content = confirmingClose ? closeModal(diff, h - 1) : body;
 		return frame(theme, {
 			width,

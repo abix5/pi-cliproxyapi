@@ -20,13 +20,8 @@ export function collectProviders(
 
 	for (const name of Array.from(builtinNames).sort()) {
 		const proxyIds = catalog.builtinModelIds.get(name);
-		if (
-			!proxyIds?.length &&
-			!cfg.builtinProviders[name]?.models.length &&
-			!cfg.builtinProviders[name]?.include?.length &&
-			!cfg.builtinProviders[name]?.exclude?.length
-		)
-			continue;
+		const saved = cfg.builtinProviders[name];
+		if (!proxyProviderNames.has(name) && !saved?.models.length && !saved?.include?.length && !saved?.exclude?.length && !Object.keys(saved?.manual ?? {}).length && !cfg.aliases?.some(a=>a.provider===name)) continue;
 
 		// Pick the API: pi-ai catalog first, then proxy hint.
 		let api: Api | undefined;
