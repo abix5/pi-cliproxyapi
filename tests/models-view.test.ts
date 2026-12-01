@@ -47,7 +47,11 @@ const ANTHROPIC = [
 ];
 function fixture(): { cfg: ProxyConfig; discovery: Discovery } {
 	const cfg = loadConfig();
-	cfg.proxy = { endpoint: "http://proxy.test", apiKey: "test" };
+	cfg.proxy = {
+		endpoint: "http://proxy.test/v1",
+		apiKey: "test",
+		providerPrefix: "proxy",
+	};
 	cfg.builtinProviders = {
 		anthropic: {
 			enabled: true,
@@ -123,12 +127,17 @@ function view(f: Fixture = fixture(), answers: unknown[] = []) {
 }
 
 function screen(f = fixture()) {
+	const picker = new Map<string, string[]>();
 	const h = buildHub({
 		...f,
 		ctx: makeCtx().ctx,
 		pi: {
-			registerProvider() {},
-			unregisterProvider() {},
+			registerProvider(name: string, opts: { models?: { id: string }[] }) {
+				picker.set(name, opts.models?.map((m) => m.id) ?? []);
+			},
+			unregisterProvider(name: string) {
+				picker.delete(name);
+			},
 		} as unknown as ExtensionAPI,
 		tui: { rows: 24, requestRender() {} },
 		theme,
@@ -146,7 +155,7 @@ function screen(f = fixture()) {
 			writeFileSync(`${process.env.MODELS_RENDER_DIR}/${name}.txt`, s + "\n");
 		return s;
 	};
-	return { key, text };
+	return { key, text, picker };
 }
 
 function compact() {
@@ -312,5 +321,63 @@ await test("empty, duplicate and oversized rules cannot stage; exact, future, ed
 	assert.deepEqual(f.cfg.builtinProviders.anthropic!.include, [
 		"claude-opus-*",
 	]);
+});
+await test("alias fields start blank, preview newest only, and help examples never stage definitions", () => {
+	const f = compact();
+	f.cfg.aliases = [];
+	delete f.cfg.builtinProviders.anthropic!.include;
+	const h = screen(f);
+	h.key("?", down);
+	assert.match(h.text(), /Example.*latest\/opus = claude-opus-\*/);
+	h.key(esc);
+	assert.deepEqual(f.cfg.aliases, []);
+	h.key("=");
+	assert.match(h.text(), /Name +▏[ \t]*│\n│ +Pattern +│/);
+	h.key("latest/opus", tab, "claude-opus-*");
+	assert.match(
+		h.text("04-alias"),
+		/2 numeric matches. Newest eligible → claude-opus-5-5[\s\S]*target of latest\/opus[\s\S]*older match/
+	);
+	h.key(enter);
+	assert.deepEqual(f.cfg.aliases, [
+		{ name: "latest/opus", provider: "anthropic", pattern: "claude-opus-*" },
+	]);
+	h.key("e", "-next", enter);
+	assert.match(h.text(), /› Aliases +latest\/opus-next/);
+	h.key("d");
+	assert.deepEqual(f.cfg.aliases, []);
+});
+await test("alias preview skips blocked versions and qualifiers, allows unresolved/off, rejects collisions", async () => {
+	const f = compact(),
+		g = f.cfg.builtinProviders.anthropic!;
+	g.manual = { "claude-opus-5-5": "off" };
+	g.exclude = ["*-4-8"];
+	f.discovery.builtinProviders[0]!.models.push(entry("claude-opus-9-preview"));
+	const h = screen(f);
+	h.key("=", "opus", tab, "claude-opus-*", enter);
+	assert.match(h.text(), /duplicate alias/);
+	h.key(esc, "=", "anthropic/test", tab, "abc", enter);
+	assert.match(h.text(), /reserved provider/);
+	h.key(esc, "=", "next", tab, "claude-opus-*");
+	const t = h.text();
+	for (const reason of [
+		"nothing matches",
+		"excluded",
+		"off by hand",
+		"not a version",
+	])
+		assert.ok(t.includes(reason), reason);
+	h.key(enter);
+	assert.ok(f.cfg.aliases!.some((a) => a.name === "latest/next"));
+	g.enabled = false;
+	h.key("=", "future", tab, "zzz");
+	assert.match(h.text(), /provider off/);
+	h.key(enter);
+	assert.ok(f.cfg.aliases!.some((a) => a.name === "latest/future"));
+	h.key("s");
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(loadConfig().aliases, f.cfg.aliases, h.text());
+	assert.deepEqual(h.picker.get("latest"), ["gpt-sol"]);
+	assert.ok(!h.picker.has("anthropic"));
 });
 done("models-view");

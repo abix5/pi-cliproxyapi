@@ -370,7 +370,7 @@ export function buildHub(
 			...Object.values(saved.customProviders),
 		];
 		const body = showingHelp
-			? helpBody(active().label, w, h - 1, moreHelp)
+			? helpBody(active().label, w, h - 1, moreHelp, moreHelp ? models.examples() : [])
 			: unavailable && catalogueStatus.kind === "error"
 				? takeSlice(
 						[

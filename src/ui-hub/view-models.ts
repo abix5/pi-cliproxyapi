@@ -1,3 +1,9 @@
+import {
+	aliasExamples,
+	aliasProposal,
+	renderAliasForm,
+	type AliasForm,
+} from "./models-alias.ts";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
 import type { ProxyConfig } from "../config.ts";
@@ -38,6 +44,7 @@ export interface ModelsViewDeps {
 }
 export interface ModelsView extends HubView {
 	rebuild(): void;
+	examples(): string[];
 }
 const printable = (s: string) => s.length > 0 && !/[\x00-\x1f\x7f]/.test(s);
 export function buildModelsView(deps: ModelsViewDeps): ModelsView {
@@ -48,6 +55,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		scroll = 0,
 		page = 8,
 		notice = "";
+	let alias: AliasForm | undefined;
 	let input: { p: ProviderEntry; form: RuleForm } | undefined;
 	const snapshot = () => modelsList(cfg, getDiscovery(), filter, onOnly);
 	let list = snapshot();
@@ -59,6 +67,13 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		const old = current(),
 			index = list.items.findIndex((i) => i.key === focus);
 		list = snapshot();
+		if (
+			alias &&
+			!list.providers.some(
+				(p) => p.name === alias!.p.name && p.kind === alias!.p.kind
+			)
+		)
+			alias = undefined;
 		if (!current())
 			focus = (
 				list.items.find(
@@ -122,6 +137,15 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	function render(width: number, height: number) {
 		rebuild();
 		const i = current();
+		if (alias)
+			return renderAliasForm(
+				width,
+				height,
+				cfg,
+				getDiscovery(),
+				list.sel,
+				alias
+			);
 		if (input) {
 			const { p, form } = input,
 				issue = ruleIssue(cfg, p, form),
@@ -218,6 +242,24 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	}
 	function handleInput(k: string): boolean | Promise<boolean> {
 		const i = current();
+		if (alias) {
+			const f = alias;
+			if (matchesKey(k, "escape")) alias = undefined;
+			else if (matchesKey(k, "tab") || matchesKey(k, "shift+tab"))
+				f.field = f.field === "name" ? "pattern" : "name";
+			else if (matchesKey(k, "enter")) {
+				const { def, aliases, issue } = aliasProposal(cfg, getDiscovery(), f);
+				if (!issue) {
+					cfg.aliases = aliases;
+					alias = undefined;
+					changed();
+					target(f.p, (i) => i.alias?.name === def.name);
+				}
+			} else if (matchesKey(k, "backspace"))
+				f[f.field] = f[f.field].slice(0, -1);
+			else if (printable(k)) f[f.field] += k;
+			return true;
+		}
 		if (input) {
 			const { p, form } = input;
 			if (matchesKey(k, "escape")) input = undefined;
@@ -269,6 +311,29 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			return true;
 		}
 		if (!i) return false;
+		if (k === "=" || (k === "e" && i.alias)) {
+			if (cfg.aliases === undefined) {
+				deps.onNotice?.(
+					"Alias import pending · r refresh with the live catalogue"
+				);
+				return true;
+			}
+			const original = k === "e" ? i.alias : undefined;
+			alias = {
+				p: i.p,
+				field: "name",
+				original: original?.name,
+				name: original?.name ?? "",
+				pattern: original?.pattern ?? "",
+			};
+			return true;
+		}
+		if (k === "d" && i.alias) {
+			cfg.aliases = cfg.aliases!.filter((a) => a.name !== i.alias!.name);
+			changed();
+			target(i.p, (i) => i.block === "Aliases");
+			return true;
+		}
 		if (k === "+" || (k === "e" && i.rule)) {
 			const original = k === "e" ? i.rule : undefined;
 			input = {
@@ -307,7 +372,9 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	}
 	function hints(): KeyHint[] {
 		const i = current();
-		const labels = input
+		const labels = alias
+			? ["Tab field", alias.original ? "Enter edit" : "Enter add", "Esc cancel"]
+			: input
 			? ["Tab field", "←→ kind", "Enter add", "Esc cancel"]
 			: filterEditing
 			? ["Enter apply", "Esc clear"]
@@ -332,10 +399,11 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		label: "Models",
 		rebuild,
 		onActivate: rebuild,
+		examples: () => aliasExamples(cfg, getDiscovery()),
 		render,
 		handleInput,
 		hints,
-		inputActive: () => !!input || filterEditing,
+		inputActive: () => !!alias || !!input || filterEditing,
 		help: () => ({
 			keys: ["↑↓ focus", "+ rule", "= alias"],
 			legend: "[x] available in /model",
