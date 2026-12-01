@@ -49,22 +49,26 @@ A pattern SHALL match a model id only when it matches the whole id. The characte
 - **THEN** the result is "no match", reached within the bounded number of steps and without running a regular expression
 
 ### Requirement: Manual marks are sparse provider-local exceptions
-Both provider kinds SHALL accept an optional `manual` object keyed by literal concrete ids, not globs. Absent entries mean hand-on for members of the legacy `models` list (strings for built-ins, `.id` for custom objects), follow otherwise. `on` and `off` set a hand mark; `follow` suppresses a legacy member’s implied on. Saving SHALL omit deviations equal to the legacy default and omit an empty map. Toggling SHALL preserve `models` order, duplicate entries and metadata; clearing a legacy mark SHALL NOT remove that entry or leave it with explicit ownership priority. Loading or saving unedited 0.5.0 lists SHALL NOT require a `manual` key.
+Both provider kinds SHALL accept an optional `manual` object keyed by literal concrete ids, not globs. Absent entries mean hand-on for members of the legacy `models` list (strings for built-ins, `.id` for custom objects), follow otherwise. `on` is the only hand mark (a pin); `follow` suppresses a legacy member’s implied on. There SHALL be no hand-off: only `exclude` turns a served model off. An `off` value written by an earlier unreleased build SHALL load as `follow`, without error and without changing any other key. Saving SHALL omit deviations equal to the legacy default and omit an empty map. Toggling SHALL preserve `models` order, duplicate entries and metadata; clearing a legacy mark SHALL NOT remove that entry or leave it with explicit ownership priority. Loading or saving unedited 0.5.0 lists SHALL NOT require a `manual` key.
 
 #### Scenario: Clear a legacy mark without losing metadata
 - **WHEN** a listed custom id with a context limit is cleared, saved and reloaded
 - **THEN** its map entry is `follow`, its metadata and position are unchanged, and it participates in selection and ownership as an unmarked id
 
 #### Scenario: Marks are literal and local
-- **WHEN** a provider saves `manual: {"a*b":"off","__proto__":"on"}`
+- **WHEN** a provider saves `manual: {"a*b":"on","__proto__":"on"}`
 - **THEN** only those exact ids receive those marks in that provider; `ab`, other providers and object prototypes are unaffected
 
 ### Requirement: A provider registers explicit models plus pattern matches
-For each eligible served id the extension SHALL use manual on/off (including implied legacy on) > exclude > include OR local alias winner OR kept > off. Kept means retained from the 0.5.0 registration snapshot or a successful binding. A suggestion selects nothing. Alias eligibility SHALL be computed separately: reject every excluded or manual-off target before choosing the newest match, even if a manual-on makes an excluded concrete id selectable. Built-ins see their catalogue subset; custom pattern selection uses API-compatible pool candidates. Availability, provider enablement, API and ownership gates take precedence over marks. Registration SHALL preserve legacy list order/metadata and existing catalogue ordering for matches, use the same metadata sources and `overrides`, and count distinct ids. For configs without patterns, selected duplicate legacy list entries within a provider retain their 0.5.0 registration metadata/order; the UI still counts one id.
+For each eligible served id the extension SHALL use a pin (manual on, including implied legacy on) > exclude > include OR local alias winner OR kept > off. Kept means retained from the 0.5.0 registration snapshot or a successful binding. A suggestion selects nothing. Alias eligibility SHALL be computed separately: reject every excluded target before choosing the newest match, even if a pin makes an excluded concrete id selectable. Built-ins see their catalogue subset; custom pattern selection uses API-compatible pool candidates. Availability, provider enablement, API and ownership gates take precedence over marks. Registration SHALL preserve legacy list order/metadata and existing catalogue ordering for matches, use the same metadata sources and `overrides`, and count distinct ids. For configs without patterns, selected duplicate legacy list entries within a provider retain their 0.5.0 registration metadata/order; the UI still counts one id.
 
-#### Scenario: Manual marks win in both directions
-- **WHEN** `v2` is included but manually off and `v1` is excluded but manually on
-- **THEN** only `v1` is available as a concrete model and neither is eligible for an alias; clearing the marks restores rule selection and alias eligibility for `v2`
+#### Scenario: A pin beats an exclude; only rules turn models off
+- **WHEN** `v1` is excluded but pinned on, `v2` is included, and an alias `v*` covers `v1`–`v3`
+- **THEN** `v1`, `v2` and the alias target `v3` are available; `v1` is not eligible for the alias; excluding `v3` moves the alias to `v2`; clearing the pin on `v1` lets the exclude turn it off
+
+#### Scenario: Off marks from an unreleased build
+- **WHEN** a saved config has `manual: {"listed":"off","stray":"off","pin":"on"}` where `listed` is in `models`
+- **THEN** it loads with `listed` as `follow`, `stray` dropped and `pin` kept; `models`, `include`, `exclude` and metadata are unchanged
 
 #### Scenario: Include adds matching models
 - **WHEN** `anthropic` has `models: ["claude-haiku-5-5"]`, `include: ["claude-opus-*"]`, and the catalogue lists `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5-6` and `claude-sonnet-5-5` for it
@@ -159,7 +163,7 @@ A built-in provider with `enabled: true` SHALL register if any served row is sel
 - **THEN** `openai` is not registered and the apply report lists it as skipped with a reason
 
 ### Requirement: A model belongs to at most one custom group
-A model SHALL be registered under at most one supported custom group. Among eligible claims, effective hand-on takes priority, with ties in config order. This includes legacy hand-on entries for served ids outside the custom pool. An unmarked legacy entry provides metadata but no hand-on claim. A manual-off SHALL withdraw only that group’s claim. Among non-manual claims on compatible pool ids, use ordinal group-name order. A group whose API cannot register owns nothing; show `unsupported API` rather than `in <group>`. Other losing claimants SHALL show the owner.
+A model SHALL be registered under at most one supported custom group. Among eligible claims, effective hand-on takes priority, with ties in config order. This includes legacy hand-on entries for served ids outside the custom pool. An unmarked legacy entry provides metadata but no hand-on claim. Among non-manual claims on compatible pool ids, use ordinal group-name order. A group whose API cannot register owns nothing; show `unsupported API` rather than `in <group>`. Other losing claimants SHALL show the owner.
 
 #### Scenario: Explicit listing beats a pattern
 - **WHEN** `corp-a` has `include: ["*"]` and `corp-glm` lists `glm-4.7` explicitly

@@ -50,7 +50,7 @@ Starting on or selecting any registered local alias SHALL switch to its concrete
 ## ADDED Requirements
 
 ### Requirement: Bound targets stay available after the alias moves
-A successful alias binding SHALL record its concrete target and originating alias in durable local state separate from the configuration. If the target later loses to a newer version, keep it registered while served unless excluded or manually turned off. A hand-off SHALL suppress registration, not erase history; clearing it SHALL restore kept eligibility. On first upgrade the extension SHALL also retain then-registered 0.5.0 concrete versions, even without a recorded binding. Where retention is the only reason, show `kept` for a migration seed or `kept · was <alias>` for a known binding. Refresh alone SHALL NOT create bindings or move a running session.
+A successful alias binding SHALL record its concrete target and originating alias in durable local state separate from the configuration. If the target later loses to a newer version, keep it registered while served unless excluded. An exclude SHALL suppress registration, not erase history; removing it SHALL restore kept eligibility. On first upgrade the extension SHALL also retain then-registered 0.5.0 concrete versions, even without a recorded binding. Where retention is the only reason, show `kept` for a migration seed or `kept · was <alias>` for a known binding. Refresh alone SHALL NOT create bindings or move a running session.
 
 #### Scenario: Imported name outside the suggestion table
 - **WHEN** a previously selectable non-suggestion has been imported with a usable server-supplied glob or an exact-id fallback
@@ -65,5 +65,5 @@ A successful alias binding SHALL record its concrete target and originating alia
 - **THEN** 5-5 is kept across restart, 5-7 is current, and 5-6 is not enabled by this alias
 
 #### Scenario: Opt out of retention
-- **WHEN** the user turns off a kept-only model after seeing the resume warning and saves
-- **THEN** it is not reintroduced by retention on the next refresh or restart; clearing that mark again permits retention without a new binding
+- **WHEN** the user excludes a kept-only model and saves
+- **THEN** it is not reintroduced by retention on the next refresh or restart; removing that exclude permits retention without a new binding
