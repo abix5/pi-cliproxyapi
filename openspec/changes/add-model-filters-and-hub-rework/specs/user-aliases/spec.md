@@ -40,19 +40,19 @@ An alias SHALL match the whole candidate id, with `*` capturing a version: one o
 - **WHEN** 5-6 and 5-5 match but 5-6 is excluded
 - **THEN** the alias selects 5-5; if it too is excluded the alias remains configured but hidden
 
-#### Scenario: Disable the current winner by hand
-- **WHEN** 5-6 and 5-5 match, neither is excluded and the user disables 5-6 by hand
-- **THEN** the draft winner becomes 5-5; clearing the mark restores 5-6 without editing the alias definition
+#### Scenario: A hand mark does not make an excluded version the winner
+- **WHEN** 5-6 and 5-5 match, 5-6 is excluded and the user sets a hand mark on 5-6
+- **THEN** 5-6 is on as a concrete model but the alias still selects 5-5; removing the exclude makes 5-6 the winner again without editing the alias definition
 
 ### Requirement: Suggested names are examples only
-Help SHALL offer the historical `latest/` examples opus, sonnet, haiku, fable (anthropic, `claude-<name>-*`) and gpt-astra, gpt-sol, gpt-terra, gpt-luna (openai, `gpt-*-<suffix>`), limited to applicable matches with no occupied name or existing provider/pattern pair. Examples SHALL NOT become entries by navigation, bulk adoption or opening the blank form.
+The empty Aliases tab and the blank alias form SHALL suggest one of the historical `latest/` examples opus, sonnet, haiku, fable (anthropic, `claude-<name>-*`) and gpt-astra, gpt-sol, gpt-terra, gpt-luna (openai, `gpt-*-<suffix>`) as text, limited to applicable matches with no occupied name. Examples SHALL NOT become entries by navigation, bulk adoption or opening the blank form.
 
 #### Scenario: Fresh installation
 - **WHEN** all eight families are served but the user has not defined an alias
-- **THEN** help can show eight examples, the provider blocks contain no definitions and none of the names appear in `/model`
+- **THEN** the Aliases tab shows one example as text, the list holds no definitions and none of the names appear in `/model`
 
 ### Requirement: Upgrade imports only effective legacy aliases once
-For an existing 0.5.0 config with no `aliases` key, the first usable live legacy catalogue SHALL seed local definitions for the aliases actually selectable under the old config and catalogue, using the old names. In the same migration the extension SHALL seed retention with all concrete provider/id pairs registered by 0.5.0 in that snapshot, including former family-only versions. The migration SHALL remain retryable until both the seed and alias import are durable. The extension SHALL persist the collection even if empty and notify the user how many were imported and how to edit them in Models under the relevant provider. An unavailable legacy catalogue SHALL NOT complete migration as an empty result. A fresh config SHALL start with an explicit empty collection. Subsequent runs SHALL NOT restore deleted aliases or consume server resolutions as local choices.
+For an existing 0.5.0 config with no `aliases` key, the first usable live legacy catalogue SHALL seed local definitions for the aliases actually selectable under the old config and catalogue, using the old names. In the same migration the extension SHALL seed retention with all concrete provider/id pairs registered by 0.5.0 in that snapshot, including former family-only versions. The migration SHALL remain retryable until both the seed and alias import are durable. The extension SHALL persist the collection even if empty and notify the user how many were imported and that they are edited on `/cliproxy → 2 Aliases`. An unavailable legacy catalogue SHALL NOT complete migration as an empty result. A fresh config SHALL start with an explicit empty collection. Subsequent runs SHALL NOT restore deleted aliases or consume server resolutions as local choices.
 
 #### Scenario: Non-suggestion alias
 - **WHEN** an effective legacy alias is outside the eight suggestions
