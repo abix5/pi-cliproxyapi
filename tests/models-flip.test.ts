@@ -405,7 +405,7 @@ await test("Duplicate pattern", () => {
 		"*-preview",
 		"claude-sonnet-*",
 	]);
-	assert.equal(state(row(f, anthropic, "claude-sonnet-5-5")), "off none");
+	assert.equal(state(row(f, anthropic, "claude-sonnet-5-5")), "off exclude claude-sonnet-*");
 });
 
 await test("Empty pattern cancels; over 128 characters is rejected", () => {

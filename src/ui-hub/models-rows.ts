@@ -7,6 +7,8 @@ export function reason(row: SelectionRow): string {
 	switch (row.reason) {
 		case "pinned":
 			return "by hand";
+		case "manual-off":
+			return "off by hand";
 		case "include":
 			return `+ ${row.by}`;
 		case "exclude":

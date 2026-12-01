@@ -6,7 +6,7 @@ import { done, test } from "./_env.ts";
 import assert from "node:assert/strict";
 
 import { applyAll } from "../src/apply.ts";
-import type { ProxyConfig } from "../src/config.ts";
+import { setManualMark, type ProxyConfig } from "../src/config.ts";
 import type { Discovery, DiscoveryCustomEntry } from "../src/fetch-models.ts";
 import { resolveSelection } from "../src/model-filter.ts";
 
@@ -56,7 +56,9 @@ function cfg(builtinProviders: Record<string, unknown>, customProviders: Record<
 let lastSkipped: Array<{ provider: string; reason: string }> = [];
 async function registered(c: ProxyConfig, d: Discovery): Promise<Map<string, string[]>> {
 	const out = new Map<string, string[]>();
+	let switches = 0;
 	const pi = {
+		setModel() { switches++; },
 		registerProvider(name: string, config: { models?: Array<{ id: string }> }) {
 			out.set(name, (config.models ?? []).map((m) => m.id));
 		},
@@ -65,6 +67,11 @@ async function registered(c: ProxyConfig, d: Discovery): Promise<Map<string, str
 		},
 	};
 	lastSkipped = (await applyAll(pi as never, c, d)).skipped;
+	assert.equal(switches, 0, "registration must not switch a concrete session");
+	if (c.aliases?.some(a=>a.name === "latest/tool")) {
+		const alias = resolveSelection(c,d).aliases.get("latest/tool");
+		assert.deepEqual(out.get("latest") ?? [], alias?.target ? ["tool"] : []);
+	}
 	out.delete("latest");
 	return out;
 }
@@ -123,6 +130,39 @@ await test("a built-in whose apiOverride is unsupported shows nothing on", async
 	);
 	assert.equal(reg.has("openai"), false);
 	assert.match(lastSkipped.find((x) => x.provider === "openai")?.reason ?? "", /google-generative-ai.*allowlist/);
+});
+
+for (const kind of ["builtin", "custom"] as const) {
+ await test(`${kind}: hand marks, fallback, clearing after a rule edit, and no placeholder`, async () => {
+  const ids = ['v1','v2','v3'];
+  const p = {enabled:true, api:'openai-completions', models:[], include:['v2'], exclude:['v1'], manual:{missing:'on', v1:'on', v3:'off'}};
+  const c = kind === 'builtin' ? cfg({tools:p},{}) : cfg({},{tools:p});
+  const d = kind === 'builtin' ? disc({tools:ids},[]) : disc({}, ids.map(id=>poolEntry(id,'openai-completions')));
+  c.aliases = [{name:'latest/tool', provider:'tools', pattern:'v*'}];
+  const check = async (target, concrete) => {
+   const sel=resolveSelection(c,d), rows=sel[kind].get('tools');
+   assert.equal(sel.aliases.get('latest/tool').target,target);
+   if (target) assert.deepEqual(sel.aliases.get('latest/tool').manualOff,['v3']);
+   assert.deepEqual((await agree(c,d)).get('tools') ?? [],concrete);
+   assert.equal(rows.find(r=>r.id==='missing')?.on,false);
+   return rows;
+  };
+  let rows=await check('v2',['v1','v2']);
+  assert.deepEqual(rows.find(r=>r.id==='v1').overridden,{exclude:['v1']});
+  setManualMark(p,'v2','off'); rows=await check(undefined,['v1']);
+  assert.deepEqual(rows.find(r=>r.id==='v2').overridden,{include:['v2']});
+  p.include=[]; setManualMark(p,'v2','follow'); rows=await check('v2',['v1','v2']);
+  assert.equal(rows.find(r=>r.id==='v2').reason,'alias');
+  p.enabled=false; p.api='google-generative-ai'; await check(undefined,[]);
+ });
+}
+await test('only eligible manual on owns a pool id; cleared legacy does not claim it', async()=>{
+ const group=(models,manual)=>({api:'openai-completions',models,manual});
+ const c=cfg({},{bad:{...group([],{v:'on'}),api:'google-generative-ai'},z:group([{id:'v'}],{v:'follow'}),b:group([],{v:'on'}),a:group([],{v:'on'})});
+ c.aliases=[]; const d=disc({},[poolEntry('v','openai-completions')]);
+ assert.deepEqual(Object.fromEntries(await agree(c,d)),{b:['v']});
+ setManualMark(c.customProviders.b,'v','off');assert.deepEqual(Object.fromEntries(await agree(c,d)),{a:['v']});
+ setManualMark(c.customProviders.a,'v','follow');assert.deepEqual(Object.fromEntries(await agree(c,d)),{});
 });
 
 done("preview-agrees.test.ts");

@@ -227,13 +227,12 @@ export async function applyAll(
 		}
 		logNewlySelected(`builtin:${name}`, name, rows, patternSelected);
 		const onRows = rows.filter((r) => r.on);
-		const pinnedOn = new Set(onRows.filter((r) => r.reason === "pinned").map((r) => r.id));
+		const onIds = new Set(onRows.map(r => r.id));
+		const listed = Array.isArray(p.models) ? p.models : [];
+		const listedIds = new Set(listed);
 		const ids = legacy
-			? [
-					...(Array.isArray(p.models) ? p.models : []).filter((id) => pinnedOn.has(id)),
-					...onRows.filter((r) => r.reason !== "pinned").map((r) => r.id),
-				]
-			: onRows.map((r) => r.id);
+			? [...listed.filter(id => onIds.has(id)), ...onRows.filter(r => !listedIds.has(r.id)).map(r => r.id)]
+			: onRows.map(r => r.id);
 		for (const id of ids) {
 			if (!proxyIds.has(id)) continue;
 			const c = catalogById.get(id);
@@ -343,17 +342,13 @@ export async function applyAll(
 		// pattern-selected model has no config entry: pool metadata applies.
 		const rows = selection.custom.get(name) ?? [];
 		logNewlySelected(`custom:${name}`, name, rows, patternSelected);
-		const pinnedOn = new Set(rows.filter((r) => r.on && r.reason === "pinned").map((r) => r.id));
+		const onRows = rows.filter(r => r.on && proxyIds.has(r.id));
+		const onIds = new Set(onRows.map(r => r.id));
+		const listed = new Map<string, CustomProviderModelConfig>();
+		for (const m of c.models) if (!listed.has(m.id)) listed.set(m.id,m);
 		const present: CustomProviderModelConfig[] = legacy
-			? [...c.models.filter((m) => pinnedOn.has(m.id) && proxyIds.has(m.id)), ...rows.filter(r=>r.on && r.reason!=="pinned").map(r=>({id:r.id}))]
-			: rows
-					.filter((r) => r.on && proxyIds.has(r.id))
-					.map(
-						(r) =>
-							(r.reason === "pinned" ? c.models.find((m) => m.id === r.id) : undefined) ?? {
-								id: r.id,
-							},
-					);
+			? [...c.models.filter(m => onIds.has(m.id)), ...onRows.filter(r => !listed.has(r.id)).map(r => ({id:r.id}))]
+			: onRows.map(r => listed.get(r.id) ?? {id:r.id});
 		if (present.length === 0) {
 			report.skipped.push({
 				provider: name,

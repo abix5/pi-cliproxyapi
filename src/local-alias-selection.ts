@@ -10,6 +10,7 @@ export interface AliasResolution {
 	status: 'resolved' | 'provider off' | 'no match' | 'invalid version' | 'all excluded' | 'unavailable';
 	target?: string;
 	blockingRule?: string;
+	manualOff?: string[];
 	/** Numeric matches in descending order and non-version captures, for preview. */
 	matches: string[];
 	skipped: string[];
@@ -49,7 +50,7 @@ function resolveAlias(def: LocalAlias, candidates: string[], exclude: string[], 
 /** Explicit ownership wins, then a group's non-explicit claims in ordinal group order. */
 export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection, kept: readonly RetainedModel[]): void {
 	const explicitOwner = new Map<string,string>();
-	for (const [group, rows] of s.custom) for (const row of rows) if (row.on && row.reason==='pinned') explicitOwner.set(row.id,group);
+	for (const [group, rows] of s.custom) for (const row of rows) if (row.on && row.reason==='pinned' && !explicitOwner.has(row.id)) explicitOwner.set(row.id,group);
 	const owners = new Map(explicitOwner);
 	const pool = new Map(d.customPool.map(m=>[m.id,m.api]));
 	function visit(provider: string, rows: SelectionRow[], candidates: string[], custom: boolean) {
@@ -57,7 +58,7 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 		const available = (id:string) => !custom || !owners.has(id) || owners.get(id)===provider;
 		const indexed = new Map(rows.map(r=>[r.id,r]));
 		if (custom && !s.customUnsupportedApi.has(provider)) for (const row of rows) {
-			if (!available(row.id) && pool.has(row.id) && row.reason!=='api-mismatch') Object.assign(row,{on:false,reason:'other-group',by:owners.get(row.id)});
+			if (!available(row.id) && row.reason!=='api-mismatch' && row.reason!=='manual-off' && row.reason!=='not-on-proxy') Object.assign(row,{on:false,reason:'other-group',by:owners.get(row.id)});
 			else if (row.on) owners.set(row.id,provider);
 		}
 		const claim = (id:string, reason:'alias'|'kept', by?:string) => {
@@ -69,7 +70,9 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 		};
 		for (const def of cfg.aliases ?? []) {
 			if (def.provider!==provider) continue;
-			const r=resolveAlias(def,candidates,excludes,available);
+			const r=resolveAlias(def,candidates,excludes,id=>available(id) && indexed.get(id)?.reason!=='manual-off');
+			const manualOff=r.matches.filter(id=>indexed.get(id)?.reason==='manual-off');
+			if (manualOff.length) r.manualOff=manualOff;
 			if (!custom && cfg.builtinProviders[provider]?.enabled===false) { r.status='provider off'; delete r.target; }
 			else if (s.builtinUnsupportedApi.has(provider) || (custom && s.customUnsupportedApi.has(provider))) { r.status='unavailable'; delete r.target; }
 			s.aliases.set(def.name,r);
@@ -83,11 +86,23 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 		for (const k of kept) if (k.provider===provider && candidates.includes(k.id) && available(k.id)) {
 			const by = excludes.find(p=>globMatch(p,k.id));
 			const row = indexed.get(k.id);
+			if (!row) continue;
+			row.kept = k.alias ?? true;
+			if (row.reason==='manual-off') continue;
 			if (!by) claim(k.id,'kept',k.alias);
-			else if (row?.reason==='none') Object.assign(row,{reason:'exclude',by});
+			else if (row.reason==='none') Object.assign(row,{reason:'exclude',by});
 		}
 	}
 	for (const [provider,rows] of s.builtin) visit(provider,rows,[...new Set(d.builtinProviders.filter(p=>p.name===provider).flatMap(p=>p.models.map(m=>m.id)))],false);
 	for (const group of [...s.custom.keys()].sort()) visit(group,s.custom.get(group)!,[...pool].filter(([,api])=>apiCompatible(cfg.customProviders[group]!.api,api)).map(([id])=>id),true);
+	// A group may have been visited before the non-manual owner was known.
+	for (const [group,rows] of s.custom) for (const row of rows) {
+		const owner=owners.get(row.id);
+		if (owner && owner!==group && (row.reason==='none' || row.reason==='exclude')) {
+			// Preserve an earlier group's actionable exact exclude in the legacy picker.
+			if (row.by===row.id && group<owner && !explicitOwner.has(row.id)) continue;
+			Object.assign(row,{on:false,reason:'other-group',by:owner});
+		}
+	}
 	for (const def of cfg.aliases ?? []) if (!s.aliases.has(def.name)) s.aliases.set(def.name,{status:'no match',matches:[],skipped:[]});
 }

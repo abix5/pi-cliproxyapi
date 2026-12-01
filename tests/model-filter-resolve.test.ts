@@ -111,6 +111,7 @@ await test("exclude removes pattern matches", () => {
 		on: false,
 		reason: "exclude",
 		by: "*-preview",
+		overridden: {include:["claude-opus-*"]},
 	});
 });
 

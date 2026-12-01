@@ -17,7 +17,7 @@ import { getModels } from "@earendil-works/pi-ai";
 import { previewBindings } from "./alias-history.ts";
 import { addLocalSelections, type AliasResolution, type RetainedModel } from "./local-alias-selection.ts";
 import { autoAllowedModels } from "./aliases.ts";
-import type { ProxyConfig } from "./config.ts";
+import { manualMark, type ModelFilterConfig, type ManualMark, type ProxyConfig } from "./config.ts";
 import type { Discovery } from "./fetch-models.ts";
 import { log } from "./log.ts";
 import { ALLOWED_APIS, apiCompatible } from "./apis.ts";
@@ -135,6 +135,7 @@ export function normalizePatterns(
 export type SelectionReason =
 	/** Listed in the provider's `models`; beats every pattern. */
 	| "pinned"
+	| "manual-off"
 	/** Matched an `include` pattern (`by`) and no `exclude` pattern. */
 	| "include"
 	/** A version of an alias family the selection already contains. */
@@ -160,6 +161,8 @@ export interface SelectionRow {
 	on: boolean;
 	reason: SelectionReason;
 	aliases?: string[];
+	/** Matching rules superseded by a hand mark, for focused detail. */
+	overridden?: { include?: string[]; exclude?: string[] };
 	kept?: string | true;
 	/** The pattern (include / exclude) or the owning group (other-group). */
 	by?: string;
@@ -253,7 +256,7 @@ function uniqueIds(ids: Iterable<unknown>): string[] {
 
 /**
  * Which models each provider registers, with the precedence
- * explicit list > `exclude` > (`include` ∪ alias-family versions).
+ * hand marks > `exclude` > (`include` ∪ alias winner ∪ kept).
  * Pure apart from reading the static pi-ai catalogue; the same rows feed
  * registration, the hub preview and Diagnostics.
  */
@@ -274,18 +277,16 @@ export function resolveSelection(
 		builtinUnsupportedApi,
 		customUnsupportedApi,
 	};
-	if (cfg.aliases?.length || kept.length) {
-		addLocalSelections(cfg, discovery, selection, kept);
-		for (const [name, rows] of selection.builtin) {
-			const first = rows.find(r=>r.on);
-			if (!first || !rows.some(r=>r.aliases || r.kept)) continue;
-			const api = builtinApi(name,cfg.builtinProviders[name]?.apiOverride,first.id,opts.knownIds ? new Map() : piAiApis(name));
-			if (api && !ALLOWED_APIS.has(api)) {
-				builtinUnsupportedApi.set(name,api);
-				selection.builtin.set(name,unsupportedRows(rows,api));
-				for (const a of cfg.aliases ?? []) if (a.provider===name) {
-					const r=selection.aliases.get(a.name)!; r.status='unavailable'; delete r.target;
-				}
+	addLocalSelections(cfg, discovery, selection, kept);
+	for (const [name, rows] of selection.builtin) {
+		const first = rows.find(r=>r.on);
+		if (!first || !rows.some(r=>r.aliases || r.kept)) continue;
+		const api = builtinApi(name,cfg.builtinProviders[name]?.apiOverride,first.id,opts.knownIds ? new Map() : piAiApis(name));
+		if (api && !ALLOWED_APIS.has(api)) {
+			builtinUnsupportedApi.set(name,api);
+			selection.builtin.set(name,unsupportedRows(rows,api));
+			for (const a of cfg.aliases ?? []) if (a.provider===name) {
+				const r=selection.aliases.get(a.name)!; r.status='unavailable'; delete r.target;
 			}
 		}
 	}
@@ -322,48 +323,26 @@ function resolveBuiltin(
 		// pi-ai or this provider's catalogue entry supplies its metadata.
 		const servable = (id: string) => proxyIds.has(id) && (known.has(id) || candidateSet.has(id));
 
-		const explicit = uniqueIds(Array.isArray(p.models) ? p.models : []);
-		const rows: SelectionRow[] = explicit.map((id) =>
-			servable(id) ? { id, on: true, reason: "pinned" } : { id, on: false, reason: "not-on-proxy" },
-		);
-		const done = new Set(explicit);
-		const included: SelectionRow[] = [];
-		const excluded = new Map<string, SelectionRow>();
-		for (const id of candidates) {
-			const inc = done.has(id) ? undefined : firstMatch(p.include, id);
-			if (!inc) continue;
-			const exc = firstMatch(p.exclude, id);
-			if (exc) excluded.set(id, { id, on: false, reason: "exclude", by: exc });
-			else included.push({ id, on: true, reason: "include", by: inc });
-		}
-		for (const r of included) done.add(r.id);
-
-		// The family rule sees the filtered selection as its whitelist, and its
-		// additions pass through `exclude` like pattern matches do.
-		const familyIds = cfg.aliases !== undefined ? [] : autoAllowedModels(
-			discovery.aliases,
-			name,
-			[...explicit, ...included.map((r) => r.id)],
-			candidates,
-		);
-		const family: SelectionRow[] = [];
-		for (const id of familyIds) {
-			if (done.has(id) || excluded.has(id) || !servable(id)) continue;
-			const exc = firstMatch(p.exclude, id);
-			if (exc) {
-				excluded.set(id, { id, on: false, reason: "exclude", by: exc });
-				continue;
+		const explicit = new Set(uniqueIds(Array.isArray(p.models) ? p.models : []));
+		const ids = uniqueIds([...explicit, ...candidates, ...Object.keys(p.manual ?? {})]);
+		let rows = ids.map((id): SelectionRow => {
+			if (!servable(id) || (!candidateSet.has(id) && !explicit.has(id))) return {id, on:false, reason:"not-on-proxy"};
+			return ruleRow(id, p, manualMark(p,id,explicit.has(id)), candidateSet.has(id));
+		});
+		// Pending 0.5.0 migration only: preserve the old server-family expansion.
+		if (cfg.aliases === undefined) {
+			const family = autoAllowedModels(discovery.aliases, name, rows.filter(r=>r.on).map(r=>r.id), candidates);
+			const indexed = new Map(rows.map(r => [r.id,r]));
+			const additions: SelectionRow[] = [];
+			for (const id of family) {
+				if (!servable(id) || firstMatch(p.exclude,id)) continue;
+				const row = indexed.get(id);
+				if (!row || row.reason === "none") additions.push({id,on:true,reason:"family"});
 			}
-			family.push({ id, on: true, reason: "family" });
-			done.add(id);
+			const added = new Set(additions.map(r=>r.id));
+			// Use legacy family order (the server target first), not catalogue order.
+			if (added.size) rows = rows.filter(r=>!added.has(r.id)).concat(additions);
 		}
-		rows.push(...included, ...family);
-		for (const id of candidates) {
-			if (done.has(id)) continue;
-			rows.push(excluded.get(id) ?? { id, on: false, reason: "none" });
-			excluded.delete(id);
-		}
-		rows.push(...excluded.values());
 		// A disabled provider keeps the rows it would have, all off; one whose
 		// API cannot be registered shows that as the reason of every row.
 		// Registration skips both as a whole.
@@ -378,42 +357,25 @@ function resolveBuiltin(
 	return out;
 }
 
-/**
- * Pool model id → the one custom group that registers it: a group listing it
- * explicitly beats any pattern, and among groups listing it explicitly the
- * first in config order wins (owner decision 2026-11-30); among pattern-only
- * matches the group whose name sorts first (ordinal order) wins.
- */
-function poolOwners(
-	cfg: ProxyConfig,
-	discovery: Discovery,
-): { owner: Map<string, string>; explicit: Set<string> } {
-	// Default sort compares UTF-16 code units: ordinal order, locale-independent.
-	// A group whose API cannot be registered owns nothing: registration skips
-	// it, so it must not keep a model from a group that can register it.
-	const inConfigOrder = Object.keys(cfg.customProviders).filter((slug) =>
-		canRegister(cfg.customProviders[slug]?.api),
-	);
-	const groups = [...inConfigOrder].sort();
-	const owner = new Map<string, string>();
-	for (const slug of inConfigOrder) {
-		for (const id of explicitIds(cfg, slug)) if (!owner.has(id)) owner.set(id, slug);
+/** Selection inside a provider, before alias, history and ownership contributions. */
+function ruleRow(id: string, provider: ModelFilterConfig, mark: ManualMark, candidate: boolean): SelectionRow {
+	if (mark !== "follow") {
+		const row: SelectionRow = {id, on:mark === "on", reason:mark === "on" ? "pinned" : "manual-off"};
+		for (const key of ["include", "exclude"] as const) {
+			const hits = candidate && provider[key]?.filter(p=>globMatch(p,id));
+			if (hits && hits.length) (row.overridden ??= {})[key] = hits;
+		}
+		return row;
 	}
-	const explicit = new Set(owner.keys());
-	for (const m of discovery.customPool) {
-		if (owner.has(m.id)) continue;
-		const winner = groups.find((slug) => {
-			const g = cfg.customProviders[slug];
-			return (
-				g !== undefined &&
-				apiCompatible(g.api, m.api) &&
-				firstMatch(g.include, m.id) !== undefined &&
-				firstMatch(g.exclude, m.id) === undefined
-			);
-		});
-		if (winner) owner.set(m.id, winner);
+	const exclude = candidate && firstMatch(provider.exclude,id);
+	if (exclude) {
+		const row: SelectionRow = {id, on:false, reason:"exclude", by:exclude};
+		const hits = provider.include?.filter(p=>globMatch(p,id));
+		if (hits?.length) row.overridden = {include:hits};
+		return row;
 	}
-	return { owner, explicit };
+	const include = candidate && firstMatch(provider.include,id);
+	return include ? {id, on:true, reason:"include", by:include} : {id, on:false, reason:"none"};
 }
 
 function unsupportedRows(rows: readonly SelectionRow[], api: string): SelectionRow[] {
@@ -437,40 +399,22 @@ function resolveCustom(
 	unsupported: Map<string, string>,
 ): Map<string, SelectionRow[]> {
 	const out = new Map<string, SelectionRow[]>();
-	const { owner, explicit: listedSomewhere } = poolOwners(cfg, discovery);
 	const pool = new Map<string, Api>();
 	for (const m of discovery.customPool) if (!pool.has(m.id)) pool.set(m.id, m.api);
 	for (const [slug, g] of Object.entries(cfg.customProviders)) {
 		if (!g) continue;
-		const explicit = explicitIds(cfg, slug);
-		const explicitSet = new Set(explicit);
-		const rest: SelectionRow[] = [];
-		const rows: SelectionRow[] = [];
-		for (const id of explicit) {
-			const own = owner.get(id);
-			if (!proxyIds.has(id)) rows.push({ id, on: false, reason: "not-on-proxy" });
-			else if (own !== undefined && own !== slug) rest.push({ id, on: false, reason: "other-group", by: own });
-			else rows.push({ id, on: true, reason: "pinned" });
-		}
-		for (const [id, api] of pool) {
-			if (explicitSet.has(id)) continue;
-			const own = owner.get(id);
-			const inc = firstMatch(g.include, id);
-			const exc = inc ? firstMatch(g.exclude, id) : undefined;
-			// An exact-id exclude here (what flipping a match off writes) is the
-			// actionable reason when, without it, this group would win the model:
-			// no explicit owner elsewhere and no pattern owner sorting first.
-			// Flipping again then removes it. A wildcard exclude keeps `in <g>`.
-			const lostToExclude =
-				exc === id && !listedSomewhere.has(id) && (own === undefined || slug < own);
-			if (!apiCompatible(g.api, api)) rest.push({ id, on: false, reason: "api-mismatch" });
-			else if (lostToExclude) rest.push({ id, on: false, reason: "exclude", by: exc });
-			else if (own !== undefined && own !== slug) rest.push({ id, on: false, reason: "other-group", by: own });
-			else if (exc) rest.push({ id, on: false, reason: "exclude", by: exc });
-			else if (inc && own === slug) rows.push({ id, on: true, reason: "include", by: inc });
-			else rest.push({ id, on: false, reason: "none" });
-		}
-		rows.push(...rest);
+		const listed = new Set(explicitIds(cfg,slug));
+		const ids = uniqueIds([...listed, ...pool.keys(), ...Object.keys(g.manual ?? {})]);
+		const rows = ids.map((id): SelectionRow => {
+			const api = pool.get(id);
+			const mark = manualMark(g,id,listed.has(id));
+			// Legacy lists supplied their own metadata, even outside the pool.
+			const legacyOn = listed.has(id) && mark === "on";
+			if (!proxyIds.has(id) || (!api && !legacyOn)) return {id, on:false, reason:"not-on-proxy"};
+			const compatible = api !== undefined && apiCompatible(g.api, api);
+			if (!compatible && !legacyOn) return {id, on:false, reason:"api-mismatch"};
+			return ruleRow(id,g,mark,compatible);
+		});
 		if (canRegister(g.api)) out.set(slug, rows);
 		else {
 			unsupported.set(slug, String(g.api));
