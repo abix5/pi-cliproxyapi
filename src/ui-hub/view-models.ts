@@ -406,7 +406,10 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		hints,
 		inputActive: () => !!alias || !!input || filterEditing,
 		help: () => ({
-			keys: ["↑↓ focus", "+ rule", "= alias"],
+			keys: ["↑/↓/k/j focus", "PgUp/PgDn page", "Home/End first/last item",
+				"/ filter ids", "o on only", "N new custom group", "D remove group with confirmation",
+				"Space set opposite or clear hand mark", "+ add rule", "= add alias", "e edit definition", "d delete definition",
+				"Tab/Shift+Tab editor field", "←/→ rule kind", "Enter stage", "Esc cancel"],
 			legend: "[x] available in /model",
 		}),
 	};

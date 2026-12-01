@@ -127,7 +127,7 @@ installing it into CliProxyAPI.
 - **Exclusive model pool** — each model has at most one custom group owner; other groups show which one owns it
 - **Live save state** — edit across tabs, then save the shared draft with `s` or discard on close
 - **Model filters** — `include` / `exclude` glob patterns per provider register every served model that matches (e.g. `claude-opus-*`), with a live match preview in the hub
-- **Reworked hub** — Models tab with a provider strip, selection reasons and live rule previews, grouped Usage tab with per-account quota, per-tab `?` key reference, and a footer that refits narrow terminals
+- **Reworked hub** — Models tab with a provider-grouped list, selection reasons and live rule previews, grouped Usage tab with per-account quota, per-tab `?` key reference, and a footer that refits narrow terminals
 - **Settings** — `/cliproxy-setup` opens the connection tab in that same hub.
 
 ## Commands
@@ -136,24 +136,24 @@ Two commands; everything else lives inside the hub as tabs and actions.
 
 | Command | Description |
 | --- | --- |
-| `/cliproxy` | Hub overlay — **Models**, **Aliases**, **Usage**, **Settings**, **Diag** |
+| `/cliproxy` | Hub overlay — **Models**, **Usage**, **Settings**, **Diag** |
 | `/cliproxy-setup` | Configure endpoint, API key, provider prefix |
 
 ### The `/cliproxy` hub
 
-Use `Tab` / `Shift+Tab` to cycle through tabs, or jump to `1` Models, `2` Aliases, `3` Usage, `4` Settings, or `5` Diag.
+Use `Tab` / `Shift+Tab` to cycle through tabs, or jump to `1` Models, `2` Usage, `3` Settings, or `4` Diag.
 
-Press `?` for all keys and markers on the current tab, including hints that did not fit in the footer. Any key returns to the same tab without firing its action. While typing a filter, `?` and `q` are text instead.
+Press `?` for all keys and markers on the current tab, including hints that did not fit in the footer. `?`, `q`, or `Esc` returns without acting on the underlying tab. In Models help, `↓` shows more keys and applicable alias examples. While typing a filter, `?` and `q` are text instead.
 
 `s` saves and applies the shared draft. `r` refreshes discovery against saved settings without applying draft edits. `q`, `Esc`, or `Ctrl+C` closes a clean hub. With unsaved edits, choose `s` to save and close, `d` to discard, or `Esc` to keep editing.
 
 If discovery fails, the hub opens with the last catalogue cached for the same proxy and API key. The header shows its age (for example, `4:40`). Without a matching cache, Models shows the error; Usage and Diagnostics still open. Press `r` to retry and replace the cached or missing catalogue.
 
-**Models tab** — `←` / `→` (`h` / `l`) select a provider. The strip counts enabled/served models. Move through its rules and sorted models with `↑` / `↓` (`k` / `j`); page with `PgUp` / `PgDn` (`b` / `f`). **Selected** explains why the current model is on or off and what `Space` does. `/` filters by id or name; `o` shows only enabled models. `n` opens New rule, prefilled with a family pattern on a versioned model. Choose Kind with `↑` then `←` / `→`; `↓` returns to Pattern. Effect distinguishes matches from actual changes, using the loaded catalogue without fetching. An exact id matches only itself; `*` stands for any text. `i` / `x` open an empty include/exclude form. `e` or `Enter` edits and `d` / `Delete` removes the focused rule. `Enter` stages an input, `Esc` cancels. `N` creates a custom group; `D` removes the current group after confirmation. Save to apply the draft.
+**Models tab** — one list shows each provider’s Rules, Aliases, then sorted model checkboxes. Move with `↑` / `↓` (`k` / `j`), `PgUp` / `PgDn`, or `Home` / `End`. `/` filters model ids and `o` shows only checked rows. `N` adds a custom group; `D` removes one after confirmation.
 
-A missing manual choice is marked `✕ not on proxy`: it never counts, and Space removes it. Includes and excludes never override a manual choice. A kept model supports earlier sessions; turning it off can prevent them resuming.
+`Space` on a model sets a hand mark opposite to its effective selection. On a marked model, `Space` clears the mark and follows the rules again. Neither action edits rules, aliases or legacy model lists. A missing model (`! not on proxy`) is never counted or registered; you can clear its mark. Turning off a kept-only model may prevent an earlier session from resuming.
 
-**Aliases tab** — use `n` to create a local alias, `e` to edit or `d` to delete it. In Suggested, `a` adopts one suggestion and `A` adopts all. Review the provider, pattern and winning concrete id, then save with `s` to update `/model`.
+Within the focused provider, `+` opens a blank rule and `=` opens a blank alias. `e` edits the focused definition and `d` deletes it from the draft. In an editor `Tab` / `Shift+Tab` changes field; `←` / `→` chooses Include or Exclude in the Kind field. `Enter` stages valid input and `Esc` cancels. Preview shows the effect on checkboxes and the newest eligible alias target; only `s` saves the draft to Pi.
 
 **Usage tab** — each folded provider shows its account count and the windows of the one account with the least quota left. The footer separately follows routing. The session’s provider comes first and starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown and (only for a shortage) pace and exhaustion forecast; `◆` marks the bound account.
 

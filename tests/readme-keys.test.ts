@@ -27,7 +27,7 @@ await test("README Models tab paragraph documents every key of the Models refere
 	const section = readme.split("**Models tab**")[1]?.split("**Usage tab**")[0];
 	assert.ok(section, "missing README Models tab paragraph");
 	const documented = new Set(
-		[...section.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]!.toLowerCase()),
+		[...section.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]!),
 	);
 	const view = buildModelsView({
 		tui: { requestRender() {} },
@@ -40,9 +40,11 @@ await test("README Models tab paragraph documents every key of the Models refere
 		const token = entry.split(" ")[0]!;
 		return token === "/" ? ["/"] : token.split("/");
 	});
-	assert.ok(keys.length >= 20, `only ${keys.length} keys parsed`);
+	assert.deepEqual(new Set(keys),new Set([
+		"↑","↓","k","j","PgUp","PgDn","Home","End","/","o","N","D","Space","+","=","e","d","Tab","Shift+Tab","←","→","Enter","Esc"
+	]));
 	for (const key of keys)
-		assert.ok(documented.has(key.toLowerCase()), `missing Models key: ${key}`);
+		assert.ok(documented.has(key), `missing Models key: ${key}`);
 });
 await test("README Usage tab paragraph documents every Usage reference key", () => {
 	const section = readFileSync(new URL("../README.md", import.meta.url), "utf8")
