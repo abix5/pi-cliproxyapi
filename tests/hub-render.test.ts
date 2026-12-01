@@ -114,7 +114,7 @@ await test("Tab cycles both ways and help returns without acting", () => {
 	const help = h.render().join("\n");
 	for (const part of [
 		"How it works",
-		"hand marks beat",
+		"pins beat excludes",
 		"session",
 		"Keys on Usage",
 		"Everywhere",
@@ -333,7 +333,7 @@ async function openOffline(
 	inspect: (h: ReturnType<typeof buildHub>) => Promise<void> | void,
 ) {
 	const { cfg, discovery } = fixture();
-	if (!cached) cfg.customProviders.alpha!.manual = { pin: "follow", explicit: "on", another: "on", ignored: "off" };
+	if (!cached) cfg.customProviders.alpha!.manual = { pin: "follow", explicit: "on", another: "on", ignored: "follow" };
 	cfg.proxy.apiKey = cached ? "cache-key" : "other-key";
 	saveConfig(cfg);
 	if (cached) {
@@ -559,7 +559,7 @@ await test("Diag Enter repairs the selected detail in its own provider", () => {
 	data.cfg.customProviders.beta!.include = ["dead-*", "pin"];
 	data.cfg.aliases = [{name:"latest/beta", provider:"beta", pattern:"missing-*"}];
 	const h = hub(data);
-	for (const [row, expected] of [[5, /❯ ⊕ dead-\*/], [6, /❯  latest\/beta/], [7, /❯ ○ pin +⊘ owned by alpha/]] as const) {
+	for (const [row, expected] of [[5, /❯  rules  ⊕ dead-\*/], [6, /❯  latest\/beta/], [7, /❯ ○ pin +⊘ owned by alpha/]] as const) {
 		h.key("5");
 		for(let i=0;i<10;i++) h.key("k");
 		for(let i=0;i<row;i++) h.key("j");

@@ -57,7 +57,7 @@ await test("Space on a header or rule never creates, edits or removes a rule", (
 	t.key(" ", "\r"); // fold + open
 	t.key("j", " "); // rule line
 	assert.deepEqual(t.f.cfg, before);
-	assert.match(t.text(), /❯ ⊕ claude-\*/);
+	assert.match(t.text(), /❯  rules  ⊕ claude-\*/);
 });
 
 await test("← folds the provider onto its header, → opens it", () => {
@@ -77,19 +77,19 @@ await test("typing a rule previews in place, Tab flips include/exclude, Esc leav
 	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6-luna" });
 	t.key("+", "g", "p", "t", "-", "*", "-", "s", "o", "l");
 	let s = t.text();
-	assert.match(s, /▸ ⊕ gpt-\*-sol▏ +1 match/);
+	assert.match(s, /▸  rules  ⊕ gpt-\*-sol▏ +1 match/);
 	assert.match(s, /▌ ● gpt-6.1-sol +⊕ gpt-\*-sol/, "matching row shows the state it will have");
 	assert.match(s, /  ○ gpt-6-luna/, "non-matching row is not highlighted");
 	assert.ok(t.v.inputActive?.());
 	t.key("\t");
-	assert.match(t.text(), /▸ ⊖ gpt-\*-sol▏/);
+	assert.match(t.text(), /▸  rules  ⊖ gpt-\*-sol▏/);
 	assert.deepEqual(t.f.cfg, before, "typing never touches the draft");
 	t.key("\x1b");
 	assert.deepEqual(t.f.cfg, before);
 	t.key("-", "*", "l", "u", "n", "a", "\r");
 	assert.deepEqual(t.f.cfg.builtinProviders.openai!.exclude, ["*luna"]);
 	s = t.text();
-	assert.match(s, /❯ ⊖ \*luna +1 model/);
+	assert.match(s, /❯  rules  ⊖ \*luna +1 model/);
 });
 
 await test("alias provider follows the pattern until ←/→ picks one", () => {
@@ -145,9 +145,9 @@ await test("each provider's rules sit in their own block, apart from the models"
 	const at = (re: RegExp) => lines.findIndex((l) => re.test(l));
 	const header = at(/▾ anthropic ─+ 2 rules · 4\/4 on/);
 	assert.ok(header >= 0, lines.join("\n"));
-	assert.match(lines[header + 1]!, /^ {4}rules  ⊕ claude-\* +4 models$/);
-	assert.match(lines[header + 2]!, /^ {11}⊖ \*haiku\* +1 model$/);
-	assert.match(lines[header + 3]!, /^ {4}╶─+$/);
+	assert.match(lines[header + 1]!, /^ {4}rules  ⊕ claude-\* +4 models ?$/);
+	assert.match(lines[header + 2]!, /^ {11}⊖ \*haiku\* +1 model ?$/);
+	assert.match(lines[header + 3]!, /^ {4}╶─+ $/);
 	assert.match(lines[header + 4]!, /● claude-fable-5-2/);
 	const openai = at(/▾ openai ─+ no rules · 0\/2 on/);
 	assert.ok(openai > header, "a provider without rules says so in its header");
@@ -157,7 +157,7 @@ await test("each provider's rules sit in their own block, apart from the models"
 	const typing = t.v.render(80, 20).map(plain);
 	const o = typing.findIndex((l) => /▾ openai/.test(l));
 	assert.match(typing[o + 1]!, /rules  ⊕ g▏/);
-	assert.match(typing[o + 2]!, /^ {4}╶─+$/);
+	assert.match(typing[o + 2]!, /^ {4}╶─+ $/);
 	for (const l of typing) assert.equal(l.length <= 80, true);
 });
 done("hub-models-ui");

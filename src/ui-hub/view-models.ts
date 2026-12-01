@@ -53,7 +53,8 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		onOnly = false,
 		filterEditing = false,
 		scroll = 0,
-		page = 8;
+		page = 8,
+		notice = "";
 	let draft: RuleDraft | undefined;
 	const folded = new Set<string>();
 	const issue = () => (draft ? ruleIssue(cfg, draft.p, draft) : "");
@@ -130,6 +131,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	}
 
 	// ---------------------------------------------------------------- paint
+	const label = (l: Line) => (l.first ? theme.fg("dim", "rules") : "     ");
 	function paint(l: Line, focused: boolean, w: number, idW: number): string {
 		const cur = focused ? theme.fg("accent", ICON.cursor) : " ";
 		let text: string;
@@ -137,14 +139,17 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			const name = theme.bold(theme.fg("accent", l.p.name));
 			const left = ` ${cur} ${theme.fg("dim", l.folded ? ICON.folded : ICON.open)} ${name} `;
 			const count = `${l.on}/${l.total} on`;
-			const right = ` ${l.on ? theme.fg("success", count) : theme.fg("dim", count)} `;
+			const rules = l.rules
+				? `${l.rules} rule${l.rules === 1 ? "" : "s"}`
+				: "no rules";
+			const right = ` ${theme.fg("dim", `${rules} · `)}${l.on ? theme.fg("success", count) : theme.fg("dim", count)} `;
 			const fill = Math.max(1, w - visibleWidth(left) - visibleWidth(right));
 			text = left + theme.fg("dim", "─".repeat(fill)) + right;
 		} else if (l.block === "Rules") {
 			const r = l.rule!;
 			const n = l.matches ?? 0;
 			const count = `${n} model${n === 1 ? "" : "s"}`;
-			const left = ` ${cur} ${ruleIcon(theme, r.kind)} ${focused ? theme.bold(r.pattern) : r.pattern}`;
+			const left = ` ${cur}  ${label(l)}  ${ruleIcon(theme, r.kind)} ${focused ? theme.bold(r.pattern) : r.pattern}`;
 			text =
 				pad(left, w - count.length - 1) +
 				(n ? theme.fg("dim", count) : theme.fg("warning", count));
@@ -156,7 +161,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				(id) => typed.trim() && globMatch(typed.trim(), id),
 			).length;
 			const left =
-				` ${theme.fg("accent", ICON.folded)} ${ruleIcon(theme, d.kind)} ` +
+				` ${theme.fg("accent", ICON.folded)}  ${label(l)}  ${ruleIcon(theme, d.kind)} ` +
 				theme.bold(typed) +
 				theme.fg("accent", "▏") +
 				(typed ? "" : theme.fg("dim", ` e.g. ${d.kind === "include" ? "claude-*" : "*haiku*"}`));
@@ -182,7 +187,9 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				` ${mark} ${stateIcon(theme, row.on)} ` +
 				pad(id, idW) +
 				causeOf(theme, cfg, l.p, row);
-		} else text = `     ${theme.fg("dim", l.text ?? "")}`;
+		} else if (l.block === "divider")
+			text = `    ${theme.fg("dim", `╶${"─".repeat(Math.max(0, w - 6))}`)}`;
+		else text = `     ${theme.fg("dim", l.text ?? "")}`;
 		return pad(text, w);
 	}
 
@@ -195,6 +202,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				height,
 			);
 		const tail: string[] = [];
+		if (notice) tail.push(` ${theme.fg("warning", notice)}`);
 		if (filter || filterEditing || onOnly)
 			tail.push(
 				theme.fg(
@@ -275,6 +283,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		scroll = 0;
 	}
 	function handleInput(k: string): boolean | Promise<boolean> {
+		notice = "";
 		if (draft) return ruleInput(k);
 		if (filterEditing) {
 			if (matchesKey(k, "escape")) {
@@ -325,7 +334,9 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			return true;
 		}
 		if (k === " " && l.block === "model") {
-			if (pressCheckbox(cfg, l.p, l.row!) !== "blocked") changed();
+			const result = pressCheckbox(cfg, l.p, l.row!);
+			if (typeof result === "object") notice = result.why;
+			else if (result !== "blocked") changed();
 			return true;
 		}
 		const items = list.lines.filter(focusable);
@@ -355,10 +366,10 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 						: l?.row
 							? [
 									...(markOf(cfg, l.p, l.row.id) !== "follow"
-										? ["space follow rules"]
-										: blocked(cfg, l.p, l.row)
+										? ["space unpin"]
+										: l.row.on || blocked(cfg, l.p, l.row)
 											? []
-											: ["space hand on/off"]),
+											: ["space pin on"]),
 									...rule,
 								]
 							: rule;
@@ -392,7 +403,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				"↑/↓/k/j move",
 				"PgUp/PgDn page",
 				"Home/End first/last",
-				"Space hand on/off, again follows rules",
+				"Space pin on by hand, again unpins",
 				"+/- add include/exclude rule",
 				"e/d edit/delete rule",
 				"←/→ fold/open provider",
@@ -403,7 +414,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				"Enter add",
 				"Esc cancel",
 			],
-			legend: "● on · ○ off · ⊕ rule on · ⊖ rule off · ✋ by hand",
+			legend: "● on · ○ off · ⊕ rule on · ⊖ rule off · ✋ pinned by hand",
 		}),
 	};
 }

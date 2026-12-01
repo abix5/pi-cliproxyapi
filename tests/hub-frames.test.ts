@@ -13,14 +13,15 @@ const cases = [
 	["02-include", ["+", opus]],
 	["03-exclude", ["-", "*5-5"]],
 	["04-alias", ["2", "a", "latest/opus", "\t", opus]],
-	["05-hand-off", ["j", " "]],
-	["06-follow", ["j", " ", " "]],
+	["05-pin", [" "]],
+	["06-unpin", [" ", " "]],
 	["07-empty", []],
 	["08-missing", []],
 	["09-help", ["?"]],
-	["10-close", ["j", " ", "-", "*haiku*", "\r", "q"]],
+	["10-close", [" ", "-", "*haiku*", "\r", "q"]],
 	["11-aliases", ["2"]],
 	["12-aliases-help", ["2", "?"]],
+	["13-rule-on", ["j", " "]],
 ] as const;
 
 for (const [name, keys] of cases) await test(name, () => {

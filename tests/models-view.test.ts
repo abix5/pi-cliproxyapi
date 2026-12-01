@@ -199,7 +199,7 @@ await test("two groups share a viewport; focus and visible id order survive tab 
 	const s = h.text("01-models");
 	assert.match(
 		s,
-		/▾ anthropic ─+ 2\/3 on[\s\S]*⊕ claude-opus-\* +2 models[\s\S]*○ claude-haiku-5-5 *│?\n[\s\S]*❯ ● claude-opus-4-8 +⊕ claude-opus-\*[\s\S]*● claude-opus-5-5 +⊕ claude-opus-\*  ← latest\/opus[\s\S]*▾ openai ─+ 1\/1 on/
+		/▾ anthropic ─+ 1 rule · 2\/3 on[\s\S]*⊕ claude-opus-\* +2 models[\s\S]*○ claude-haiku-5-5 *│?\n[\s\S]*❯ ● claude-opus-4-8 +⊕ claude-opus-\*[\s\S]*● claude-opus-5-5 +⊕ claude-opus-\*  ← latest\/opus[\s\S]*▾ openai ─+ no rules · 1\/1 on/
 	);
 	h.key(end);
 	assert.match(h.text(), /❯ ● gpt-6.1-sol +← latest\/gpt-sol/);
@@ -208,7 +208,7 @@ await test("two groups share a viewport; focus and visible id order survive tab 
 	h.key(home);
 	assert.match(h.text(), /❯ ▾ anthropic/);
 	h.key(down);
-	assert.match(h.text(), /❯ ⊕ claude-opus-\*/);
+	assert.match(h.text(), /❯  rules  ⊕ claude-opus-\*/);
 });
 await test("empty provider, missing id, empty search and on-only are distinct", () => {
 	const f = compact();
@@ -220,7 +220,7 @@ await test("empty provider, missing id, empty search and on-only are distinct", 
 	const h = screen(f);
 	assert.match(
 		h.text("07-empty"),
-		/❯ ▾ anthropic ─+ 0\/0 on[\s\S]*no models on the proxy yet/
+		/❯ ▾ anthropic ─+ no rules · 0\/0 on[\s\S]*no models on the proxy yet/
 	);
 	f.cfg.builtinProviders.anthropic.manual = { "claude-opus-3-0": "on" };
 	const m = screen(f);
@@ -269,7 +269,7 @@ await test("range, sticky provider context and confirmed group controls", async 
 	await t.key(end);
 	assert.match(
 		t.lines(78, 13).join("\n"),
-		/▾ corp-b ─+ [0-9]+\/[0-9]+ on[\s\S]*❯ ○ zz-/
+		/▾ corp-b ─+ [^\n]*[0-9]+\/[0-9]+ on[\s\S]*❯ ○ zz-/
 	);
 	await t.key("N");
 	assert.ok(f.cfg.customProviders["new-group"]);
@@ -284,12 +284,12 @@ await test("blank provider rule editor compares raw hits with net selection and 
 	delete f.cfg.builtinProviders.anthropic!.include;
 	const h = screen(f);
 	h.key(down, "+");
-	assert.match(h.text(), /▸ ⊕ ▏ e\.g\. claude-\*/);
+	assert.match(h.text(), /▸ [ a-z]*⊕ ▏ e\.g\. claude-\*/);
 	const calls = fetchCalls;
 	h.key("claude-opus-*");
 	assert.match(
 		h.text("02-include"),
-		/▸ ⊕ claude-opus-\*▏ +2 matches[\s\S]*▌ ● claude-opus-4-8 +⊕ claude-opus-\*[\s\S]*▌ ● claude-opus-5-5 +⊕ claude-opus-\*  ← latest\/opus/
+		/▸ [ a-z]*⊕ claude-opus-\*▏ +2 matches[\s\S]*▌ ● claude-opus-4-8 +⊕ claude-opus-\*[\s\S]*▌ ● claude-opus-5-5 +⊕ claude-opus-\*  ← latest\/opus/
 	);
 	assert.equal(fetchCalls, calls);
 	assert.equal(f.cfg.builtinProviders.anthropic!.include, undefined);
@@ -299,11 +299,11 @@ await test("blank provider rule editor compares raw hits with net selection and 
 	]);
 	const exclude = screen(f);
 	exclude.key("+", tab);
-	assert.match(exclude.text(), /▸ ⊖ ▏ e\.g\. \*haiku\*/);
+	assert.match(exclude.text(), /▸ [ a-z]*⊖ ▏ e\.g\. \*haiku\*/);
 	exclude.key("*5-5");
 	assert.match(
 		exclude.text("03-exclude"),
-		/▸ ⊖ \*5-5▏ +2 matches[\s\S]*● claude-opus-4-8 +⊕ claude-opus-\*  ← latest\/opus[\s\S]*▌ ○ claude-opus-5-5 +⊖ \*5-5/
+		/▸ [ a-z]*⊖ \*5-5▏ +2 matches[\s\S]*● claude-opus-4-8 +⊕ claude-opus-\*  ← latest\/opus[\s\S]*▌ ○ claude-opus-5-5 +⊖ \*5-5/
 	);
 	exclude.key(esc);
 	assert.equal(f.cfg.builtinProviders.anthropic!.exclude, undefined);
@@ -313,7 +313,7 @@ await test("empty, duplicate and oversized rules cannot stage; exact, future, ed
 	const g = f.cfg.builtinProviders.openai!,
 		h = screen(f);
 	h.key(end, "+", enter);
-	assert.match(h.text(), /▸ ⊕ ▏ e\.g\./);
+	assert.match(h.text(), /▸ [ a-z]*⊕ ▏ e\.g\./);
 	h.key("z".repeat(129), enter);
 	assert.match(h.text(), /✗ max 128 chars/);
 	h.key(esc, "+", "never", enter);
@@ -357,8 +357,7 @@ await test("alias fields start blank, preview newest only, and help examples nev
 await test("alias preview skips blocked versions and qualifiers, allows unresolved/off, rejects collisions", async () => {
 	const f = compact(),
 		g = f.cfg.builtinProviders.anthropic!;
-	g.manual = { "claude-opus-5-5": "off" };
-	g.exclude = ["*-4-8"];
+	g.exclude = ["*-4-8", "claude-opus-5-5"];
 	f.discovery.builtinProviders[0]!.models.push(entry("claude-opus-9-preview"));
 	const h = screen(f);
 	h.key("2", "a", "opus", tab, "claude-opus-*", enter);
@@ -398,7 +397,7 @@ await test("sparse builtin entries preserve implicit registration and alias fall
 		return registrations.get("anthropic");
 	};
 	assert.deepEqual(await apply(), ["claude-opus-5-5"]);
-	f.cfg.builtinProviders.anthropic = { manual: { "claude-opus-5-5": "off" } };
+	f.cfg.builtinProviders.anthropic = { exclude: ["claude-opus-5-5"] };
 	assert.deepEqual(await apply(), ["claude-opus-4-8"]);
 	assert.ok(registrations.get("latest")?.includes("opus"));
 	f.cfg.builtinProviders.anthropic = { models: ["claude-haiku-5-5"] };
@@ -419,55 +418,61 @@ for (const shape of ["absent", "empty"] as const) await test(`Space/save/reopen/
 	const before = readFileSync(CONFIG_PATH, "utf8");
 	const h = screen(f);
 	h.key("/", "claude-opus-5-5", enter, " ");
+	assert.deepEqual(f.cfg.builtinProviders.anthropic, shape === "empty" ? {} : undefined, "alias-on: Space cannot turn it off");
+	assert.match(h.text(), /on by ← latest\/opus — edit the alias to change/);
+	h.key("/", esc, "/", "claude-haiku-5-5", enter, " ");
 	assert.deepEqual(f.cfg.builtinProviders.anthropic, {
 		...(shape === "empty" ? { preserveEmpty: true } : {}),
-		manual: { "claude-opus-5-5": "off" },
+		manual: { "claude-haiku-5-5": "on" },
 	});
 	assert.match(h.text(), /1 unsaved/);
 	h.key("s");
 	await saveTick();
-	assert.deepEqual(h.picker.get("anthropic"), ["claude-opus-4-8"]);
+	assert.deepEqual(new Set(h.picker.get("anthropic")), new Set(["claude-haiku-5-5", "claude-opus-5-5"]));
 	assert.ok(h.picker.get("latest")?.includes("opus"));
 	const reload = loadConfig();
 	assert.deepEqual(reload.builtinProviders.anthropic, {
 		...(shape === "empty" ? { preserveEmpty: true } : {}),
-		manual: { "claude-opus-5-5": "off" },
+		manual: { "claude-haiku-5-5": "on" },
 	});
 	const h2 = screen({ ...f, cfg: reload });
-	h2.key("/", "claude-opus-5-5", enter, " ", "s");
+	h2.key("/", "claude-haiku-5-5", enter, " ", "s");
 	await saveTick();
 	assert.deepEqual(h2.picker.get("anthropic"), ["claude-opus-5-5"]);
 	assert.equal(readFileSync(CONFIG_PATH, "utf8"), before);
 });
-await test("Space twice restores a clean included row; dirty-close names only staged changes", () => {
+await test("Space pins and unpins an off row; an include-on row only explains; dirty-close names staged changes", () => {
 	const f = compact(),
 		prior = structuredClone(f.cfg),
 		h = screen(f);
-	h.key(down, " ");
+	h.key(" ");
 	assert.deepEqual(f.cfg, {
 		...prior,
 		builtinProviders: {
 			...prior.builtinProviders,
 			anthropic: {
 				...prior.builtinProviders.anthropic,
-				manual: { "claude-opus-4-8": "off" },
+				manual: { "claude-haiku-5-5": "on" },
 			},
 		},
 	});
 	assert.match(
-		h.text("05-hand-off"),
-		/1 unsaved[\s\S]*❯ ○ claude-opus-4-8 +✋  ⊕ claude-opus-\*[\s\S]*space follow rules/
+		h.text("05-pin"),
+		/1 unsaved[\s\S]*❯ ● claude-haiku-5-5 +✋[\s\S]*space unpin/
 	);
 	h.key(" ");
 	assert.deepEqual(f.cfg, prior);
+	assert.match(h.text(), /saved ─╮[\s\S]*❯ ○ claude-haiku-5-5 *│[\s\S]*space pin on/);
+	h.key(down, " ");
+	assert.deepEqual(f.cfg, prior, "Space never turns an include-on model off");
 	assert.match(
-		h.text("06-follow"),
-		/saved ─╮[\s\S]*❯ ● claude-opus-4-8 +⊕ claude-opus-\*[\s\S]*space hand on\/off/
+		h.text("13-rule-on"),
+		/saved ─╮[\s\S]*❯ ● claude-opus-4-8 +⊕ claude-opus-\*[\s\S]*on by ⊕ claude-opus-\* — edit the rule to change/
 	);
-	h.key(" ", "-", "*haiku*", enter, "q");
+	h.key("k", " ", "-", "*haiku*", enter, "q");
 	assert.match(
 		h.text("10-close"),
-		/2 unsaved[\s\S]*claude-opus-4-8: follow rules → off by hand[\s\S]*Rules: add exclude \*haiku\*/
+		/2 unsaved[\s\S]*claude-haiku-5-5: follow rules → pinned on by hand[\s\S]*Rules: add exclude \*haiku\*/
 	);
 });
 await test("Space uses literal ids: save only changes the targeted mark on legacy, excluded and unmatched rows", async () => {
@@ -491,7 +496,7 @@ await test("Space uses literal ids: save only changes the targeted mark on legac
 		["p*z", "follow"],
 		["glm-5", "on"],
 		["unclaimed", "on"],
-		["pz", "off"],
+		["pz", undefined], // on by the include: Space changes nothing
 	] as const) {
 		const cfg = loadConfig(),
 			before = structuredClone(cfg);
@@ -499,7 +504,7 @@ await test("Space uses literal ids: save only changes the targeted mark on legac
 		h.key(end, "/", id, enter);
 		h.key(" ");
 		const g = before.customProviders["corp-a"]!;
-		g.manual = { ...g.manual, [id]: mark };
+		if (mark) g.manual = { ...g.manual, [id]: mark };
 		assert.deepEqual(cfg, before);
 		h.key("s");
 		await saveTick();
@@ -511,18 +516,22 @@ await test("Space uses literal ids: save only changes the targeted mark on legac
 			);
 	}
 });
-await test("kept-only Space warns before opting out and does not erase the binding; gates never enable a provider", () => {
+await test("kept-only Space explains instead of opting out; an exclude drops it without erasing the binding; gates never enable a provider", () => {
 	const f = compact(),
 		id = "claude-haiku-5-5",
 		kept = [{ provider: "anthropic", id, alias: "latest/old" }];
 	rememberBindings(f.discovery, f.cfg, structuredClone(kept));
 	const h = screen(f);
 	assert.match(h.text(), /● claude-haiku-5-5 +⟲ kept · a running session uses it/);
+	const prior = structuredClone(f.cfg);
 	h.key(" ");
-	assert.deepEqual(f.cfg.builtinProviders.anthropic!.manual, { [id]: "off" });
+	assert.deepEqual(f.cfg, prior);
+	assert.match(h.text(), /on: ⟲ kept for a running session — an exclude rule drops it/);
+	h.key("-", id, enter);
+	assert.deepEqual(f.cfg.builtinProviders.anthropic!.exclude, [id]);
 	assert.deepEqual(previewBindings(f.discovery, f.cfg), kept);
-	assert.match(h.text(), /○ claude-haiku-5-5 +✋/);
-	h.key(" ");
+	assert.match(h.text(), /○ claude-haiku-5-5 +⊖ claude-haiku-5-5/);
+	h.key("d");
 	assert.match(h.text(), /● claude-haiku-5-5 +⟲ kept/);
 	f.cfg.builtinProviders.anthropic!.enabled = false;
 	const disabled = screen(f),

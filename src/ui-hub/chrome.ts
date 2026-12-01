@@ -29,15 +29,15 @@ function modelsHelp(t: Theme, w: number) {
 		t.bold(" Icons"),
 		pad(`  ${on} on in /model`, 19) + `${off} off`,
 		pad(`  ${inc} on by rule`, 19) + `${exc} off by rule`,
-		`  ${ICON.hand} by hand · beats any rule`,
-		`  ${ICON.hand} ${t.fg("dim", `${ICON.exclude} p`)}  hand overrides rule p`,
+		`  ${ICON.hand} pinned on by hand`,
+		`  ${ICON.hand} ${t.fg("dim", `${ICON.exclude} p`)}  pin beats exclude p`,
 		`  ${t.fg("muted", `${ICON.alias} a`)}   alias a picks this one`,
 		`  ${t.fg("muted", ICON.kept)} kept for a running session`,
 		pad(`  ${t.fg("warning", `${ICON.missing} not on proxy`)}`, 19) + t.fg("warning", `${ICON.blocked} blocked`),
 	];
 	const right = [
 		t.bold("Keys"),
-		"space  hand on/off · again: follow",
+		"space  pin on · again: unpin",
 		"+ -    add include / exclude rule",
 		"e d    edit / delete focused rule",
 		"←→     fold / open provider",
@@ -50,7 +50,7 @@ function modelsHelp(t: Theme, w: number) {
 		...left.map((l, i) => pad(l, col) + right[i]),
 		"",
 		" Rules are globs: claude-* turns every Claude on, *haiku* keeps Haiku off.",
-		" New versions that match appear by themselves. A hand mark always wins.",
+		" Only rules turn models off; a pin keeps one model on even if excluded.",
 	];
 }
 const aliasesHelp = (t: Theme) => [
@@ -79,7 +79,7 @@ export function helpBody(theme: Theme, tab: string, w: number, h: number) {
 		[
 			" How it works",
 			"   Models    what Pi may use: ● on shows in /model. Rules (⊕ include,",
-			"             ⊖ exclude) pick families; ✋ hand marks beat rules.",
+			"             ⊖ exclude) pick families; ✋ pins beat excludes.",
 			"   Aliases   your name for the newest matching model. A session keeps its",
 			"             starting version. Nothing reaches Pi until you save.",
 			"",

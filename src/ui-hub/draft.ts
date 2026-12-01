@@ -70,7 +70,7 @@ export function changes(saved: ProxyConfig, draft: ProxyConfig): string[] {
 				const old = before ? manualMark(before, id) : "follow",
 					next = after ? manualMark(after, id) : "follow";
 				const words = (v: string) =>
-					v === "follow" ? "follow rules" : `${v} by hand`;
+					v === "follow" ? "follow rules" : "pinned on by hand";
 				if (old !== next)
 					lines.push(`${name} / ${id}: ${words(old)} → ${words(next)}`);
 			}

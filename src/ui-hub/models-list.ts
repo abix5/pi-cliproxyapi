@@ -46,13 +46,16 @@ export type GroupRef = ProviderEntry | { kind: "unavailable"; name: string };
 
 export type Block = "header" | "Rules" | "model";
 export interface Line {
-	block: Block | "input" | "note";
+	block: Block | "input" | "note" | "divider";
 	key: string;
 	p: ProviderEntry;
 	/** header */
 	folded?: boolean;
 	on?: number;
 	total?: number;
+	rules?: number;
+	/** First line of a provider's rules block (rule or input). */
+	first?: boolean;
 	/** rule */
 	rule?: Rule;
 	matches?: number;
@@ -113,6 +116,7 @@ export function modelsList(cfg: ProxyConfig, d: Discovery, o: ListOptions) {
 		]);
 		const editing = o.draft?.p.kind === p.kind && o.draft.p.name === p.name;
 		const folded = o.folded.has(p.name) && !editing;
+		const g = groupConfig(cfg, p);
 		lines.push({
 			block: "header",
 			key: itemKey(p, "header", ""),
@@ -120,9 +124,10 @@ export function modelsList(cfg: ProxyConfig, d: Discovery, o: ListOptions) {
 			folded,
 			on: rows.filter((r) => r.on).length,
 			total: served.size,
+			rules: (g?.include?.length ?? 0) + (g?.exclude?.length ?? 0),
 		});
 		if (folded) continue;
-		const g = groupConfig(cfg, p);
+		const start = lines.length;
 		for (const kind of ["include", "exclude"] as const)
 			(g?.[kind] ?? []).forEach((pattern, index) => {
 				const rule = { kind, index, pattern };
@@ -139,6 +144,11 @@ export function modelsList(cfg: ProxyConfig, d: Discovery, o: ListOptions) {
 			});
 		if (editing && !o.draft!.original)
 			lines.push({ block: "input", key: "input", p });
+		// The rules block is set apart from the models by a thin divider.
+		if (lines.length > start) {
+			lines[start]!.first = true;
+			lines.push({ block: "divider", key: "", p });
+		}
 		const shown = rows
 			.filter(
 				(r) =>

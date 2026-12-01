@@ -1,7 +1,7 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
 │ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag       /model: nothing yet │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ❯ ▾ anthropic ─────────────────────────────────────────────────────── 0/0 on │
+│ ❯ ▾ anthropic ──────────────────────────────────────────── no rules · 0/0 on │
 │     no models on the proxy yet · rules still apply to future ones            │
 │                                                                              │
 │                                                                              │
