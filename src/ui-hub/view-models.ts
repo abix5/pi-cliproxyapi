@@ -40,8 +40,10 @@ export interface ModelsViewDeps {
 	isClean?: () => boolean;
 	onNotice?: (message: string) => void;
 }
+export interface ModelFocus { provider: string; block: Item["block"]; id: string }
 export interface ModelsView extends HubView {
 	rebuild(): void;
+	focusItem(where: ModelFocus): void;
 	examples(): string[];
 }
 const printable = (s: string) => s.length > 0 && !/[\x00-\x1f\x7f]/.test(s);
@@ -398,6 +400,11 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 	return {
 		id: "models",
 		label: "Models",
+		focusItem({ provider, block, id }) {
+			if (block === "model") { filter = ""; onOnly = false; rebuild(); }
+			const p = list.providers.find(p => p.name === provider);
+			if (p) target(p, i => i.key === JSON.stringify([p.kind, provider, block, id]));
+		},
 		rebuild,
 		onActivate: rebuild,
 		examples: () => aliasExamples(cfg, getDiscovery()),

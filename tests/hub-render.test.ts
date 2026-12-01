@@ -411,6 +411,7 @@ await test("command rejects another key's cache; Models shows retry, other tabs 
 				"ECONNREFUSED",
 				"r retry",
 				"saved setup is untouched",
+				"No matching cache",
 				"1 model by hand",
 				"2 rules",
 				"3 Settings",
@@ -551,6 +552,19 @@ await test("Selected identifies a failed alias and opens its fixing tab", () => 
 	assert.match(text, /1 opens Models/);
 	h.handleInput("\r");
 	assert.match(plain(h.render(80)[1]!), /\[1 Models\]/);
+});
+await test("Diag Enter repairs the selected detail in its own provider", () => {
+	const data = fixture();
+	data.cfg.customProviders.beta!.include = ["dead-*", "pin"];
+	data.cfg.aliases = [{name:"latest/beta", provider:"beta", pattern:"missing-*"}];
+	const h = hub(data);
+	for (const [row, expected] of [[5, /› Rules +\+ dead-\*/], [6, /› Aliases +latest\/beta/], [7, /› \[ \] pin.*alpha/]] as const) {
+		h.key("4");
+		for(let i=0;i<10;i++) h.key("k");
+		for(let i=0;i<row;i++) h.key("j");
+		h.render(); h.key("\r");
+		assert.match(h.render().join("\n"), expected);
+	}
 });
 await test("healthy checks distinguish an unused key and show saved registrations", () => {
 	const data = fixture();

@@ -14,12 +14,15 @@ import { heading } from "./models-rows.ts";
 import { clampScroll, takeSlice } from "./shell.ts";
 import type { CatalogueStatus, HubView } from "./types.ts";
 
+import type { ModelFocus } from "./view-models.ts";
+
+type Detail = { text: string; target: ModelFocus };
 type Mark = "✓" | "⚠" | "✗" | "–" | "·";
 interface Check {
 	mark: Mark;
 	name: string;
 	summary: string;
-	details: string[];
+	details: (string | Detail)[];
 	tab: 1 | 3;
 }
 interface Deps {
@@ -28,7 +31,7 @@ interface Deps {
 	saved: ProxyConfig;
 	getDiscovery: () => Discovery;
 	getStatus: () => CatalogueStatus;
-	open: (tab: number) => void;
+	open: (tab: number, target?: ModelFocus) => void;
 }
 function endpoint(address: string) {
 	try {
@@ -88,9 +91,9 @@ function selectionChecks(
 			],
 			tab: 3,
 		});
-	const rules: string[] = [],
-		misses: string[] = [],
-		owners: string[] = [];
+	const rules: Detail[] = [],
+		misses: Detail[] = [],
+		owners: Detail[] = [];
 	for (const custom of [false, true])
 		for (const [name, g] of Object.entries(
 			custom ? cfg.customProviders : cfg.builtinProviders,
@@ -112,8 +115,7 @@ function selectionChecks(
 						globMatch(pattern, id),
 					).length;
 					const line = `${name}: ${kind} ${pattern} · ${known ? n + " " + (n === 1 ? "match" : "matches") : "not checked"}`;
-					if (known && !n) misses.push("⚠ " + line);
-					else rules.push(line);
+					(known && !n ? misses : rules).push({text: (known && !n ? "⚠ " : "") + line, target: {provider: name, block: "Rules", id: kind + pattern}});
 				}
 			if (custom)
 				for (const r of sel?.custom.get(name) ?? [])
@@ -123,7 +125,7 @@ function selectionChecks(
 							(g.include?.some((p: string) => globMatch(p, r.id)) &&
 								!g.exclude?.some((p: string) => globMatch(p, r.id))))
 					)
-						owners.push(`${name}: ${r.id} owned by ${r.by}`);
+						owners.push({text: `${name}: ${r.id} owned by ${r.by}`, target: {provider: name, block: "model", id:r.id}});
 		}
 	const count = misses.length + rules.length;
 	checks.push({
@@ -140,14 +142,15 @@ function selectionChecks(
 		tab: 1,
 	});
 	const aliases = cfg.aliases ?? [],
-		unresolved: string[] = [],
-		resolved: string[] = [];
+		unresolved: Detail[] = [],
+		resolved: Detail[] = [];
 	for (const a of aliases) {
 		const r = sel?.aliases.get(a.name);
-		if (r?.target) resolved.push(`${a.name} → ${r.target} for new sessions`);
+		const target: ModelFocus = {provider: a.provider, block: "Aliases", id: a.name};
+		if (r?.target) resolved.push({text: `${a.name} → ${r.target} for new sessions`, target});
 		else if (r)
 			unresolved.push(
-				`${a.name} (${a.provider} · ${a.pattern}): ${r.status}${r.blockingRule ? " by − " + r.blockingRule : ""} · not in /model`,
+				{target, text: `${a.name} (${a.provider} · ${a.pattern}): ${r.status}${r.blockingRule ? " by − " + r.blockingRule : ""} · not in /model`},
 			);
 	}
 	checks.push({
@@ -157,7 +160,7 @@ function selectionChecks(
 			? "none"
 			: !known
 				? `${aliases.length} · not checked`
-				: `${resolved.length} resolve${unresolved.length ? " · " + unresolved.length + " hidden: " + unresolved[0]!.split(" ")[0] : ""}`,
+				: `${resolved.length} resolve${unresolved.length ? " · " + unresolved.length + " hidden: " + unresolved[0]!.target.id : ""}`,
 		details:
 			known && aliases.length
 				? [...unresolved, ...resolved]
@@ -173,7 +176,7 @@ function selectionChecks(
 		name: "Conflicts",
 		mark: conflicts.length ? "⚠" : known ? "✓" : "–",
 		summary: conflicts.length
-			? `${conflicts.length} · ${conflicts[0]}`
+			? `${conflicts.length} · ${owners[0]?.text ?? fileConflicts[0]}`
 			: known
 				? "none"
 				: "ownership not checked",
@@ -305,6 +308,7 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 				c = rows[cursor]!,
 				room = h - 4;
 			detail = Math.min(detail, c.details.length - 1);
+			const selected = c.details[detail]!;
 			scroll = clampScroll(cursor, cursor, scroll, room, rows.length, 0);
 			const lines = rows.map((r, i) => {
 				const color =
@@ -332,13 +336,16 @@ export function buildDiagnosticsView(deps: Deps): HubView {
 							: ""),
 					w,
 				),
-				` ${c.details[detail]}`,
-				` ${link(c.tab)} · enter goes there · r runs checks again`,
+				` ${typeof selected === "string" ? selected : selected.text}`,
+				` ${link(c.tab)}${typeof selected === "string" ? "" : ` · ${selected.target.provider} / ${selected.target.block}`} · enter goes there · r runs checks again`,
 			].map((l) => pad(truncateToWidth(l, w, "…"), w));
 		},
 		handleInput(k) {
 			const rows = displayed ?? checks();
-			if (matchesKey(k, "enter")) deps.open(rows[cursor]!.tab);
+			if (matchesKey(k, "enter")) {
+				const c = rows[cursor]!, selected = c.details[detail];
+				deps.open(c.tab, typeof selected === "object" ? selected.target : undefined);
+			}
 			else if (matchesKey(k, "down") || k === "j") {
 				cursor = Math.min(rows.length - 1, cursor + 1);
 				detail = 0;

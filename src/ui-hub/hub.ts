@@ -111,7 +111,10 @@ export function buildHub(
 		getDiscovery: () => discovery,
 		saved,
 		getStatus: () => catalogueStatus,
-		open: (tab) => switchTab(tab - 1),
+		open: (tab, target) => {
+			switchTab(tab - 1);
+			if (target) models.focusItem(target);
+		},
 	});
 	const settings = settingsView(
 		cfg,
@@ -394,7 +397,7 @@ export function buildHub(
 								),
 								"rule",
 							)}, ${noun(saved.aliases?.length ?? 0, "alias")}.`,
-							" Models and Aliases need a catalogue to show targets.",
+							" No matching cache. Models needs a catalogue to show targets.",
 							"",
 							" r retry · 3 Settings: edit connection · 4 Diag: see failed check",
 						],
