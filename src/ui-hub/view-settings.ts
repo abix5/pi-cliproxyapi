@@ -195,7 +195,7 @@ export function settingsView(
 				rows.push(
 					"   1. Enter the endpoint, API key and a prefix for custom providers.",
 					"   2. Test the connection (t), then save (s).",
-					"   3. Open 1 Models to choose models, rules or aliases.",
+					"   3. Open 1 Models for models and rules, 2 Aliases for aliases.",
 				);
 			else
 				rows.push(

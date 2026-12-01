@@ -157,7 +157,7 @@ export function migrateAliases(
 	}
 	cfg.aliases = snapshot.aliases;
 	return (
-		`${snapshot.aliases.length} latest/* aliases are now yours · /cliproxy → 1 Models → provider Aliases` +
+		`${snapshot.aliases.length} latest/* aliases are now yours · /cliproxy → 2 Aliases` +
 		(snapshot.fallback.length ? `; exact-id fallback: ${snapshot.fallback.join(", ")}` : "")
 	);
 }

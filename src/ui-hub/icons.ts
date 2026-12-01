@@ -67,7 +67,7 @@ export function causeOf(
 		parts.push(theme.fg("muted", `${ICON.alias} legacy family`));
 	if (!gate || gate !== "! not on proxy") {
 		if (row.reason === "kept" && mark === "follow")
-			parts.push(theme.fg("muted", `${ICON.kept} kept`));
+			parts.push(theme.fg("muted", `${ICON.kept} kept · a running session uses it`));
 		for (const a of row.aliases ?? [])
 			parts.push(theme.fg("muted", `${ICON.alias} ${a}`));
 	}

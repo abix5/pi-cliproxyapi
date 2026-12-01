@@ -1,7 +1,7 @@
 // Models tab: providers, their include/exclude rules and model checkboxes.
 // Space is a plain hand mark; + / - type a rule inline with live highlight.
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { matchesKey, visibleWidth } from "@earendil-works/pi-tui";
+import { matchesKey, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { ProxyConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { globMatch } from "../model-filter.ts";
@@ -202,13 +202,24 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 					` /${filter}${filterEditing ? "▏" : ""}${onOnly ? " · on only" : ""}`,
 				),
 			);
-		const room = Math.max(2, height - tail.length);
-		page = room - 1;
 		const longest = Math.max(
 			0,
 			...list.lines.map((l) => (l.row ? visibleWidth(l.row.id) : 0)),
 		);
 		const idW = Math.max(16, Math.min(longest + 2, width - 26));
+		// A cause cut at the right edge is spelled out in full below the list.
+		const f = current();
+		if (!draft && f?.row) {
+			const cause = causeOf(theme, cfg, f.p, f.row);
+			if (5 + idW + visibleWidth(cause) > width)
+				tail.unshift(
+					...wrapTextWithAnsi(`${f.row.id}  ${cause}`, width - 2).map(
+						(l, i) => ` ${i ? " " : theme.fg("dim", "↳")}${l}`,
+					),
+				);
+		}
+		const room = Math.max(2, height - tail.length);
+		page = room - 1;
 		const at = list.lines.findIndex((l) =>
 			draft ? l.block === "input" : l.key === focus,
 		);
