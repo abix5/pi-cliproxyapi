@@ -12,7 +12,7 @@
 │   Rules    none                                                              │
 │   Aliases  latest/gpt-sol = gpt-*-sol            → gpt-6.1-sol               │
 │   [x] gpt-6.1-sol                                = latest/gpt-sol            │
-│                                                                              │
+│ Matched include: claude-opus-*                                               │
 │ Hand mark cleared. No changes left to save.                                  │
 │ Space on/off · + rule · = alias · s save · ? help                            │
 ╰──────────────────────────────────────────────────────────────────────────────╯
