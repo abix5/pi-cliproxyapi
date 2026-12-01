@@ -226,7 +226,7 @@ await test("empty provider, missing id, empty search and on-only are distinct", 
 	const m = screen(f);
 	assert.match(
 		m.text("08-missing"),
-		/0\/0 on[\s\S]*❯ ○ claude-opus-3-0 +✋  ⚠ not on proxy/
+		/0\/0 on[\s\S]*❯ ○ claude-opus-3-0 +manual  ⚠ not on proxy/
 	);
 	m.key("/", "nonesuch", enter);
 	assert.match(m.text(), /nothing matches \/nonesuch/);
@@ -422,7 +422,7 @@ for (const shape of ["absent", "empty"] as const) await test(`Space/save/reopen/
 		...(shape === "empty" ? { preserveEmpty: true } : {}),
 		manual: { "claude-opus-5-5": "on" },
 	}, "an alias-on model takes a hand mark too");
-	assert.match(h.text(), /❯ ● claude-opus-5-5 +✋  ← latest\/opus/);
+	assert.match(h.text(), /❯ ◉ claude-opus-5-5 +← latest\/opus/);
 	h.key(" ");
 	assert.deepEqual(f.cfg.builtinProviders.anthropic, shape === "empty" ? {} : undefined);
 	h.key("/", esc, "/", "claude-haiku-5-5", enter, " ");
@@ -463,16 +463,16 @@ await test("Space marks and unmarks any row; dirty-close names staged changes", 
 	});
 	assert.match(
 		h.text("05-mark"),
-		/1 unsaved[\s\S]*❯ ● claude-haiku-5-5 +✋[\s\S]*space unmark/
+		/1 unsaved[\s\S]*❯ ◉ claude-haiku-5-5 +manual[\s\S]*\[space\] unmark/
 	);
 	h.key(" ");
 	assert.deepEqual(f.cfg, prior);
-	assert.match(h.text(), /saved ─╮[\s\S]*❯ ○ claude-haiku-5-5 *│[\s\S]*space mark/);
+	assert.match(h.text(), /saved ─╮[\s\S]*❯ ○ claude-haiku-5-5 *│[\s\S]*\[space\] mark/);
 	h.key(down, " ");
 	assert.deepEqual(f.cfg.builtinProviders.anthropic!.manual, { "claude-opus-4-8": "on" });
 	assert.match(
 		h.text("13-rule-on"),
-		/1 unsaved[\s\S]*❯ ● claude-opus-4-8 +✋  ⊕ claude-opus-\*[\s\S]*space unmark/
+		/1 unsaved[\s\S]*❯ ◉ claude-opus-4-8 +⊕ claude-opus-\*[\s\S]*\[space\] unmark/
 	);
 	h.key(" ");
 	assert.deepEqual(f.cfg, prior);
@@ -533,7 +533,7 @@ await test("kept-only Space marks and unmarks; an exclude drops it without erasi
 	const prior = structuredClone(f.cfg);
 	h.key(" ");
 	assert.deepEqual(f.cfg.builtinProviders.anthropic!.manual, { [id]: "on" });
-	assert.match(h.text(), /● claude-haiku-5-5 +✋  ⟲ kept/);
+	assert.match(h.text(), /◉ claude-haiku-5-5 +⟲ kept/);
 	h.key(" ");
 	assert.deepEqual(f.cfg, prior);
 	h.key("-", id, enter);
@@ -555,7 +555,7 @@ await test("Space clears missing hand marks without inventing a model or overrid
 	f.cfg.builtinProviders.anthropic = { manual: { "missing-id": "on" } };
 	const h = screen(f);
 	h.key("/", "missing-id", enter);
-	assert.match(h.text(), /❯ ○ missing-id +✋  ⚠ not on proxy/);
+	assert.match(h.text(), /❯ ○ missing-id +manual  ⚠ not on proxy/);
 	h.key(" ");
 	assert.equal(f.cfg.builtinProviders.anthropic, undefined);
 	assert.doesNotMatch(h.text(), /● missing-id/);

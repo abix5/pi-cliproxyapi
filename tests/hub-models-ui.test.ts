@@ -44,8 +44,8 @@ await test("each row names its cause: rule, hand over rule, hand agreeing with r
 	const t = models();
 	const s = t.text();
 	assert.match(s, /● claude-fable-5-2 +⊕ claude-\*/);
-	assert.match(s, /● claude-haiku-5-5 +✋  ⊕ claude-\*  ⊖ \*haiku\*/, "hand on beats the exclude");
-	assert.match(s, /● claude-opus-5-5 +✋  ⊕ claude-\*/, "hand on agrees with the include");
+	assert.match(s, /◉ claude-haiku-5-5 +⊕ claude-\*  ⊖ \*haiku\*/, "hand on beats the exclude");
+	assert.match(s, /◉ claude-opus-5-5 +⊕ claude-\*/, "hand on agrees with the include");
 	assert.match(s, /● claude-sonnet-5-5 +⊕ claude-\*/);
 	assert.match(s, /○ gpt-6-luna *│?$/m, "no rule, no mark: no cause");
 });
@@ -115,13 +115,13 @@ await test("Space toggles the hand mark on any model, whatever its rules", () =>
 	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6-luna" });
 	t.key(" ");
 	assert.deepEqual(t.f.cfg.builtinProviders.openai!.manual, { "gpt-6-luna": "on" });
-	assert.match(t.text(), /❯ ● gpt-6-luna +✋/);
+	assert.match(t.text(), /❯ ◉ gpt-6-luna +manual/);
 	t.key(" ");
 	assert.deepEqual(t.f.cfg, before, "second press removes the mark byte-for-byte");
 	t.v.focusItem({ provider: "anthropic", block: "model", id: "claude-sonnet-5-5" });
 	t.key(" ");
 	assert.deepEqual(t.f.cfg.builtinProviders.anthropic!.manual!["claude-sonnet-5-5"], "on", "a rule-on model takes a hand mark too");
-	assert.match(t.text(), /❯ ● claude-sonnet-5-5 +✋  ⊕ claude-\*/, "both reasons side by side");
+	assert.match(t.text(), /❯ ◉ claude-sonnet-5-5 +⊕ claude-\*/, "both reasons side by side");
 	assert.ok(t.v.hints().some((h) => h.key === "space" && /unmark/.test(h.label)));
 	t.key(" ");
 	assert.deepEqual(t.f.cfg, before);
@@ -134,16 +134,16 @@ await test("a hand mark beats an exclude; an alias-on model takes a mark and sho
 	const f = fixture();
 	f.cfg.aliases = [{ name: "latest/sol", provider: "openai", pattern: "gpt-*-sol" }];
 	const t = models(f);
-	assert.match(t.text(), /● claude-haiku-5-5 +✋  ⊕ claude-\*  ⊖ \*haiku\*/);
+	assert.match(t.text(), /◉ claude-haiku-5-5 +⊕ claude-\*  ⊖ \*haiku\*/);
 	const before = structuredClone(f.cfg);
 	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6.1-sol" });
 	t.key(" ");
 	assert.deepEqual(f.cfg.builtinProviders.openai!.manual, { "gpt-6.1-sol": "on" });
-	assert.match(t.text(), /❯ ● gpt-6.1-sol +✋  ← latest\/sol/);
+	assert.match(t.text(), /❯ ◉ gpt-6.1-sol +← latest\/sol/);
 	t.key(" ");
 	assert.deepEqual(f.cfg, before);
 	f.cfg.builtinProviders.anthropic!.include = ["claude-*", "*opus*"];
-	assert.match(t.text(), /● claude-opus-5-5 +✋  ⊕ claude-\* \*opus\*/, "every matching rule is listed");
+	assert.match(t.text(), /◉ claude-opus-5-5 +⊕ claude-\* \*opus\*/, "every matching rule is listed");
 });
 
 await test("each provider's rules sit in their own block, apart from the models", () => {
@@ -166,5 +166,19 @@ await test("each provider's rules sit in their own block, apart from the models"
 	assert.match(typing[o + 1]!, /rules  ⊕ g▏/);
 	assert.match(typing[o + 2]!, /^ {4}╶─+ $/);
 	for (const l of typing) assert.equal(l.length <= 80, true);
+});
+await test("the circle's colour and shape tell hand-on from rule-on and off, without the hand emoji", () => {
+	const f = fixture();
+	f.cfg.builtinProviders.openai = { manual: { "gpt-6-luna": "on" } };
+	const tagged = { fg: (c: string, s: string) => `<${c}>${s}</${c}>`, bold: (s: string) => s };
+	const v = buildModelsView({ tui: { requestRender() {} }, theme: tagged, ctx: {} as ExtensionCommandContext, cfg: f.cfg, getDiscovery: () => f.discovery });
+	const s = v.render(80, 20).join("\n");
+	assert.doesNotMatch(s, /✋/);
+	assert.match(s, /<accent>◉<\/accent> claude-haiku-5-5/, "hand-on (even excluded) uses the hand colour and ◉");
+	assert.match(s, /<accent>◉<\/accent> <?[a-z]*>?gpt-6-luna/);
+	assert.match(s, /<success>●<\/success> claude-fable-5-2/, "rule-on is the success colour");
+	assert.match(s, /<dim>○<\/dim> /, "off is dim");
+	const plainText = s.replace(/<\/?[a-z]+>/g, "");
+	assert.match(plainText, /◉ gpt-6-luna +manual/, "hand-only rows say manual so they read without colour");
 });
 done("hub-models-ui");
