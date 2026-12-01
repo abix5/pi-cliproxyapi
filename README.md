@@ -380,8 +380,11 @@ src/
     hub.ts          tabs, status header, global actions
     types.ts        HubView contract
     shell.ts        tab bar, status header, scroll/slice helpers
-    view-models.ts  provider-grouped Rules, Aliases and model rows
-    models-alias.ts provider-local alias editor and preview
+    icons.ts        on/off and cause icons (● ○ ⊕ ⊖ ✋ ← ⟲ ⚠ ⊘)
+    view-models.ts  Models tab: provider headers, rules, model rows, inline rule line
+    models-list.ts  Models rows as data (no painting)
+    view-aliases.ts Aliases tab: list and add/edit form
+    models-alias.ts alias validation and well-known examples
     view-settings.ts connection draft and test
     view-usage.ts   grouped quota windows and account detail
     view-diagnostics.ts  diagnostics tab
@@ -391,7 +394,6 @@ src/
     providers.ts    resolve the providers shown in the Models list
     mutate.ts       model pool grouping and display order
     render-text.ts  ANSI-aware pad / truncate
-    rows.ts         per-row renderers for left / right panels
     prompt-confirm.ts    remove-group confirmation
     prompt-name.ts       new-group name prompt
   log.ts            tagged logger
