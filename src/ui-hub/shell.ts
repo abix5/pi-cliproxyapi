@@ -43,6 +43,8 @@ export interface KeyHint {
 	label: string;
 	/** Smaller numbers take precedence. */
 	priority: number;
+	/** Reserves its width (as blanks) without being shown. */
+	ghost?: boolean;
 }
 
 export const GLOBAL_KEYS = [
@@ -73,7 +75,9 @@ export function keyCap(theme: Theme, key: string): string {
 export function keyBar(theme: Theme, hints: KeyHint[], width: number): string {
 	const kept = [...hints];
 	const cell = (h: KeyHint) =>
-		`${keyCap(theme, h.key)} ${theme.fg("dim", h.label)}`;
+		h.ghost
+			? " ".repeat(visibleWidth(`[${h.key}] ${h.label}`))
+			: `${keyCap(theme, h.key)} ${theme.fg("dim", h.label)}`;
 	const line = () => " " + kept.map(cell).join("  ");
 	while (visibleWidth(line()) > width) {
 		const drop = kept
