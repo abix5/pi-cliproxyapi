@@ -285,4 +285,21 @@ await test("the Aliases list resolves the draft once per render, not once per ro
 	v.render(80, 24);
 	assert.ok(reads <= 2, `catalogue read ${reads} times for one render`);
 });
+await test("at 58 inner cells a long alias and pattern still leave the provider column", () => {
+	const f = fixture();
+	f.cfg.aliases = [{ name: "latest/a-rather-long-alias-name", provider: "openai", pattern: "gpt-*-sol-with-a-long-tail" }];
+	const v = buildAliasesView({ theme, cfg: f.cfg, getDiscovery: () => f.discovery });
+	const lines = v.render(58, 6).map(plain);
+	assert.match(lines[0]!, /provider *$/, lines[0]);
+	assert.match(lines[1]!, /openai *$/, lines[1]);
+	assert.ok(lines.every((l) => l.length <= 58));
+});
+
+await test("a long typed rule keeps its caret and status visible", () => {
+	const t = models();
+	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6-luna" });
+	t.key("+", "gpt-" + "x".repeat(90));
+	const line = t.text().split("\n").find((l) => l.includes("⊕ gpt-"))!;
+	assert.match(line, /x▏ +✗ max 128 chars|x▏ +0 matches/, line);
+});
 done("hub-models-ui");
