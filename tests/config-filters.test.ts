@@ -6,6 +6,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { CONFIG_PATH, loadConfig, saveConfig } from "../src/config.ts";
+import { applyAll } from "../src/apply.ts";
+import { resolveSelection } from "../src/model-filter.ts";
 import { setLogSink } from "../src/log.ts";
 import { attachModel, detachModel } from "../src/ui-picker/mutate.ts";
 import type { ModelEntry, ProviderEntry } from "../src/ui-picker/types.ts";
@@ -289,6 +291,24 @@ await test("the README Config example loads with no warnings and its patterns", 
 	assert.deepEqual(cfg.builtinProviders.anthropic.exclude, ["*-preview"]);
 	assert.deepEqual(cfg.customProviders["corp-glm"].include, ["glm-*"]);
 	assert.equal(cfg.customProviders["corp-glm"].exclude, undefined);
+});
+
+await test("README worked example: selected ids, alias fallback and followed legacy metadata", async () => {
+	writeConfigFile(JSON.parse(readmeConfigExample()));
+	const cfg = loadConfig();
+	cfg.proxy.apiKey = "fixture"; // Never execute the example's credential command.
+	const model = (id: string) => ({ id, name:id, reasoning:false, contextWindow:1000, maxTokens:100 });
+	const d = {
+		builtinProviders:[{name:"anthropic", models:["claude-haiku-4-5","claude-opus-5-5","claude-opus-5-6","claude-sonnet-preview"].map(model)}],
+		customPool:[{...model("glm-4.7"), api:"openai-completions", input:["text"]}],
+	};
+	const s = resolveSelection(cfg,d);
+	assert.equal(s.aliases.get("latest/opus").target,"claude-opus-5-5");
+	assert.equal(s.custom.get("corp-glm")[0].reason,"include");
+	const providers = new Map();
+	await applyAll({ registerProvider:(n,p)=>providers.set(n,p.models), unregisterProvider:n=>providers.delete(n) },cfg,d);
+	assert.deepEqual(providers.get("anthropic").map(m=>m.id),["claude-haiku-4-5","claude-opus-5-5","claude-sonnet-preview"]);
+	assert.deepEqual(providers.get("corp-glm").map(({id,name,input})=>({id,name,input})),[{id:"glm-4.7",name:"GLM 4.7",input:["text","image"]}]);
 });
 
 done("config-filters.test.ts");

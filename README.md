@@ -221,7 +221,8 @@ cache.
       "enabled": true,
       "models": ["claude-haiku-4-5"],
       "include": ["claude-opus-*", "claude-sonnet-*"],
-      "exclude": ["*-preview"]
+      "exclude": ["*-preview"],
+      "manual": { "claude-opus-5-6": "off", "claude-sonnet-preview": "on" }
     },
     "openai": { "enabled": true, "models": ["gpt-5.2"] }
   },
@@ -229,7 +230,8 @@ cache.
     "corp-glm": {
       "api": "openai-completions",
       "models": [{ "id": "glm-4.7", "name": "GLM 4.7", "input": ["text", "image"] }],
-      "include": ["glm-*"]
+      "include": ["glm-*"],
+      "manual": { "glm-4.7": "follow" }
     }
   }
 }
@@ -241,7 +243,7 @@ usually supplied automatically from models.dev; setting it by hand is useful
 for proxies that cannot serve the enriched catalogue. Omitting it defaults to
 `["text"]`.
 
-### Model filters: `include` / `exclude`
+### Model filters: `include`, `exclude` and `manual`
 
 Every entry of `builtinProviders` and `customProviders` may carry two optional
 lists of glob patterns next to `models`, so a model enabled in CLIProxyAPI shows
@@ -251,7 +253,7 @@ up in Pi without being listed a second time:
   A built-in provider's candidates are the models the catalogue lists for that
   provider; a custom group's candidates are the custom-pool models whose API is
   compatible with the group's `api`.
-- `exclude` — drop pattern-selected models that match any of these patterns.
+- `exclude` — block matching models from rules, aliases and retention in this provider. A hand-on can still enable an excluded **concrete** model, not an alias target.
 
 Grammar: a pattern matches the **whole** model id; `*` matches any run of
 characters (also an empty run, and across `/`, `:`, `.` and `-`); every other
@@ -261,30 +263,46 @@ without `*` matches exactly one id. Patterns are trimmed and deduplicated;
 entries that are not strings, are blank or are longer than 128 characters are
 ignored with a warning. Ids longer than 256 characters never match.
 
-Precedence: **explicit list > `exclude` > `include`**. A model in `models` is
-always registered when the proxy serves it, even if an `exclude` pattern matches
-it; `exclude` only removes models that `include` selected. With the example
-above, `anthropic` registers `claude-haiku-4-5` plus every served
-`claude-opus-*` and `claude-sonnet-*` model except the `*-preview` ones.
+For a served, eligible id, apply these decisions in order:
 
-There is no default pattern: a provider without `include` registers exactly its
-`models` list, as before, and saving the config never adds empty `include` /
-`exclude` keys. Patterns are re-evaluated whenever a catalogue is applied, so a
-new matching model appears after the next refresh without a config edit.
+1. A hand mark (`on` or `off`) decides whether the concrete id appears in `/model`.
+2. Otherwise an `exclude` match turns it off.
+3. Otherwise an `include` match, a local alias winner, or a kept version turns it on.
+   Kept versions come from a successful binding or the 0.5.0 upgrade snapshot.
+   Nothing else turns it on. There is **no default pattern**.
 
-A model is registered under **one** custom group — any id a group lists in
-`models`, whether or not it comes from the custom pool, and any pool model a
-pattern selects. A group that lists it in `models` beats groups that only match
-it by pattern; when several groups list it explicitly, the first one in config
-order registers it and the others show it off as `in <group>` in the hub. Among
-pattern-only matches the group whose name sorts first wins. A group whose API
-cannot be registered owns nothing (its rows read `unsupported API`).
+`manual` is optional and local to one provider. Its keys are **literal ids**: `"a*b"`
+changes only `a*b`, not `ab`. By default an id listed in `models` is hand-on; any
+other id follows the rules. Clearing a listed id's mark stores `"follow"` so it
+can follow rules without deleting its metadata. Restoring the default removes
+the entry, and saving omits an empty map. A checkbox edit does not rewrite
+`models`, `include`, `exclude` or `aliases`.
 
-> **Changed since 0.5.0.** 0.5.0 registered a model listed explicitly in two
-> custom groups under both of them. From 0.6.0 only the first group in config
-> order registers it, also in configs without any pattern. A model listed twice
-> in the same group's `models` is still sent as 0.5.0 sent it when the config
-> has no pattern, and once when it has one.
+An alias enables only its newest eligible numeric match. It skips both manual-off
+ids and **all** exclude hits, even if the concrete id is hand-on. With no eligible
+match the alias stays configured but out of the picker. Refresh recomputes these
+choices, not the current session's model. Turning a kept id off does not erase its
+binding; clearing that mark lets it return if still eligible.
+
+**Worked example.** Suppose the config above sees `claude-haiku-4-5`,
+`claude-opus-5-5`, `claude-opus-5-6` and `claude-sonnet-preview` under `anthropic`,
+and only `glm-4.7` in the custom pool. The selected Anthropic ids are
+`claude-haiku-4-5` (listed), `claude-opus-5-5` (included, also the target of
+`latest/opus`), and `claude-sonnet-preview` (hand-on despite `*-preview`).
+`claude-opus-5-6` is off, so the alias falls back. `corp-glm` registers `glm-4.7`
+via its include, not a hand mark, retaining its listed name `GLM 4.7` and
+`["text", "image"]` input.
+
+A model belongs to at most one supported custom group. Hand-on claims win, with
+ties settled by config order. This preserves legacy listed ids served outside
+the custom pool. Other claims on compatible pool ids use ordinal group-name
+order. A cleared legacy entry supplies metadata but no ownership priority;
+manual-off withdraws only this group's claim. Unsupported groups own nothing.
+
+> **Changed since 0.5.0.** 0.5.0 registered a model explicitly listed by two
+> custom groups under both. The new resolver chooses one. Duplicate entries *within*
+> a list retain their order and metadata in a config without patterns; with
+> patterns the selected id is registered once.
 
 `discoveryExcludes` (top level, default `["*:*"]`) is a different, earlier
 stage and is not deprecated: it removes ids from the catalogue only when the
@@ -297,10 +315,10 @@ grammar. An id it removed is not a candidate, so no `include` can bring it back.
 > regular-expression quantifier). The default `*:*` and patterns such as
 > `lproxy/*` behave as before.
 
-> **Mixed versions.** Release 0.5.0 does not know these keys. If a 0.5.0
-> instance shares this config file and saves it (for example from its hub), it
-> can drop your `include` / `exclude` patterns. Explicit `models` lists keep
-> working in both versions.
+> **Downgrade / mixed versions.** 0.5.0 reads the original `models` lists,
+> not the new patterns, `manual` exceptions (including `follow`), or local
+> alias definitions. Its picker can therefore differ, and saving from an old
+> hub can discard new settings. Back up the file before sharing or downgrading.
 
 Values support `!command` (shell exec), `$ENV_VAR`, or literal strings. The Settings tab also accepts bare `~/path` values and saves them as `!cat` commands; when editing the file by hand, write the `!cat ~/path` form explicitly.
 
