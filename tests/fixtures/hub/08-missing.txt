@@ -1,18 +1,18 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag       /model: nothing yet │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ── anthropic ──────────────────────────────────────────── 0 of 0 on          │
-│   Rules    none                                                              │
-│   Aliases  none                                                              │
-│ › [ ] claude-opus-3-0                            ! not on proxy · H on       │
-│                                                                              │
-│   This saved id is not served. It is not in /model or the counts.            │
-│   Space clears its hand mark; it will not delete a rule or alias.            │
+│   ▾ anthropic ─────────────────────────────────────────────────────── 0/0 on │
+│ ❯ ○ claude-opus-3-0  ✋  ⚠ not on proxy                                      │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ Space clear mark · + rule · = alias · s save · ? help                        │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ space follow rules · + include · - exclude · ? help                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯

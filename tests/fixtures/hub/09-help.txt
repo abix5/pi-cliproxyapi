@@ -1,18 +1,18 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ [x] available in /model       [ ] not available                              │
-│ + rule      included by a pattern     − rule       excluded by a pattern     │
-│ H by hand   manual on/off             = name       current alias target      │
-│ K kept      retained for resume       ! not on proxy                         │
-│ [ ] H off · + rule = off by hand despite a matching include.                 │
+│ Icons                                Keys                                    │
+│  ● on in /model   ○ off              space  hand on/off · again: follow      │
+│  ⊕ on by rule     ⊖ off by rule      + -    add include / exclude rule       │
+│  ✋ by hand · beats any rule         e d    edit / delete focused rule       │
+│  ✋ ⊖ p  hand overrides rule p       ←→     fold / open provider             │
+│  ← a   alias a picks this one        / o    filter · on only                 │
+│  ⟲ kept for a running session        N D    new / delete custom group        │
+│  ⚠ not on proxy   ⊘ blocked          1-5 tabs · s save · r refresh · q close │
 │                                                                              │
-│ Hand beats exclude. Exclude beats include, aliases and kept versions.        │
-│ An alias enables its newest eligible version only. No match = no alias.      │
-│ Space: follow → opposite by hand. On a marked row: clear it and follow.      │
-│ New sessions follow an alias; running sessions keep their version.           │
+│ Rules are globs: claude-* turns every Claude on, *haiku* keeps Haiku off.    │
+│ New versions that match appear by themselves. A hand mark always wins.       │
 │                                                                              │
-│ ↑↓ focus · + rule · = alias · e edit · d delete rule/alias · s save          │
-│ Tab/1–4 tabs · / filter · o on only · r refresh saved connection             │
-│ ? or Esc back · ↓ more help (suggested names and group commands)             │
+│                                                                              │
+│ ? or Esc back                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────╯

@@ -1,18 +1,18 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────── 1 unsaved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag       on save: -1 model 0 aliases │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag         on save: -1 model │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ── anthropic ──────────────────────────────────────────── 1 of 3 on          │
-│   Rules    + claude-opus-*                         2 matches                 │
-│   Aliases  latest/opus = claude-opus-*           → claude-opus-5-5           │
-│   [ ] claude-haiku-5-5                             no match                  │
-│ › [ ] claude-opus-4-8                            H off by hand · + rule      │
-│   [x] claude-opus-5-5                            + rule · = latest/opus      │
+│   ▾ anthropic ─────────────────────────────────────────────────────── 1/3 on │
+│   ⊕ claude-opus-*                                                   2 models │
+│   ○ claude-haiku-5-5                                                         │
+│ ❯ ○ claude-opus-4-8   ✋  ⊕ claude-opus-*                                    │
+│   ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
+│   ▾ openai ────────────────────────────────────────────────────────── 1/1 on │
+│   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
 │                                                                              │
-│ ── openai ─────────────────────────────────────────────── 1 of 1 on          │
-│   Rules    none                                                              │
-│   Aliases  latest/gpt-sol = gpt-*-sol            → gpt-6.1-sol               │
-│   [x] gpt-6.1-sol                                = latest/gpt-sol            │
 │                                                                              │
-│ Space: clear hand mark; include would turn this model back on.               │
-│ Space follow rules · + rule · = alias · s save · ? help                      │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ space follow rules · + include · - exclude · s save · ? help                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯

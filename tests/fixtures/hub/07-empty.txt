@@ -1,12 +1,8 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag       /model: nothing yet │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ── anthropic ──────────────────────────────────────────── 0 of 0 on          │
-│ › Rules    none                                                              │
-│   Aliases  none                                                              │
-│                                                                              │
-│   The proxy reports no models for anthropic.                                 │
-│   Add a rule or alias now for future versions; neither invents a model.      │
+│ ❯ ▾ anthropic ─────────────────────────────────────────────────────── 0/0 on │
+│     no models on the proxy yet · rules still apply to future ones            │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -14,5 +10,9 @@
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ + rule · = alias · r refresh · ? help                                        │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ ←→ fold · + include · - exclude · ? help                                     │
 ╰──────────────────────────────────────────────────────────────────────────────╯

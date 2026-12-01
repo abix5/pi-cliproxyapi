@@ -1,18 +1,18 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      2 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ anthropic / Rules / Add                                                      │
-│   Kind        [Include]   Exclude                                            │
-│   Pattern     claude-opus-*▏                                                 │
-│                                                                              │
-│   Matches: 2 served models. If added: 1 more checkbox on.                    │
-│     claude-opus-4-8      [ ] → [x]   include                                 │
-│     claude-opus-5-5      [x] → [x]   already on by latest/opus               │
-│                                                                              │
-│ Enter adds this pattern to the draft, not to the saved config.               │
+│   ▾ anthropic ─────────────────────────────────────────────────────── 2/3 on │
+│ ▸ ⊕ claude-opus-*▏                                                 2 matches │
+│   ○ claude-haiku-5-5                                                         │
+│ ▌ ● claude-opus-4-8   ⊕ claude-opus-*                                        │
+│ ▌ ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
+│   ▾ openai ────────────────────────────────────────────────────────── 1/1 on │
+│   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ Tab field · ←→ kind · Enter add · Esc cancel                                 │
+│                                                                              │
+│                                                                              │
+│ ↵ add · tab include/exclude · esc cancel                                     │
 ╰──────────────────────────────────────────────────────────────────────────────╯

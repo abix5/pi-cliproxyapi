@@ -1,0 +1,18 @@
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ 1 Models  [2 Aliases]  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ An alias is your stable name for the newest model matching a pattern:        │
+│   latest/opus = claude-opus-*  → claude-opus-5-5 today, the next one later.  │
+│ New sessions follow the alias; a running session keeps its version.          │
+│                                                                              │
+│ Keys                                                                         │
+│   a add · e/↵ edit · d delete · ↑↓ move                                      │
+│   form: tab next field · ←→ provider · ↵ save · esc cancel                   │
+│   ⚠ the alias picks nothing now (no match, excluded, provider off)           │
+│   1-5 tabs · s save · r refresh · q close                                    │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ ? or Esc back                                                                │
+╰──────────────────────────────────────────────────────────────────────────────╯

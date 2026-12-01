@@ -1,18 +1,18 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ 1 Models  [2 Aliases]  3 Usage  4 Settings  5 Diag         1 model · 1 alias │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ anthropic / Aliases / Add                                                    │
-│   Name        latest/opus                                                    │
-│   Pattern     claude-opus-*▏                                                 │
+│    alias           model now                          pattern    provider    │
+│    latest/gpt-sol  → gpt-6.1-sol                      gpt-*-sol  openai      │
 │                                                                              │
-│   2 numeric matches. Newest eligible → claude-opus-5-5                       │
-│     claude-opus-5-5      [ ] → [x]   target of latest/opus                   │
-│     claude-opus-4-8      [ ] → [ ]   older match                             │
-│                                                                              │
-│   After save: /model gains latest/opus and the concrete 5-5 model.           │
-│   Only a new alias selection follows a newer version.                        │
+│── new alias ─────────────────────────────────────────────────────────────────│
+│   name      latest/opus                                                      │
+│   pattern   claude-opus-*▏                                                   │
+│   provider  anthropic (auto)                                                 │
+│   → claude-opus-5-5                                                          │
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ Tab field · Enter add · Esc cancel                                           │
+│                                                                              │
+│                                                                              │
+│ ↵ add · tab next · esc cancel                                                │
 ╰──────────────────────────────────────────────────────────────────────────────╯

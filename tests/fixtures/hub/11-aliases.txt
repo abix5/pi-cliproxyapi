@@ -1,0 +1,18 @@
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ 1 Models  [2 Aliases]  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
+├──────────────────────────────────────────────────────────────────────────────┤
+│    alias           model now                      pattern        provider    │
+│ ❯  latest/opus     → claude-opus-5-5              claude-opus-*  anthropic   │
+│    latest/gpt-sol  → gpt-6.1-sol                  gpt-*-sol      openai      │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ a add · e edit · d delete · ? help                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯

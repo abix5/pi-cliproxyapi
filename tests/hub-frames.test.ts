@@ -1,24 +1,26 @@
 import { done, plain, test } from "./_env.ts";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { loadConfig } from "../src/config.ts";
-import type { Discovery } from "../src/fetch-models.ts";
+import type { Discovery, DiscoveryModelEntry } from "../src/fetch-models.ts";
 import { buildHub } from "../src/ui-hub/hub.ts";
 
 const opus = "claude-opus-*";
 const cases = [
 	["01-models", ["j"]],
 	["02-include", ["+", opus]],
-	["03-exclude", ["+", "\t", "\x1b[C", "\t", "*5-5"]],
-	["04-alias", ["=", "latest/opus", "\t", opus]],
+	["03-exclude", ["-", "*5-5"]],
+	["04-alias", ["2", "a", "latest/opus", "\t", opus]],
 	["05-hand-off", ["j", " "]],
 	["06-follow", ["j", " ", " "]],
 	["07-empty", []],
 	["08-missing", []],
 	["09-help", ["?"]],
-	["10-close", ["j", " ", "+", "\t", "\x1b[C", "\t", "*haiku*", "\r", "q"]],
+	["10-close", ["j", " ", "-", "*haiku*", "\r", "q"]],
+	["11-aliases", ["2"]],
+	["12-aliases-help", ["2", "?"]],
 ] as const;
 
 for (const [name, keys] of cases) await test(name, () => {
@@ -36,12 +38,14 @@ for (const [name, keys] of cases) await test(name, () => {
 	}
 	const discovery: Discovery = {
 		source:"well-known", upstreamVersion:null, upstreamTotal:empty ? 0 : 4, serverDiscoveryExcludes:[], customPool:[],
-		builtinProviders: [{name:"anthropic", api:"anthropic-messages", models:(empty ? [] : ["claude-haiku-5-5", "claude-opus-4-8", "claude-opus-5-5"]).map(id => ({id}))}],
+		builtinProviders: [{name:"anthropic", api:"anthropic-messages", models:(empty ? [] : ["claude-haiku-5-5", "claude-opus-4-8", "claude-opus-5-5"]).map(id => ({id}) as DiscoveryModelEntry)}],
 	};
-	if (!empty) discovery.builtinProviders.push({name:"openai", api:"openai-completions", models:[{id:"gpt-6.1-sol"}]});
+	if (!empty) discovery.builtinProviders.push({name:"openai", api:"openai-completions", models:[{id:"gpt-6.1-sol"} as DiscoveryModelEntry]});
 	const hub = buildHub({cfg, discovery, theme:{fg:(_, s) => s, bold:s=>s}, tui:{rows:24,requestRender(){}}, ctx:{} as ExtensionCommandContext, pi:{} as ExtensionAPI, done(){} });
 	for (const key of keys) hub.handleInput(key);
 	const frame = (w: number) => hub.render(w).map(plain);
+	if (process.env.UPDATE_FRAMES)
+		writeFileSync(new URL(`./fixtures/hub/${name}.txt`, import.meta.url), frame(80).join("\n") + "\n");
 	const expected = readFileSync(new URL(`./fixtures/hub/${name}.txt`, import.meta.url), "utf8").trimEnd().split("\n");
 	assert.deepEqual(frame(80), expected);
 	for (const width of [120,60,50]) {

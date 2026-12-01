@@ -86,7 +86,7 @@ function hub(data = fixture()) {
 }
 await test("each tab and both borders fit at 60/80/120/170; notice below 60", () => {
 	const h = hub();
-	for (const k of ["1", "2", "3", "4"]) {
+	for (const k of ["1", "2", "3", "4", "5"]) {
 		h.key(k);
 		for (const w of [60, 80, 120, 170]) {
 			const lines = h.render(w);
@@ -105,16 +105,16 @@ await test("each tab and both borders fit at 60/80/120/170; notice below 60", ()
 await test("Tab cycles both ways and help returns without acting", () => {
 	const h = hub();
 	h.key("\x1b[Z");
-	assert.match(h.render()[1]!, /\[4 Diag\]/);
+	assert.match(h.render()[1]!, /\[5 Diag\]/);
 	h.key("\t");
 	assert.match(h.render()[1]!, /\[1 Models\]/);
-	h.key("2");
+	h.key("3");
 	const before = h.render();
 	h.key("?");
 	const help = h.render().join("\n");
 	for (const part of [
 		"How it works",
-		"by hand beats",
+		"hand marks beat",
 		"session",
 		"Keys on Usage",
 		"Everywhere",
@@ -385,7 +385,7 @@ await test("command opens matching 4:40 cache and refresh replaces cached catalo
 		assert.match(plain(h.render(80)[0]!), /cache.*4:40/);
 		for (const k of ["+", "future-*", "\r"])
 			h.handleInput(k);
-		h.handleInput("4");
+		h.handleInput("5");
 		assert.match(diagRender(h, "cached"), /Catalogue[^\n]*cache[^\n]*4:40/);
 		globalThis.fetch = async (url) =>
 			String(url).endsWith("/v1/models")
@@ -415,21 +415,21 @@ await test("command rejects another key's cache; Models shows retry, other tabs 
 				"No matching cache",
 				"2 models by hand",
 				"2 rules",
-				"3 Settings",
-				"4 Diag",
+				"4 Settings",
+				"5 Diag",
 			])
 				assert.ok(page.includes(text), text);
 		}
-		h.handleInput("2");
+		h.handleInput("3");
 		assert.match(lines(), /Fetching usage/);
-		h.handleInput("4");
+		h.handleInput("5");
 		const diag = diagRender(h, "unreachable");
 		assert.match(diag, /✗ Proxy/);
 		assert.match(diag, /Catalogue[^\n]*unavailable/);
 		assert.doesNotMatch(diag, /0 models/);
 		assert.match(diag, /API key.*resolves/);
 		h.handleInput("\r");
-		assert.match(lines(), /\[3 Settings\]/);
+		assert.match(lines(), /\[4 Settings\]/);
 	});
 });
 // Walk the checks and their Selected details in the actual hub frame.
@@ -438,7 +438,7 @@ function diagnostics(
 	dump?: { row: number; name: string },
 ): string {
 	const h = hub(data);
-	h.key("4");
+	h.key("5");
 	const lines = new Set<string>();
 	for (let check = 0; check < 10; check++) {
 		for (let detail = 0; detail < 8; detail++) {
@@ -503,7 +503,7 @@ await test("retry cannot relabel another key's in-memory catalogue as cached", a
 	};
 	h.key("r");
 	await new Promise((r) => setImmediate(r));
-	for (const k of ["1", "4"]) {
+	for (const k of ["1", "5"]) {
 		h.key(k);
 		const page = h.render().join("\n");
 		assert.match(page, /unavailable/);
@@ -545,22 +545,22 @@ await test("Selected identifies a failed alias and opens its fixing tab", () => 
 		tui: { rows: 24, requestRender() {} },
 		done() {},
 	});
-	h.handleInput("4");
+	h.handleInput("5");
 	for (let i = 0; i < 6; i++) h.handleInput("j");
 	const text = diagRender(h, "problem-link");
 	assert.match(text, /▶ ⚠ Aliases/);
 	assert.match(text, /latest\/gemini.*not in \/model/);
-	assert.match(text, /1 opens Models/);
+	assert.match(text, /2 opens Aliases/);
 	h.handleInput("\r");
-	assert.match(plain(h.render(80)[1]!), /\[1 Models\]/);
+	assert.match(plain(h.render(80)[1]!), /\[2 Aliases\]/);
 });
 await test("Diag Enter repairs the selected detail in its own provider", () => {
 	const data = fixture();
 	data.cfg.customProviders.beta!.include = ["dead-*", "pin"];
 	data.cfg.aliases = [{name:"latest/beta", provider:"beta", pattern:"missing-*"}];
 	const h = hub(data);
-	for (const [row, expected] of [[5, /› Rules +\+ dead-\*/], [6, /› Aliases +latest\/beta/], [7, /› \[ \] pin.*alpha/]] as const) {
-		h.key("4");
+	for (const [row, expected] of [[5, /❯ ⊕ dead-\*/], [6, /❯  latest\/beta/], [7, /❯ ○ pin +⊘ owned by alpha/]] as const) {
+		h.key("5");
 		for(let i=0;i<10;i++) h.key("k");
 		for(let i=0;i<row;i++) h.key("j");
 		h.render(); h.key("\r");
@@ -577,7 +577,7 @@ await test("healthy checks distinguish an unused key and show saved registration
 		tui: { rows: 24, requestRender() {} },
 		done() {},
 	});
-	h.handleInput("4");
+	h.handleInput("5");
 	const top = diagRender(h, "healthy");
 	for (let i=0;i<10;i++) h.handleInput("j");
 	const text = top + "\n" + diagRender(h,"healthy-end");
@@ -604,6 +604,7 @@ if (process.env.HUB_RENDER_DIR) {
 		);
 	for (const [i, name] of [
 		"models",
+		"aliases",
 		"usage",
 		"settings",
 		"diag",

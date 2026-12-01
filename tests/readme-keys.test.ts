@@ -5,6 +5,7 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { GLOBAL_KEYS } from "../src/ui-hub/shell.ts";
 import { buildUsageView } from "../src/ui-hub/view-usage.ts";
 import { buildModelsView } from "../src/ui-hub/view-models.ts";
+import { buildAliasesView } from "../src/ui-hub/view-aliases.ts";
 import { unavailableCatalogue } from "../src/ui-hub/types.ts";
 import { loadConfig } from "../src/config.ts";
 
@@ -24,7 +25,7 @@ await test("README hub section documents every key in the global reference", () 
 });
 await test("README Models tab paragraph documents every key of the Models reference", () => {
 	const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-	const section = readme.split("**Models tab**")[1]?.split("**Usage tab**")[0];
+	const section = readme.split("**Models tab**")[1]?.split("**Aliases tab**")[0];
 	assert.ok(section, "missing README Models tab paragraph");
 	const documented = new Set(
 		[...section.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]!),
@@ -41,10 +42,19 @@ await test("README Models tab paragraph documents every key of the Models refere
 		return token === "/" ? ["/"] : token.split("/");
 	});
 	assert.deepEqual(new Set(keys),new Set([
-		"↑","↓","k","j","PgUp","PgDn","Home","End","/","o","N","D","Space","+","=","e","d","Tab","Shift+Tab","←","→","Enter","Esc"
+		"↑","↓","k","j","PgUp","PgDn","Home","End","/","o","N","D","Space","+","-","e","d","Tab","←","→","Enter","Esc"
 	]));
 	for (const key of keys)
 		assert.ok(documented.has(key), `missing Models key: ${key}`);
+});
+await test("README Aliases tab paragraph documents every Aliases reference key", () => {
+	const section = readFileSync(new URL("../README.md", import.meta.url), "utf8")
+		.split("**Aliases tab**")[1]?.split("**Usage tab**")[0];
+	assert.ok(section);
+	const documented = new Set([...section.matchAll(/`([^`\n]+)`/g)].map(m => m[1]));
+	const view = buildAliasesView({ theme: { fg: (_, s) => s, bold: s => s }, cfg: loadConfig(), getDiscovery: unavailableCatalogue });
+	for (const entry of view.help().keys) for (const key of entry.split(" ")[0]!.split("/"))
+		assert.ok(documented.has(key), `missing Aliases key: ${key}`);
 });
 await test("README Usage tab paragraph documents every Usage reference key", () => {
 	const section = readFileSync(new URL("../README.md", import.meta.url), "utf8")

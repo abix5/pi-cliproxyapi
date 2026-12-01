@@ -79,7 +79,7 @@ account serving this session, not necessarily the one serving new requests.
 
 ## Local model aliases
 
-Use an alias such as `latest/opus` in `/model`, as a default, or in an agent definition. On **Models**, focus the provider, press `=` and enter the alias name and a pattern such as `claude-opus-*`. The star captures a numeric version (`5-10` outranks `5-9`); an exact id pins a fixed target. A bare alias name gets the `latest/` prefix. Other prefixes work too, e.g. `my/cheap`.
+Use an alias such as `latest/opus` in `/model`, as a default, or in an agent definition. On the **Aliases** tab press `a` and enter the alias name and a pattern such as `claude-opus-*`; the provider follows the pattern. The star captures a numeric version (`5-10` outranks `5-9`); an exact id pins a fixed target. A bare alias name gets the `latest/` prefix. Other prefixes work too, e.g. `my/cheap`.
 
 The picker shows the newest eligible target, not every matching version. An exclude can disqualify an alias target even if that model remains selectable by hand. Unresolved aliases stay in the hub with a reason, not in the picker. Suggested aliases are examples, not registrations.
 
@@ -141,25 +141,27 @@ Two commands; everything else lives inside the hub as tabs and actions.
 
 ### The `/cliproxy` hub
 
-Use `Tab` / `Shift+Tab` to cycle through tabs, or jump to `1` Models, `2` Usage, `3` Settings, or `4` Diag.
+Use `Tab` / `Shift+Tab` to cycle through tabs, or jump to `1` Models, `2` Aliases, `3` Usage, `4` Settings, or `5` Diag.
 
-Press `?` for all keys and markers on the current tab, including hints that did not fit in the footer. `?`, `q`, or `Esc` returns without acting on the underlying tab. In Models help, `↓` shows more keys and applicable alias examples. While typing a filter, `?` and `q` are text instead.
+Press `?` for the icons and keys of the current tab. `?`, `q`, or `Esc` returns without acting on the underlying tab. While typing a rule, an alias or a filter, `?` and `q` are text instead.
 
 `s` saves and applies the shared draft. `r` refreshes discovery against saved settings without applying draft edits. `q`, `Esc`, or `Ctrl+C` closes a clean hub. With unsaved edits, choose `s` to save and close, `d` to discard, or `Esc` to keep editing.
 
 If discovery fails, the hub opens with the last catalogue cached for the same proxy and API key. The header shows its age (for example, `4:40`). Without a matching cache, Models shows the error; Usage and Diagnostics still open. Press `r` to retry and replace the cached or missing catalogue.
 
-**Models tab** — one list shows each provider’s Rules, Aliases, then sorted model checkboxes. Move with `↑` / `↓` (`k` / `j`), `PgUp` / `PgDn`, or `Home` / `End`. `/` filters model ids and `o` shows only checked rows. `N` adds a custom group; `D` removes one after confirmation.
+**Models tab** — one list, grouped by provider. Each provider header shows how many of its models are on; under it come its rules, then its models sorted by id. Move with `↑` / `↓` (`k` / `j`), `PgUp` / `PgDn`, or `Home` / `End`; fold or open a provider with `←` / `→`. `/` filters model ids and `o` shows only models that are on. `N` adds a custom group; `D` removes one after confirmation.
 
-Read the model row from left to right: `[x]` means selectable in `/model`; `[ ]` means off. `+ rule` and `− rule` mark matching include and exclude patterns, `H` means by hand, `= name` marks an alias target, `K kept` retains a version for resume, and `! not on proxy` means the model is missing. For example, `[ ] H off · + rule` is off by hand despite a matching include.
+Each model row reads left to right: `●` on in `/model` or `○` off, the id, then why. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, `✋` means you set it by hand (a hand mark beats every rule; the rule it overrides is shown dimmed next to it), `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group. No icon means the model simply follows the rules and none matches.
 
-`Space` on a model sets a hand mark opposite to its effective selection. On a marked model, `Space` clears the mark and follows the rules again. Neither action edits rules, aliases or legacy model lists. A missing model (`! not on proxy`) is never counted or registered; you can clear its mark. Turning off a kept-only model may prevent an earlier session from resuming.
+`Space` on a model sets a hand mark opposite to its current state. On a `✋` model, `Space` clears the mark and the model follows the rules again. `Space` never edits rules, aliases or legacy model lists. A model that is not on the proxy is never counted or registered; you can clear its mark. Turning off a kept model may prevent an earlier session from resuming.
 
-Within the focused provider, `+` opens a blank rule and `=` opens a blank alias. `e` edits the focused definition and `d` deletes it from the draft. In an editor `Tab` / `Shift+Tab` changes field; `←` / `→` chooses Include or Exclude in the Kind field. `Enter` stages valid input and `Esc` cancels. Preview shows the effect on checkboxes and the newest eligible alias target; only `s` saves the draft to Pi.
+Rules are set once per provider. `+` opens an include line, `-` an exclude line, right under that provider's rules: type a glob such as `claude-*` and the matching models below are highlighted with the state they will have. `Tab` flips between include and exclude, `Enter` adds the rule to the draft, `Esc` drops it. On a rule, `e` edits it in the same line and `d` deletes it. New models that match a rule appear by themselves after a refresh; only `s` saves the draft to Pi.
+
+**Aliases tab** — a list of `alias → the model it picks now`, with the pattern and provider in quieter columns. `a` adds an alias, `e` or `Enter` edits the focused one, `d` deletes it; move with `↑` / `↓`. The form has a name, a pattern and a provider: `Tab` moves between them, the provider follows the pattern until you choose one with `←` / `→`, the bottom line shows the model the alias would pick, `Enter` stages and `Esc` cancels. `⚠` marks an alias that picks nothing right now and says why.
 
 **Usage tab** — each folded provider shows its account count and the windows of the one account with the least quota left. The footer separately follows routing. The session’s provider comes first and starts expanded; if there is only one group or the model has no quota provider, all groups start expanded. Each account shows its quota bars, reset countdown and (only for a shortage) pace and exhaustion forecast; `◆` marks the bound account.
 
-Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `f`. Page with `PgUp`/`PgDn` (`b` also pages up); jump to the first or last header with `Home`/`End` or `g`/`G`. Selected shows priority, weight when relevant, request counts and last request time. Use `v` to show these details, full errors and disabled accounts in the list, or `?` for keys. If usage fails to load, `r` retries and `3` opens Settings.
+Move between provider and account headers with `↑`/`↓` or `k`/`j`. Fold/open the current group with `←`/`→`, toggle a header with `Enter` or `Space`, or toggle all groups with `f`. Page with `PgUp`/`PgDn` (`b` also pages up); jump to the first or last header with `Home`/`End` or `g`/`G`. Selected shows priority, weight when relevant, request counts and last request time. Use `v` to show these details, full errors and disabled accounts in the list, or `?` for keys. If usage fails to load, `r` retries and `4` opens Settings.
 
 **Settings tab** — move between fields with `↑` / `↓`, press `e` or `Enter` to edit, and `t` to test without saving. `s` saves the shared draft. See [Setup](#setup) for the fields.
 
@@ -338,10 +340,10 @@ Open `/cliproxy-setup` (or press `3` in `/cliproxy`). First run opens Settings a
 
 ## 0.6.0 release notes (unreleased)
 
-- **Fresh install:** `/cliproxy` starts on Settings. Test and save your connection, then open Models. Each provider has its own Rules and Aliases. The first save starts with `"aliases": []` unless you add your own. Examples in `?` help do not create aliases; press `=` under the provider to define one.
-- **Upgrade from 0.5.0:** back up the config. Leave `aliases` absent (not `[]`): the first usable live bridge catalogue imports the old selectable aliases under their existing names and retains the previously registered concrete provider/ids. For example, `latest/opus` keeps its picker name. Its definition is written to the `aliases` array in `~/.pi/agent/pi-cliproxyapi/config.json` and appears under its provider on Models → Aliases. Offline startup defers import; once imported, deleting an alias does not re-import it.
+- **Fresh install:** `/cliproxy` starts on Settings. Test and save your connection, then open Models. Each provider has its own include/exclude rules; aliases have their own tab. The first save starts with `"aliases": []` unless you add your own. The suggested example on the empty Aliases tab does not create an alias; press `a` there to define one.
+- **Upgrade from 0.5.0:** back up the config. Leave `aliases` absent (not `[]`): the first usable live bridge catalogue imports the old selectable aliases under their existing names and retains the previously registered concrete provider/ids. For example, `latest/opus` keeps its picker name. Its definition is written to the `aliases` array in `~/.pi/agent/pi-cliproxyapi/config.json` and appears on the Aliases tab. Offline startup defers import; once imported, deleting an alias does not re-import it.
 - **Family compatibility:** one explicit family member no longer enables every future version. The current alias winner and retained versions are registered; use an `include` rule if you want every served version in `/model`. A model listed in two custom groups now registers once; sessions that used the second group's name must pick the model again.
-- Models previews include/exclude rules before save. The four tabs share one draft, Usage groups accounts, and the quota footer adapts to narrow terminals. See [the hub walkthrough](#the-cliproxy-hub) for keys.
+- Models shows on/off and its cause as icons and previews a typed include/exclude rule live on the matching models. Aliases have their own tab. The five tabs share one draft, Usage groups accounts, and the quota footer adapts to narrow terminals. See [the hub walkthrough](#the-cliproxy-hub) for keys.
 
 ## Migrating from the wellknown sidecar
 
