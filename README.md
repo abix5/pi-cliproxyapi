@@ -143,7 +143,7 @@ Two commands; everything else lives inside the hub as tabs and actions.
 
 Use `Tab` / `Shift+Tab` to cycle through tabs, or jump to `1` Models, `2` Aliases, `3` Usage, `4` Settings, or `5` Diag.
 
-Press `?` for the icons and keys of the current tab. `?`, `q`, or `Esc` returns without acting on the underlying tab. While typing a rule, an alias or a filter, `?` and `q` are text instead.
+The bottom line lists the keys that work right now as key caps (` space ` mark, ` + ` include, … ` ? ` help); when the terminal is narrow, the least important ones are dropped first and `?` always stays. Press `?` for the icons and keys of the current tab. `?`, `q`, or `Esc` returns without acting on the underlying tab. While typing a rule, an alias or a filter, `?` and `q` are text instead.
 
 `s` saves and applies the shared draft. `r` refreshes discovery against saved settings without applying draft edits. `q`, `Esc`, or `Ctrl+C` closes a clean hub. With unsaved edits, choose `s` to save and close, `d` to discard, or `Esc` to keep editing.
 
@@ -151,9 +151,9 @@ If discovery fails, the hub opens with the last catalogue cached for the same pr
 
 **Models tab** — one list, grouped by provider. Each provider header shows its rule count (or `no rules`) and how many of its models are on; under it comes its own `rules` block, closed by a thin divider, then its models sorted by id. Move with `↑` / `↓` (`k` / `j`), `PgUp` / `PgDn`, or `Home` / `End`; fold or open a provider with `←` / `→`. `/` filters model ids and `o` shows only models that are on. `N` adds a custom group; `D` removes one after confirmation.
 
-Each model row reads left to right: `●` on in `/model` or `○` off, the id, then why. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, `✋` means you marked it on by hand (independent of rules; it beats an exclude, which is then shown dimmed), `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group. No icon means the model simply follows the rules and none matches.
+Each model row reads left to right: a circle, the id, then why. The circle tells the state by colour and by shape, so it also reads without colour (`NO_COLOR`, monochrome): `◉` (accent colour) is on by your hand mark, `●` (green) is on by a rule, an alias or a kept session, `○` (dim) is off. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, a hand-marked row lists the other reasons too (an exclude it beats is dimmed) and says `manual` when the mark is its only reason, `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group. No icon means the model simply follows the rules and none matches.
 
-`Space` toggles the focused model's hand mark (`✋`), whatever its rules, aliases or retention say: it adds the mark if absent and removes it if present. The mark is independent and on only: a marked model stays on even if an exclude matches; without the mark the rules decide. The row lists every reason side by side, e.g. `✋  ⊕ claude-*  ← latest/opus`. `Space` never edits rules, aliases or legacy model lists. A model that is not on the proxy is never counted or registered; you can clear its mark. Excluding a kept model may prevent an earlier session from resuming.
+`Space` toggles the focused model's hand mark (`◉`), whatever its rules, aliases or retention say: it adds the mark if absent and removes it if present. The mark is independent and on only: a marked model stays on even if an exclude matches; without the mark the rules decide. The row lists every reason side by side, e.g. `◉ claude-opus-5-5  ⊕ claude-*  ← latest/opus`. `Space` never edits rules, aliases or legacy model lists. A model that is not on the proxy is never counted or registered; you can clear its mark. Excluding a kept model may prevent an earlier session from resuming.
 
 Rules are set once per provider. `+` opens an include line, `-` an exclude line, right under that provider's rules: type a glob such as `claude-*` and the matching models below are highlighted with the state they will have. `Tab` flips between include and exclude, `Enter` adds the rule to the draft, `Esc` drops it. On a rule, `e` edits it in the same line and `d` deletes it. New models that match a rule appear by themselves after a refresh; only `s` saves the draft to Pi.
 
@@ -380,7 +380,7 @@ src/
     hub.ts          tabs, status header, global actions
     types.ts        HubView contract
     shell.ts        tab bar, status header, scroll/slice helpers
-    icons.ts        on/off and cause icons (● ○ ⊕ ⊖ ✋ ← ⟲ ⚠ ⊘)
+    icons.ts        state circles and cause icons (◉ ● ○ ⊕ ⊖ ← ⟲ ⚠ ⊘)
     view-models.ts  Models tab: provider headers, rules, model rows, inline rule line
     models-list.ts  Models rows as data (no painting)
     view-aliases.ts Aliases tab: list and add/edit form
