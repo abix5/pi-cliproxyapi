@@ -149,11 +149,11 @@ Press `?` for the icons and keys of the current tab. `?`, `q`, or `Esc` returns 
 
 If discovery fails, the hub opens with the last catalogue cached for the same proxy and API key. The header shows its age (for example, `4:40`). Without a matching cache, Models shows the error; Usage and Diagnostics still open. Press `r` to retry and replace the cached or missing catalogue.
 
-**Models tab** — one list, grouped by provider. Each provider header shows how many of its models are on; under it come its rules, then its models sorted by id. Move with `↑` / `↓` (`k` / `j`), `PgUp` / `PgDn`, or `Home` / `End`; fold or open a provider with `←` / `→`. `/` filters model ids and `o` shows only models that are on. `N` adds a custom group; `D` removes one after confirmation.
+**Models tab** — one list, grouped by provider. Each provider header shows its rule count (or `no rules`) and how many of its models are on; under it comes its own `rules` block, closed by a thin divider, then its models sorted by id. Move with `↑` / `↓` (`k` / `j`), `PgUp` / `PgDn`, or `Home` / `End`; fold or open a provider with `←` / `→`. `/` filters model ids and `o` shows only models that are on. `N` adds a custom group; `D` removes one after confirmation.
 
-Each model row reads left to right: `●` on in `/model` or `○` off, the id, then why. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, `✋` means you set it by hand (a hand mark beats every rule; the rule it overrides is shown dimmed next to it), `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group. No icon means the model simply follows the rules and none matches.
+Each model row reads left to right: `●` on in `/model` or `○` off, the id, then why. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, `✋` means you pinned it on by hand (a pin beats an exclude; the matching rule is shown dimmed next to it), `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group. No icon means the model simply follows the rules and none matches.
 
-`Space` on a model sets a hand mark opposite to its current state. On a `✋` model, `Space` clears the mark and the model follows the rules again. `Space` never edits rules, aliases or legacy model lists. A model that is not on the proxy is never counted or registered; you can clear its mark. Turning off a kept model may prevent an earlier session from resuming.
+`Space` on a model that is off pins it on by hand (`✋`); on a `✋` model it removes the pin and the model follows the rules again. A hand mark is on only: `Space` on a model that a rule or an alias turns on changes nothing and says which rule or alias to edit. `Space` never edits rules, aliases or legacy model lists. A model that is not on the proxy is never counted or registered; you can clear its pin. Excluding a kept model may prevent an earlier session from resuming.
 
 Rules are set once per provider. `+` opens an include line, `-` an exclude line, right under that provider's rules: type a glob such as `claude-*` and the matching models below are highlighted with the state they will have. `Tab` flips between include and exclude, `Enter` adds the rule to the draft, `Esc` drops it. On a rule, `e` edits it in the same line and `d` deletes it. New models that match a rule appear by themselves after a refresh; only `s` saves the draft to Pi.
 
@@ -225,8 +225,8 @@ cache.
       "enabled": true,
       "models": ["claude-haiku-4-5"],
       "include": ["claude-opus-*", "claude-sonnet-*"],
-      "exclude": ["*-preview"],
-      "manual": { "claude-opus-5-6": "off", "claude-sonnet-preview": "on" }
+      "exclude": ["*-preview", "claude-opus-5-6"],
+      "manual": { "claude-sonnet-preview": "on" }
     },
     "openai": { "enabled": true, "models": ["gpt-5.2"] }
   },
@@ -269,39 +269,39 @@ ignored with a warning. Ids longer than 256 characters never match.
 
 For a served, eligible id, apply these decisions in order:
 
-1. A hand mark (`on` or `off`) decides whether the concrete id appears in `/model`.
+1. A hand mark pins the concrete id on in `/model`. There is no hand-off: rules alone turn models off.
 2. Otherwise an `exclude` match turns it off.
 3. Otherwise an `include` match, a local alias winner, or a kept version turns it on.
    Kept versions come from a successful binding or the 0.5.0 upgrade snapshot.
    Nothing else turns it on. There is **no default pattern**.
 
 `manual` is optional and local to one provider. Its keys are **literal ids**: `"a*b"`
-changes only `a*b`, not `ab`. By default an id listed in `models` is hand-on; any
-other id follows the rules. Clearing a listed id's mark stores `"follow"` so it
-can follow rules without deleting its metadata. Restoring the default removes
+changes only `a*b`, not `ab`. The only mark is `"on"` (a pin). By default an id
+listed in `models` is pinned; any other id follows the rules. Clearing a listed
+id's pin stores `"follow"` so it can follow rules without deleting its metadata.
+An `"off"` value written by an earlier 0.6.0 preview is read as `"follow"`. Restoring the default removes
 the entry, and saving omits an empty map. A checkbox edit does not rewrite
 `models`, `include`, `exclude` or `aliases`.
 
-An alias enables only its newest eligible numeric match. It skips both manual-off
-ids and **all** exclude hits, even if the concrete id is hand-on. With no eligible
+An alias enables only its newest eligible numeric match. It skips **all** exclude
+hits, even if the concrete id is pinned. With no eligible
 match the alias stays configured but out of the picker. Refresh recomputes these
-choices, not the current session's model. Turning a kept id off does not erase its
-binding; clearing that mark lets it return if still eligible.
+choices, not the current session's model. Excluding a kept id does not erase its
+binding; removing that rule lets it return if still eligible.
 
 **Worked example.** Suppose the config above sees `claude-haiku-4-5`,
 `claude-opus-5-5`, `claude-opus-5-6` and `claude-sonnet-preview` under `anthropic`,
 and only `glm-4.7` in the custom pool. The selected Anthropic ids are
 `claude-haiku-4-5` (listed), `claude-opus-5-5` (included, also the target of
 `latest/opus`), and `claude-sonnet-preview` (hand-on despite `*-preview`).
-`claude-opus-5-6` is off, so the alias falls back. `corp-glm` registers `glm-4.7`
+`claude-opus-5-6` is excluded, so the alias falls back. `corp-glm` registers `glm-4.7`
 via its include, not a hand mark, retaining its listed name `GLM 4.7` and
 `["text", "image"]` input.
 
 A model belongs to at most one supported custom group. Hand-on claims win, with
 ties settled by config order. This preserves legacy listed ids served outside
 the custom pool. Other claims on compatible pool ids use ordinal group-name
-order. A cleared legacy entry supplies metadata but no ownership priority;
-manual-off withdraws only this group's claim. Unsupported groups own nothing.
+order. A cleared legacy entry supplies metadata but no ownership priority. Unsupported groups own nothing.
 
 > **Changed since 0.5.0.** 0.5.0 registered a model explicitly listed by two
 > custom groups under both. When both groups explicitly list the model and neither has an overriding edit, the first group in config order keeps it; a session using the second group must reselect it. Duplicate entries *within*

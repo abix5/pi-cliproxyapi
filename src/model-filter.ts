@@ -135,7 +135,6 @@ export function normalizePatterns(
 export type SelectionReason =
 	/** Listed in the provider's `models`; beats every pattern. */
 	| "pinned"
-	| "manual-off"
 	/** Matched an `include` pattern (`by`) and no `exclude` pattern. */
 	| "include"
 	/** A version of an alias family the selection already contains. */
@@ -359,8 +358,9 @@ function resolveBuiltin(
 
 /** Selection inside a provider, before alias, history and ownership contributions. */
 function ruleRow(id: string, provider: ModelFilterConfig, mark: ManualMark, candidate: boolean): SelectionRow {
-	if (mark !== "follow") {
-		const row: SelectionRow = {id, on:mark === "on", reason:mark === "on" ? "pinned" : "manual-off"};
+	if (mark === "on") {
+		// A pin beats every rule; the matching rules are reported as overridden.
+		const row: SelectionRow = {id, on:true, reason:"pinned"};
 		for (const key of ["include", "exclude"] as const) {
 			const hits = candidate && provider[key]?.filter(p=>globMatch(p,id));
 			if (hits && hits.length) (row.overridden ??= {})[key] = hits;

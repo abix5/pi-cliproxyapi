@@ -10,7 +10,6 @@ export interface AliasResolution {
 	status: 'resolved' | 'provider off' | 'no match' | 'invalid version' | 'all excluded' | 'unavailable';
 	target?: string;
 	blockingRule?: string;
-	manualOff?: string[];
 	/** Numeric matches in descending order and non-version captures, for preview. */
 	matches: string[];
 	skipped: string[];
@@ -58,7 +57,7 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 		const available = (id:string) => !custom || !owners.has(id) || owners.get(id)===provider;
 		const indexed = new Map(rows.map(r=>[r.id,r]));
 		if (custom && !s.customUnsupportedApi.has(provider)) for (const row of rows) {
-			if (!available(row.id) && row.reason!=='api-mismatch' && row.reason!=='manual-off' && row.reason!=='not-on-proxy') Object.assign(row,{on:false,reason:'other-group',by:owners.get(row.id)});
+			if (!available(row.id) && row.reason!=='api-mismatch' && row.reason!=='not-on-proxy') Object.assign(row,{on:false,reason:'other-group',by:owners.get(row.id)});
 			else if (row.on) owners.set(row.id,provider);
 		}
 		const claim = (id:string, reason:'alias'|'kept', by?:string) => {
@@ -70,9 +69,7 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 		};
 		for (const def of cfg.aliases ?? []) {
 			if (def.provider!==provider) continue;
-			const r=resolveAlias(def,candidates,excludes,id=>available(id) && indexed.get(id)?.reason!=='manual-off');
-			const manualOff=r.matches.filter(id=>indexed.get(id)?.reason==='manual-off');
-			if (manualOff.length) r.manualOff=manualOff;
+			const r=resolveAlias(def,candidates,excludes,available);
 			if (!custom && cfg.builtinProviders[provider]?.enabled===false) { r.status='provider off'; delete r.target; }
 			else if (s.builtinUnsupportedApi.has(provider) || (custom && s.customUnsupportedApi.has(provider))) { r.status='unavailable'; delete r.target; }
 			s.aliases.set(def.name,r);
@@ -88,7 +85,6 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 			const row = indexed.get(k.id);
 			if (!row) continue;
 			row.kept = k.alias ?? true;
-			if (row.reason==='manual-off') continue;
 			if (!by) claim(k.id,'kept',k.alias);
 			else if (row.reason==='none') Object.assign(row,{reason:'exclude',by});
 		}

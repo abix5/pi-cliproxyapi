@@ -9,6 +9,8 @@ import { CONFIG_PATH, loadConfig, saveConfig, setManualMark } from "../src/confi
 import { applyAll } from "../src/apply.ts";
 import { resolveSelection } from "../src/model-filter.ts";
 import { setLogSink } from "../src/log.ts";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Discovery } from "../src/fetch-models.ts";
 /** Write `cfg` as the config file in the temp home. */
 function writeConfigFile(cfg: unknown): void {
 	mkdirSync(dirname(CONFIG_PATH), { recursive: true });
@@ -256,7 +258,7 @@ await test("the README Config example loads with no warnings and its patterns", 
 	assert.deepEqual(warnings, []);
 	assert.equal(cfg.proxy.endpoint, "https://proxy.example.com/v1", "example parsed, not defaults");
 	assert.deepEqual(cfg.builtinProviders.anthropic.include, ["claude-opus-*", "claude-sonnet-*"]);
-	assert.deepEqual(cfg.builtinProviders.anthropic.exclude, ["*-preview"]);
+	assert.deepEqual(cfg.builtinProviders.anthropic.exclude, ["*-preview", "claude-opus-5-6"]);
 	assert.deepEqual(cfg.customProviders["corp-glm"].include, ["glm-*"]);
 	assert.equal(cfg.customProviders["corp-glm"].exclude, undefined);
 });
@@ -269,14 +271,16 @@ await test("README worked example: selected ids, alias fallback and followed leg
 	const d = {
 		builtinProviders:[{name:"anthropic", models:["claude-haiku-4-5","claude-opus-5-5","claude-opus-5-6","claude-sonnet-preview"].map(model)}],
 		customPool:[{...model("glm-4.7"), api:"openai-completions", input:["text"]}],
-	};
+	} as unknown as Discovery;
 	const s = resolveSelection(cfg,d);
-	assert.equal(s.aliases.get("latest/opus").target,"claude-opus-5-5");
-	assert.equal(s.custom.get("corp-glm")[0].reason,"include");
-	const providers = new Map();
-	await applyAll({ registerProvider:(n,p)=>providers.set(n,p.models), unregisterProvider:n=>providers.delete(n) },cfg,d);
-	assert.deepEqual(providers.get("anthropic").map(m=>m.id),["claude-haiku-4-5","claude-opus-5-5","claude-sonnet-preview"]);
-	assert.deepEqual(providers.get("corp-glm").map(({id,name,input})=>({id,name,input})),[{id:"glm-4.7",name:"GLM 4.7",input:["text","image"]}]);
+	assert.equal(s.aliases.get("latest/opus")?.target,"claude-opus-5-5");
+	assert.equal(s.custom.get("corp-glm")?.[0]?.reason,"include");
+	type Model = { id: string; name: string; input?: string[] };
+	const providers = new Map<string, Model[]>();
+	const pi = { registerProvider:(n: string, p: { models: Model[] })=>providers.set(n,p.models), unregisterProvider:(n: string)=>providers.delete(n) };
+	await applyAll(pi as unknown as ExtensionAPI,cfg,d);
+	assert.deepEqual(providers.get("anthropic")?.map(m=>m.id),["claude-haiku-4-5","claude-opus-5-5","claude-sonnet-preview"]);
+	assert.deepEqual(providers.get("corp-glm")?.map(({id,name,input})=>({id,name,input})),[{id:"glm-4.7",name:"GLM 4.7",input:["text","image"]}]);
 });
 
 done("config-filters.test.ts");

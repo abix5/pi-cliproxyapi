@@ -95,7 +95,12 @@ export function migrateLegacyConfig(
 }
 
 /** Optional glob filters over the discovered catalogue (see src/model-filter.ts). */
-export type ManualMark = "on" | "off" | "follow";
+/**
+ * A hand mark is on only: "on" pins a model; "follow" (stored only for a legacy
+ * `models` member) drops its implied pin. "off" was written by an unreleased
+ * build and is read as "follow".
+ */
+export type ManualMark = "on" | "follow";
 export interface ModelFilterConfig {
 	manual?: Record<string, ManualMark>;
 	/** Register catalogue models matching any of these patterns. */
@@ -142,7 +147,10 @@ function legacyIds(provider: MarkProvider): Set<string> {
 
 /** Read only own literal keys; prototype names and glob characters are ordinary ids. */
 export function manualMark(provider: MarkProvider, id: string, listed = legacyIds(provider).has(id)): ManualMark {
-	return provider.manual && Object.hasOwn(provider.manual, id) ? provider.manual[id]! : listed ? "on" : "follow";
+	const raw: unknown = provider.manual && Object.hasOwn(provider.manual, id) ? provider.manual[id] : undefined;
+	if (raw === "on") return "on";
+	if (raw === "follow" || raw === "off") return "follow";
+	return listed ? "on" : "follow";
 }
 
 /** Count literal hand-on choices, including legacy list defaults, without a catalogue. */
@@ -165,8 +173,11 @@ function normalizeManual(provider: MarkProvider): void {
 	if (!Object.hasOwn(provider, "manual")) return;
 	const listed = legacyIds(provider);
 	const raw = provider.manual;
-	const deviations = Object.entries(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {})
-		.filter(([id, mark]) => (mark === "off" || mark === "on" || mark === "follow") && mark !== (listed.has(id) ? "on" : "follow"));
+	const entries: [string, unknown][] = Object.entries(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {});
+	const deviations = entries
+		// "off" came from an unreleased build: read it as "follow rules".
+		.map(([id, mark]): [string, unknown] => [id, mark === "off" ? "follow" : mark])
+		.filter((e): e is [string, ManualMark] => (e[1] === "on" || e[1] === "follow") && e[1] !== (listed.has(e[0]) ? "on" : "follow"));
 	if (deviations.length) provider.manual = Object.fromEntries(deviations);
 	else delete provider.manual;
 }

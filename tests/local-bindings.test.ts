@@ -6,7 +6,7 @@ import {applyAll} from '../src/apply.ts';
 import {registerAliasPin} from '../src/aliases.ts';
 import {setLogSink} from '../src/log.ts';
 import {historyDirectory, readBindings} from '../src/alias-history.ts';
-import {loadConfig,saveConfig,setManualMark} from '../src/config.ts';
+import {loadConfig,saveConfig} from '../src/config.ts';
 import {resolveSelection} from '../src/model-filter.ts';
 const cfg=loadConfig(); cfg.proxy={endpoint:'https://invalid.test/v1',apiKey:'fake'};
 const alias={name:'team/cheap',provider:'openai',pattern:'test-*'}; cfg.aliases=[alias,{...alias,name:'team/fast'}];
@@ -44,7 +44,7 @@ await test('two independent Pi processes retain both concrete selections across 
  cfg.proxy={endpoint:'https://race.invalid/v1',apiKey:'fake'};cfg.aliases=[{...alias,pattern:'worker-*'}]; serve('worker-1','worker-2','worker-3');const r=recorder();await applyAll(r.pi,cfg,d);
  assert.deepEqual(resolveSelection(cfg,d).builtin.get('openai').map(r=>[r.id,r.reason]),[['worker-1','kept'],['worker-2','kept'],['worker-3','alias']]);
 });
-await test('a saved hand-off suppresses retention after restart without deleting its successful binding',async()=>{
+await test('a saved exclude suppresses retention after restart without deleting its successful binding',async()=>{
  const c=loadConfig(); c.proxy={endpoint:'https://retention.invalid/v1',apiKey:'fake'}; c.aliases=[alias];
  c.builtinProviders.openai={enabled:true,models:[]}; serve('test-1'); const running=recorder();
  await applyAll(running.pi,c,d);await running.start('startup','team','cheap');
@@ -52,14 +52,14 @@ await test('a saved hand-off suppresses retention after restart without deleting
  assert.deepEqual(original,[{provider:'openai',id:'test-1',alias:alias.name}]);
  serve('test-1','test-2');await applyAll(running.pi,c,d);
  assert.deepEqual(running.pins,[{provider:'openai',id:'test-1'}]);
- setManualMark(c.builtinProviders.openai,'test-1','off');saveConfig(c);
+ c.builtinProviders.openai.exclude=['test-1'];saveConfig(c);
  const cold=()=>promisify(execFile)(process.execPath,['--experimental-strip-types','tests/alias-restart-child.ts',JSON.stringify(d)]).then(r=>JSON.parse(r.stdout));
  assert.deepEqual(await cold(),['test-2']);
  const restarted=recorder(), loaded=loadConfig(), fresh=structuredClone(d);
  await applyAll(restarted.pi,loaded,fresh);
  assert.deepEqual(restarted.regs.get('openai').models.map(m=>m.id),['test-2']);
  assert.deepEqual(readBindings(dir,true),original);
- setManualMark(loaded.builtinProviders.openai,'test-1','follow'); saveConfig(loaded);
+ delete loaded.builtinProviders.openai.exclude; saveConfig(loaded);
  assert.deepEqual(await cold(),['test-1','test-2']);
  await applyAll(restarted.pi,loadConfig(),fresh);
  assert.equal(resolveSelection(loaded,fresh).builtin.get('openai').find(r=>r.id==='test-1').reason,'kept');

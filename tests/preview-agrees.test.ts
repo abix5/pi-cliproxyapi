@@ -134,26 +134,29 @@ await test("a built-in whose apiOverride is unsupported shows nothing on", async
 });
 
 for (const kind of ["builtin", "custom"] as const) {
- await test(`${kind}: hand marks, fallback, clearing after a rule edit, and no placeholder`, async () => {
+ await test(`${kind}: pins beat excludes, only rules turn models off, alias fallback, no placeholder`, async () => {
   const ids = ['v1','v2','v3'];
-  const p = {enabled:true, api:'openai-completions', models:[], include:['v2'], exclude:['v1'], manual:{missing:'on', v1:'on', v3:'off'}};
+  const p = {enabled:true, api:'openai-completions', models:[], include:['v2'], exclude:['v1'], manual:{missing:'on', v1:'on'}};
   const c = kind === 'builtin' ? cfg({tools:p},{}) : cfg({},{tools:p});
   const d = kind === 'builtin' ? disc({tools:ids},[]) : disc({}, ids.map(id=>poolEntry(id,'openai-completions')));
   c.aliases = [{name:'latest/tool', provider:'tools', pattern:'v*'}];
   const check = async (target, concrete) => {
    const sel=resolveSelection(c,d), rows=sel[kind].get('tools');
    assert.equal(sel.aliases.get('latest/tool').target,target);
-   if (target) assert.deepEqual(sel.aliases.get('latest/tool').manualOff,['v3']);
-   assert.deepEqual((await agree(c,d)).get('tools') ?? [],concrete);
+   assert.deepEqual([...((await agree(c,d)).get('tools') ?? [])].sort(),concrete);
    assert.equal(rows.find(r=>r.id==='missing')?.on,false);
    return rows;
   };
-  let rows=await check('v2',['v1','v2']);
+  // A pin beats the exclude on v1; the alias picks the newest eligible version.
+  let rows=await check('v3',['v1','v2','v3']);
   assert.deepEqual(rows.find(r=>r.id==='v1').overridden,{exclude:['v1']});
-  setManualMark(p,'v2','off'); rows=await check(undefined,['v1']);
-  assert.deepEqual(rows.find(r=>r.id==='v2').overridden,{include:['v2']});
-  p.include=[]; setManualMark(p,'v2','follow'); rows=await check('v2',['v1','v2']);
+  assert.equal(rows.find(r=>r.id==='v1').reason,'pinned');
+  // Only a rule turns a model off: excluding v3 moves the alias back to v2.
+  p.exclude=['v1','v3']; rows=await check('v2',['v1','v2']);
+  assert.equal(rows.find(r=>r.id==='v3').reason,'exclude');
+  p.include=[]; rows=await check('v2',['v1','v2']);
   assert.equal(rows.find(r=>r.id==='v2').reason,'alias');
+  setManualMark(p,'v1','follow'); rows=await check('v2',['v2']);
   p.enabled=false; p.api='google-generative-ai'; await check(undefined,[]);
  });
 }
@@ -162,7 +165,7 @@ await test('only eligible manual on owns a pool id; cleared legacy does not clai
  const c=cfg({},{bad:{...group([],{v:'on'}),api:'google-generative-ai'},z:group([{id:'v'}],{v:'follow'}),b:group([],{v:'on'}),a:group([],{v:'on'})});
  c.aliases=[]; const d=disc({},[poolEntry('v','openai-completions')]);
  assert.deepEqual(Object.fromEntries(await agree(c,d)),{b:['v']});
- setManualMark(c.customProviders.b,'v','off');assert.deepEqual(Object.fromEntries(await agree(c,d)),{a:['v']});
+ setManualMark(c.customProviders.b,'v','follow');assert.deepEqual(Object.fromEntries(await agree(c,d)),{a:['v']});
  setManualMark(c.customProviders.a,'v','follow');assert.deepEqual(Object.fromEntries(await agree(c,d)),{});
 });
 
