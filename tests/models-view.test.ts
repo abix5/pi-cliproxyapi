@@ -584,4 +584,18 @@ await test("orphaned aliases survive group deletion and reopen, and can be edite
 	assert.deepEqual(loadConfig().aliases, []);
 	assert.equal(loadConfig().customProviders[def.provider], undefined);
 });
+await test("focused short id names the winning rule, even at narrow widths", async () => {
+	const f = compact();
+	const pattern = "claude-" + "*".repeat(55);
+	f.cfg.builtinProviders.anthropic!.include = [pattern, "claude-opus-*"];
+	const t = view(f);
+	t.v.focusItem({ provider: "anthropic", block: "model", id: "claude-opus-4-8" });
+	for (const w of [50, 80]) {
+		const lines = t.lines(w, 16);
+		const start = lines.findIndex(l => l.includes("Matched include:"));
+		assert.ok(start >= 0, "focused detail must identify the winning rule");
+		assert.ok(lines.slice(start).map(l => l.trim()).join("").includes(pattern));
+		assert.ok(lines.slice(start).every(l => visibleWidth(l) <= w));
+	}
+});
 done("models-view");

@@ -5,7 +5,7 @@ import {
 	type AliasForm,
 } from "./models-alias.ts";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { matchesKey } from "@earendil-works/pi-tui";
+import { matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { ProxyConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { resolveSelection, globMatch } from "../model-filter.ts";
@@ -193,6 +193,8 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				);
 				if (i.right.length > width - 50 || row.id.length > 38)
 					detail.push(` ${row.id} · ${i.right} ${hits.join(", ")}`);
+				if ((row.reason === "include" || row.reason === "exclude") && row.by)
+					detail.push(...wrapTextWithAnsi(`Matched ${row.reason}: ${row.by}`, Math.max(1, width - 2)).map(l => ` ${l}`));
 				detail.push(
 					" " + (notice || nextCheckboxAction(cfg, getDiscovery(), i.p, row))
 				);
