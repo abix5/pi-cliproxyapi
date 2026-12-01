@@ -462,7 +462,7 @@ await test("Space marks and unmarks any row; dirty-close names staged changes", 
 		},
 	});
 	assert.match(
-		h.text("05-pin"),
+		h.text("05-mark"),
 		/1 unsaved[\s\S]*❯ ● claude-haiku-5-5 +✋[\s\S]*space unmark/
 	);
 	h.key(" ");

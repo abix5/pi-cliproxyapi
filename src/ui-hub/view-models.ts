@@ -53,8 +53,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		onOnly = false,
 		filterEditing = false,
 		scroll = 0,
-		page = 8,
-		notice = "";
+		page = 8;
 	let draft: RuleDraft | undefined;
 	const folded = new Set<string>();
 	const issue = () => (draft ? ruleIssue(cfg, draft.p, draft) : "");
@@ -202,7 +201,6 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				height,
 			);
 		const tail: string[] = [];
-		if (notice) tail.push(` ${theme.fg("warning", notice)}`);
 		if (filter || filterEditing || onOnly)
 			tail.push(
 				theme.fg(
@@ -283,7 +281,6 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		scroll = 0;
 	}
 	function handleInput(k: string): boolean | Promise<boolean> {
-		notice = "";
 		if (draft) return ruleInput(k);
 		if (filterEditing) {
 			if (matchesKey(k, "escape")) {
@@ -334,9 +331,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			return true;
 		}
 		if (k === " " && l.block === "model") {
-			const result = pressCheckbox(cfg, l.p, l.row!);
-			if (typeof result === "object") notice = result.why;
-			else if (result !== "blocked") changed();
+			if (pressCheckbox(cfg, l.p, l.row!) !== "blocked") changed();
 			return true;
 		}
 		const items = list.lines.filter(focusable);
@@ -366,10 +361,10 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 						: l?.row
 							? [
 									...(markOf(cfg, l.p, l.row.id) !== "follow"
-										? ["space unpin"]
-										: l.row.on || blocked(cfg, l.p, l.row)
+										? ["space unmark"]
+										: blocked(cfg, l.p, l.row)
 											? []
-											: ["space pin on"]),
+											: ["space mark"]),
 									...rule,
 								]
 							: rule;
@@ -403,7 +398,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				"↑/↓/k/j move",
 				"PgUp/PgDn page",
 				"Home/End first/last",
-				"Space pin on by hand, again unpins",
+				"Space hand mark on/off (keeps the model on)",
 				"+/- add include/exclude rule",
 				"e/d edit/delete rule",
 				"←/→ fold/open provider",
@@ -414,7 +409,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 				"Enter add",
 				"Esc cancel",
 			],
-			legend: "● on · ○ off · ⊕ rule on · ⊖ rule off · ✋ pinned by hand",
+			legend: "● on · ○ off · ⊕ rule on · ⊖ rule off · ✋ hand mark",
 		}),
 	};
 }

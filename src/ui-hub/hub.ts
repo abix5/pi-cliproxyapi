@@ -365,7 +365,7 @@ export function buildHub(
 			: catalogueStatus.kind === "error"
 				? "/model: unavailable"
 				: dirty
-					? `on save: ${moved.join(" ") || "no change"}`
+					? `save: ${moved.join(" ") || "no change"}`
 					: current.models || current.aliases
 						? `${noun(current.models, "model")} · ${noun(current.aliases, "alias")}`
 						: "/model: nothing yet";

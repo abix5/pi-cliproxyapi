@@ -1,10 +1,10 @@
-╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
+╭─ /cliproxy ────────────────────────────────────────────────────── 1 unsaved ─╮
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag            save: +1 model │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│   ▾ anthropic ────────────────────────────────────────────── 1 rule · 2/3 on │
+│   ▾ anthropic ────────────────────────────────────────────── 1 rule · 3/3 on │
 │    rules  ⊕ claude-opus-*                                           2 models │
 │    ╶──────────────────────────────────────────────────────────────────────── │
-│ ❯ ○ claude-haiku-5-5                                                         │
+│ ❯ ● claude-haiku-5-5  ✋                                                     │
 │   ● claude-opus-4-8   ⊕ claude-opus-*                                        │
 │   ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
 │   ▾ openai ─────────────────────────────────────────────── no rules · 1/1 on │
@@ -14,5 +14,5 @@
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ space pin on · + include · - exclude · ? help                                │
+│ space unmark · + include · - exclude · s save · ? help                       │
 ╰──────────────────────────────────────────────────────────────────────────────╯

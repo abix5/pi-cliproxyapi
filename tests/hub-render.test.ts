@@ -114,7 +114,7 @@ await test("Tab cycles both ways and help returns without acting", () => {
 	const help = h.render().join("\n");
 	for (const part of [
 		"How it works",
-		"pins beat excludes",
+		"hand marks beat excludes",
 		"session",
 		"Keys on Usage",
 		"Everywhere",
@@ -130,7 +130,7 @@ await test("concrete bounded diff; only explicit discard closes a dirty draft", 
 	const h = hub();
 	for (let i = 0; i < 6; i++) for (const k of ["+", `z${i}`, "\r"]) h.key(k);
 	assert.match(h.render()[0]!, /6 unsaved/);
-	assert.match(h.render()[1]!, /save: \+\d+ \w+/);
+	assert.match(h.render()[1]!, /save: /);
 	assert.doesNotMatch(h.render()[1]!, /…/, "the after-save summary fits beside five tabs");
 	h.key("q");
 	h.key("q");

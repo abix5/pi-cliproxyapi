@@ -50,14 +50,13 @@ export function causeOf(
 		parts.push(theme.fg("warning", `${ICON.missing} not on proxy`));
 	else if (gate) parts.push(theme.fg("warning", `${ICON.blocked} ${gate}`));
 	else if (mark !== "follow") {
-		// Quietly name the rule under the hand mark: the one it beats first,
-		// else the one it agrees with (then the mark could be cleared).
+		// The mark is independent: list every rule that also matches. An
+		// exclude the mark beats is dimmed.
 		const o = row.overridden ?? {};
-		const [kind, hits] = row.on
-			? o.exclude?.length ? (["exclude", o.exclude] as const) : (["include", o.include] as const)
-			: o.include?.length ? (["include", o.include] as const) : (["exclude", o.exclude] as const);
-		if (hits?.length)
-			parts.push(theme.fg("dim", `${ICON[kind]} ${hits.join(" ")}`));
+		if (o.include?.length)
+			parts.push(`${ruleIcon(theme, "include")} ${o.include.join(" ")}`);
+		if (o.exclude?.length)
+			parts.push(theme.fg("dim", `${ICON.exclude} ${o.exclude.join(" ")}`));
 	} else if (row.reason === "include" && row.by)
 		parts.push(`${ruleIcon(theme, "include")} ${row.by}`);
 	else if (row.reason === "exclude" && row.by)
@@ -65,7 +64,9 @@ export function causeOf(
 	else if (row.reason === "family")
 		parts.push(theme.fg("muted", `${ICON.alias} legacy family`));
 	if (!gate || gate !== "! not on proxy") {
-		if (row.reason === "kept" && mark === "follow")
+		// Retention is shown where it is the only thing besides a hand mark.
+		const ruled = row.reason === "include" || !!row.overridden?.include?.length;
+		if (row.reason === "kept" || (mark !== "follow" && row.kept && !ruled && !row.aliases?.length))
 			parts.push(theme.fg("muted", `${ICON.kept} kept · a running session uses it`));
 		for (const a of row.aliases ?? [])
 			parts.push(theme.fg("muted", `${ICON.alias} ${a}`));

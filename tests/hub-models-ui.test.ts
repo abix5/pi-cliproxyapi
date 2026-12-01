@@ -44,7 +44,7 @@ await test("each row names its cause: rule, hand over rule, hand agreeing with r
 	const t = models();
 	const s = t.text();
 	assert.match(s, /● claude-fable-5-2 +⊕ claude-\*/);
-	assert.match(s, /● claude-haiku-5-5 +✋  ⊖ \*haiku\*/, "hand on beats the exclude");
+	assert.match(s, /● claude-haiku-5-5 +✋  ⊕ claude-\*  ⊖ \*haiku\*/, "hand on beats the exclude");
 	assert.match(s, /● claude-opus-5-5 +✋  ⊕ claude-\*/, "hand on agrees with the include");
 	assert.match(s, /● claude-sonnet-5-5 +⊕ claude-\*/);
 	assert.match(s, /○ gpt-6-luna *│?$/m, "no rule, no mark: no cause");
@@ -134,7 +134,7 @@ await test("a hand mark beats an exclude; an alias-on model takes a mark and sho
 	const f = fixture();
 	f.cfg.aliases = [{ name: "latest/sol", provider: "openai", pattern: "gpt-*-sol" }];
 	const t = models(f);
-	assert.match(t.text(), /● claude-haiku-5-5 +✋  ⊖ \*haiku\*/);
+	assert.match(t.text(), /● claude-haiku-5-5 +✋  ⊕ claude-\*  ⊖ \*haiku\*/);
 	const before = structuredClone(f.cfg);
 	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6.1-sol" });
 	t.key(" ");

@@ -3,18 +3,17 @@ import type { SelectionRow } from "../model-filter.ts";
 import type { ProviderEntry } from "../ui-picker/types.ts";
 import { blocked, groupConfig, markOf } from "./models-list.ts";
 
-// The only draft write a checkbox can perform: pin a model on by hand, or
-// remove that pin. There is no hand-off; rules alone turn models off. Never
-// acquire ownership by changing another provider, a rule, an alias, a legacy
-// list entry, or a retained binding.
-export type PressResult = "set" | "cleared" | "blocked" | { why: string };
+// The only draft write a checkbox can perform: toggle the model's hand mark.
+// The mark is independent of rules, aliases and retention and is on only: it
+// keeps the model on (even when excluded); removing it lets the rules decide.
+// Never acquire ownership by changing another provider, a rule, an alias, a
+// legacy list entry, or a retained binding.
 export function pressCheckbox(
 	cfg: ProxyConfig,
 	p: ProviderEntry,
 	row: SelectionRow,
-): PressResult {
+): "set" | "cleared" | "blocked" {
 	const mark = markOf(cfg, p, row.id);
-	if (mark === "follow" && row.on) return { why: onBecause(row) };
 	if (mark === "follow" && blocked(cfg, p, row)) return "blocked";
 	const existing = groupConfig(cfg, p);
 	if (p.kind === "builtin" && existing && !Object.keys(existing).length)
@@ -27,14 +26,4 @@ export function pressCheckbox(
 		else if (!Object.keys(builtin).length) delete cfg.builtinProviders[p.name];
 	}
 	return mark === "follow" ? "set" : "cleared";
-}
-/** Why an unmarked model is on, and where to change it. */
-function onBecause(row: SelectionRow): string {
-	if (row.reason === "include" && row.by)
-		return `on by ⊕ ${row.by} — edit the rule to change`;
-	if (row.aliases?.length)
-		return `on by ← ${row.aliases[0]} — edit the alias to change`;
-	if (row.reason === "kept" || row.kept)
-		return "on: ⟲ kept for a running session — an exclude rule drops it";
-	return "on by a legacy alias family";
 }

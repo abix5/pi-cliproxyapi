@@ -151,9 +151,9 @@ If discovery fails, the hub opens with the last catalogue cached for the same pr
 
 **Models tab** — one list, grouped by provider. Each provider header shows its rule count (or `no rules`) and how many of its models are on; under it comes its own `rules` block, closed by a thin divider, then its models sorted by id. Move with `↑` / `↓` (`k` / `j`), `PgUp` / `PgDn`, or `Home` / `End`; fold or open a provider with `←` / `→`. `/` filters model ids and `o` shows only models that are on. `N` adds a custom group; `D` removes one after confirmation.
 
-Each model row reads left to right: `●` on in `/model` or `○` off, the id, then why. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, `✋` means you pinned it on by hand (a pin beats an exclude; the matching rule is shown dimmed next to it), `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group. No icon means the model simply follows the rules and none matches.
+Each model row reads left to right: `●` on in `/model` or `○` off, the id, then why. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, `✋` means you marked it on by hand (independent of rules; it beats an exclude, which is then shown dimmed), `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group. No icon means the model simply follows the rules and none matches.
 
-`Space` on a model that is off pins it on by hand (`✋`); on a `✋` model it removes the pin and the model follows the rules again. A hand mark is on only: `Space` on a model that a rule or an alias turns on changes nothing and says which rule or alias to edit. `Space` never edits rules, aliases or legacy model lists. A model that is not on the proxy is never counted or registered; you can clear its pin. Excluding a kept model may prevent an earlier session from resuming.
+`Space` toggles the focused model's hand mark (`✋`), whatever its rules, aliases or retention say: it adds the mark if absent and removes it if present. The mark is independent and on only: a marked model stays on even if an exclude matches; without the mark the rules decide. The row lists every reason side by side, e.g. `✋  ⊕ claude-*  ← latest/opus`. `Space` never edits rules, aliases or legacy model lists. A model that is not on the proxy is never counted or registered; you can clear its mark. Excluding a kept model may prevent an earlier session from resuming.
 
 Rules are set once per provider. `+` opens an include line, `-` an exclude line, right under that provider's rules: type a glob such as `claude-*` and the matching models below are highlighted with the state they will have. `Tab` flips between include and exclude, `Enter` adds the rule to the draft, `Esc` drops it. On a rule, `e` edits it in the same line and `d` deletes it. New models that match a rule appear by themselves after a refresh; only `s` saves the draft to Pi.
 
@@ -269,7 +269,7 @@ ignored with a warning. Ids longer than 256 characters never match.
 
 For a served, eligible id, apply these decisions in order:
 
-1. A hand mark pins the concrete id on in `/model`. There is no hand-off: rules alone turn models off.
+1. A hand mark keeps the concrete id on in `/model`, independently of the rules. There is no hand-off: rules alone turn models off.
 2. Otherwise an `exclude` match turns it off.
 3. Otherwise an `include` match, a local alias winner, or a kept version turns it on.
    Kept versions come from a successful binding or the 0.5.0 upgrade snapshot.
