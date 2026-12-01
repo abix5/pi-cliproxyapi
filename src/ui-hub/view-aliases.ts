@@ -1,5 +1,6 @@
 // Aliases tab: `alias → the model it picks now`, with add / edit / delete.
-import { matchesKey, visibleWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { AliasResolution } from "../local-alias-selection.ts";
 import type { ProxyConfig } from "../config.ts";
 import type { Discovery } from "../fetch-models.ts";
 import { globMatch, resolveSelection } from "../model-filter.ts";
@@ -72,8 +73,7 @@ export function buildAliasesView(deps: AliasesViewDeps): AliasesView {
 	}
 
 	// ---------------------------------------------------------------- paint
-	function targetCell(name: string) {
-		const r = resolveSelection(cfg, getDiscovery()).aliases.get(name);
+	function targetCell(r: AliasResolution | undefined) {
 		if (r?.target) return `${theme.fg("accent", "→")} ${r.target}`;
 		const why = r?.blockingRule
 			? `excluded by ${r.blockingRule}`
@@ -96,12 +96,27 @@ export function buildAliasesView(deps: AliasesViewDeps): AliasesView {
 				),
 			];
 		}
-		const nW = Math.min(24, Math.max(10, ...all.map((a) => a.name.length)) + 2);
-		const pW = Math.min(18, Math.max(8, ...all.map((a) => a.pattern.length)) + 2);
-		const tW = Math.max(16, w - 4 - nW - pW - 12);
+		// One resolve per render serves every visible row.
+		const resolved = resolveSelection(cfg, getDiscovery()).aliases;
+		// Reserve the provider column first, then shrink pattern and name
+		// (never below their floors) before the target gets too narrow.
+		const prW = Math.min(15, Math.max(9, ...all.map((a) => a.provider.length + 1)));
+		let nW = Math.min(24, Math.max(10, ...all.map((a) => a.name.length)) + 2);
+		let pW = Math.min(18, Math.max(8, ...all.map((a) => a.pattern.length)) + 2);
+		let tW = w - 4 - nW - pW - prW;
+		for (const shrink of ["p", "n"] as const) {
+			if (tW >= 16) break;
+			const cut = Math.min(16 - tW, shrink === "p" ? pW - 10 : nW - 12);
+			if (cut <= 0) continue;
+			if (shrink === "p") pW -= cut;
+			else nW -= cut;
+			tW += cut;
+		}
+		const cell = (s: string, n: number) =>
+			pad(truncateToWidth(s, Math.max(1, n - 1), "…"), n);
 		const head = theme.fg(
 			"dim",
-			pad(`    ${pad("alias", nW)}${pad("model now", tW)}${pad("pattern", pW)}provider`, w),
+			pad(`    ${cell("alias", nW)}${cell("model now", tW)}${cell("pattern", pW)}provider`, w),
 		);
 		cursor = Math.max(0, Math.min(cursor, all.length - 1));
 		const room = rows - 1;
@@ -112,7 +127,7 @@ export function buildAliasesView(deps: AliasesViewDeps): AliasesView {
 			const cur = focused ? theme.fg("accent", ICON.cursor) : " ";
 			const name = focused ? theme.bold(a.name) : a.name;
 			return pad(
-				` ${cur}  ${pad(name, nW)}${pad(targetCell(a.name), tW)}${theme.fg("dim", pad(a.pattern, pW) + a.provider)}`,
+				` ${cur}  ${cell(name, nW)}${cell(targetCell(resolved.get(a.name)), tW)}${theme.fg("dim", cell(a.pattern, pW) + cell(a.provider, prW))}`,
 				w,
 			);
 		});

@@ -159,9 +159,13 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			const n = candidatesOf(cfg, getDiscovery(), d.p).filter(
 				(id) => typed.trim() && globMatch(typed.trim(), id),
 			).length;
+			const head = ` ${theme.fg("accent", ICON.folded)}  ${label(l)}  ${ruleIcon(theme, d.kind)} `;
+			// A long value is clipped from the left so the caret and status stay.
+			const room = Math.max(4, w - visibleWidth(head) - 24);
+			const shown = typed.length > room ? `…${typed.slice(-(room - 1))}` : typed;
 			const left =
-				` ${theme.fg("accent", ICON.folded)}  ${label(l)}  ${ruleIcon(theme, d.kind)} ` +
-				theme.bold(typed) +
+				head +
+				theme.bold(shown) +
 				theme.fg("accent", "▏") +
 				(typed ? "" : theme.fg("dim", ` e.g. ${d.kind === "include" ? "claude-*" : "*haiku*"}`));
 			const status = !typed

@@ -1,8 +1,8 @@
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
 │ 1 Models  [2 Aliases]  3 Usage  4 Settings  5 Diag         1 model · 1 alias │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│    alias           model now                          pattern    provider    │
-│    latest/gpt-sol  → gpt-6.1-sol                      gpt-*-sol  openai      │
+│    alias           model now                             pattern    provider │
+│    latest/gpt-sol  → gpt-6.1-sol                         gpt-*-sol  openai   │
 │                                                                              │
 │── new alias ─────────────────────────────────────────────────────────────────│
 │   name      latest/opus                                                      │
