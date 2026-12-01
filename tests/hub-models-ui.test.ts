@@ -17,7 +17,7 @@ function fixture() {
 		anthropic: {
 			include: ["claude-*"],
 			exclude: ["*haiku*"],
-			manual: { "claude-opus-5-5": "on", "claude-haiku-5-5": "on", "claude-sonnet-5-5": "off" },
+			manual: { "claude-opus-5-5": "on", "claude-haiku-5-5": "on" },
 		},
 		openai: {},
 	};
@@ -46,7 +46,7 @@ await test("each row names its cause: rule, hand over rule, hand agreeing with r
 	assert.match(s, /● claude-fable-5-2 +⊕ claude-\*/);
 	assert.match(s, /● claude-haiku-5-5 +✋  ⊖ \*haiku\*/, "hand on beats the exclude");
 	assert.match(s, /● claude-opus-5-5 +✋  ⊕ claude-\*/, "hand on agrees with the include");
-	assert.match(s, /○ claude-sonnet-5-5 +✋  ⊕ claude-\*/, "hand off beats the include");
+	assert.match(s, /● claude-sonnet-5-5 +⊕ claude-\*/);
 	assert.match(s, /○ gpt-6-luna *│?$/m, "no rule, no mark: no cause");
 });
 
@@ -65,7 +65,7 @@ await test("← folds the provider onto its header, → opens it", () => {
 	t.v.focusItem({ provider: "anthropic", block: "model", id: "claude-opus-5-5" });
 	t.key("\x1b[D");
 	const folded = t.text();
-	assert.match(folded, /❯ ▸ anthropic ─+ 3\/4 on/);
+	assert.match(folded, /❯ ▸ anthropic ─+ 2 rules · 4\/4 on/);
 	assert.doesNotMatch(folded, /claude-opus-5-5/);
 	t.key("\x1b[C");
 	assert.match(t.text(), /❯ ▾ anthropic[\s\S]*claude-opus-5-5/);
@@ -108,5 +108,56 @@ await test("alias provider follows the pattern until ←/→ picks one", () => {
 	assert.match(text(), new RegExp(`provider +${pinned}`), "pinned provider stays when the pattern changes");
 	key("\x1b");
 	assert.deepEqual(f.cfg.aliases, []);
+});
+await test("Space pins an off model, unpins it, and never turns a rule-on model off", () => {
+	const t = models();
+	const before = structuredClone(t.f.cfg);
+	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6-luna" });
+	t.key(" ");
+	assert.deepEqual(t.f.cfg.builtinProviders.openai!.manual, { "gpt-6-luna": "on" });
+	assert.match(t.text(), /❯ ● gpt-6-luna +✋/);
+	t.key(" ");
+	assert.deepEqual(t.f.cfg, before, "second press removes the pin byte-for-byte");
+	t.v.focusItem({ provider: "anthropic", block: "model", id: "claude-sonnet-5-5" });
+	t.key(" ");
+	assert.deepEqual(t.f.cfg, before, "an include-on model cannot be turned off by hand");
+	assert.match(t.text(), /on by ⊕ claude-\* — edit the rule to change/);
+	t.key("j");
+	assert.doesNotMatch(t.text(), /edit the rule to change/, "the hint is one-shot");
+	assert.ok(!t.v.hints().some((h) => h.key === "space"), "no space hint on a rule-on row");
+});
+
+await test("a pin beats an exclude; an alias-on model explains instead of toggling", () => {
+	const f = fixture();
+	f.cfg.aliases = [{ name: "latest/sol", provider: "openai", pattern: "gpt-*-sol" }];
+	const t = models(f);
+	assert.match(t.text(), /● claude-haiku-5-5 +✋  ⊖ \*haiku\*/);
+	const before = structuredClone(f.cfg);
+	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6.1-sol" });
+	t.key(" ");
+	assert.deepEqual(f.cfg, before);
+	assert.match(t.text(), /on by ← latest\/sol — edit the alias to change/);
+});
+
+await test("each provider's rules sit in their own block, apart from the models", () => {
+	const t = models();
+	const lines = t.v.render(80, 20).map(plain);
+	const at = (re: RegExp) => lines.findIndex((l) => re.test(l));
+	const header = at(/▾ anthropic ─+ 2 rules · 4\/4 on/);
+	assert.ok(header >= 0, lines.join("\n"));
+	assert.match(lines[header + 1]!, /^ {4}rules  ⊕ claude-\* +4 models$/);
+	assert.match(lines[header + 2]!, /^ {11}⊖ \*haiku\* +1 model$/);
+	assert.match(lines[header + 3]!, /^ {4}╶─+$/);
+	assert.match(lines[header + 4]!, /● claude-fable-5-2/);
+	const openai = at(/▾ openai ─+ no rules · 0\/2 on/);
+	assert.ok(openai > header, "a provider without rules says so in its header");
+	assert.match(lines[openai + 1]!, /○ gpt-6-luna/);
+	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-6-luna" });
+	t.key("+", "g");
+	const typing = t.v.render(80, 20).map(plain);
+	const o = typing.findIndex((l) => /▾ openai/.test(l));
+	assert.match(typing[o + 1]!, /rules  ⊕ g▏/);
+	assert.match(typing[o + 2]!, /^ {4}╶─+$/);
+	for (const l of typing) assert.equal(l.length <= 80, true);
 });
 done("hub-models-ui");

@@ -18,11 +18,11 @@ await test('literal provider-local manual deviations survive save/reload without
  const g=cfg.customProviders.tools;
  assert.equal(config.manualMark(g,'old'),'on');
  config.setManualMark(g,'old','follow');
- config.setManualMark(g,'a*b','off');
+ config.setManualMark(g,'a*b','on');
  config.setManualMark(g,'__proto__','on');
- config.setManualMark(cfg.builtinProviders.openai,'z','off');
+ config.setManualMark(cfg.builtinProviders.openai,'z','follow');
  config.saveConfig(cfg); cfg=config.loadConfig();
- assert.deepEqual(disk().customProviders.tools,{...group,manual:{old:'follow','a*b':'off',['__proto__']:'on'}});
+ assert.deepEqual(disk().customProviders.tools,{...group,manual:{old:'follow','a*b':'on',['__proto__']:'on'}});
  assert.deepEqual(disk().aliases,aliases);
  assert.equal(config.manualMark(cfg.customProviders.tools,'ab'),'follow');
  assert.equal(config.manualMark(cfg.customProviders.tools,'__proto__'),'on');
@@ -34,5 +34,19 @@ await test('literal provider-local manual deviations survive save/reload without
  config.saveConfig(cfg);
  assert.deepEqual(disk().builtinProviders.openai,builtin);
  assert.deepEqual(disk().customProviders.tools,group);
+});
+await test('manual-off marks from an unreleased build load as "follow rules" without losing other keys', () => {
+ const group = {api:'openai-completions', models:[{id:'listed',maxTokens:7}], include:['a*'], exclude:['b*'], manual:{listed:'off', stray:'off', pin:'on', junk:'maybe'}};
+ const builtin = {enabled:true, models:['legacy'], manual:{legacy:'off', other:'off'}, include:['x*']};
+ writeFileSync(config.CONFIG_PATH, JSON.stringify({customProviders:{tools:group}, builtinProviders:{openai:builtin}, aliases:[]}));
+ const cfg=config.loadConfig();
+ // A listed id loses its implied hand-on (closest to the old off); an unlisted off is just dropped.
+ assert.deepEqual(cfg.customProviders.tools!.manual,{listed:'follow', pin:'on'});
+ assert.deepEqual(cfg.builtinProviders.openai!.manual,{legacy:'follow'});
+ assert.deepEqual(cfg.customProviders.tools!.models,[{id:'listed',maxTokens:7}]);
+ assert.deepEqual(cfg.customProviders.tools!.include,['a*']);
+ assert.deepEqual(cfg.customProviders.tools!.exclude,['b*']);
+ assert.equal(config.manualMark({manual:{z:'off'}} as never,'z'),'follow');
+ assert.equal(config.manualMark({models:['z'], manual:{z:'off'}} as never,'z'),'follow');
 });
 done('config-manual');
