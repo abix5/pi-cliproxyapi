@@ -6,6 +6,7 @@ import type { Discovery, DiscoveryModelEntry } from "../src/fetch-models.ts";
 import { buildModelsView } from "../src/ui-hub/view-models.ts";
 import { buildAliasesView } from "../src/ui-hub/view-aliases.ts";
 import { buildHub } from "../src/ui-hub/hub.ts";
+import { resolveSelection } from "../src/model-filter.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const theme = { fg: (_: string, s: string) => s, bold: (s: string) => s };
@@ -223,4 +224,22 @@ await test("a throwing view never escapes the hub's key handler; the draft survi
 	assert.doesNotThrow(() => hub.render(80));
 	assert.deepEqual(f.cfg, draft);
 });
+for (const [where, pool] of [["outside the custom pool", []], ["API-incompatible in the pool", [{ id: "claude-opus-5-5", api: "openai-completions" }]]] as const)
+	await test(`a cleared 0.5.0 custom hand mark (${where}) can be set again with its metadata`, () => {
+		const f = fixture();
+		f.cfg.customProviders = { a: { api: "anthropic-messages", models: [{ id: "claude-opus-5-5", contextWindow: 45678 }] } };
+		f.discovery.customPool = pool.map((m) => ({ ...m, name: m.id }) as never);
+		const original = structuredClone(f.cfg.customProviders.a);
+		const t = models(f);
+		const row = () => resolveSelection(f.cfg, f.discovery).custom.get("a")!.find((r) => r.id === "claude-opus-5-5")!;
+		assert.equal(row().reason, "pinned");
+		t.v.focusItem({ provider: "a", block: "model", id: "claude-opus-5-5" });
+		t.key(" ");
+		assert.equal(row().on, false);
+		assert.notEqual(row().reason, "not-on-proxy", "a served legacy id stays restorable");
+		assert.ok(t.v.hints().some((h) => h.key === "space"), "Space is offered again");
+		t.key(" ");
+		assert.equal(row().reason, "pinned");
+		assert.deepEqual(f.cfg.customProviders.a, original, "metadata and list are byte-for-byte back");
+	});
 done("hub-models-ui");
