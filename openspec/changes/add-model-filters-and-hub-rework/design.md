@@ -26,223 +26,154 @@ Config example: `"aliases": [{"name":"my/cheap","provider":"anthropic","pattern"
 
 On alias selection resolve locally and pin via the existing concrete-model switch. Preserve the 30-minute stale threshold and eight-second pre-bind wait. Never dispatch a local alias string as a fallback. Before implementing a warning for a rejected default or agent request, verify whether Pi’s extension API actually exposes the rejection and alias name. Warn only on that event; without it there is no extension warning. Models and Diag still explain blocked definitions. After the one-time upgrade seed, record **successful bindings**, not every transient winner, in durable proxy-scoped state beside the caches, separate from config. A prior binding remains selectable after advancement and restart while served; turning off a kept-only row warns that resume may stop working. Stage that opt-out until Save, then ensure retention cannot resurrect it. Independent headless/interactive bindings must not overwrite one another. Refresh registers models but never switches a concrete session.
 
-### Approved Models interaction and four-tab frame
+### Hub UI rework (owner feedback 2026-12-01)
 
-A checked model is available in `/model`. Each provider has Rules, Aliases, then checkboxes.
-Rules select families; an alias names and enables just its newest eligible match.
-Space changes only this model. Press it on a marked row to clear the mark and follow rules.
-Nothing changes in Pi until Save. Refresh never retargets a running session.
+The owner rejected the previous Models screen: no icons, almost no colour, clipped status text at 80 columns, aliases mixed into every provider block, and a full-screen rule form with prose ("Matches: 0 served models. If added: no net checkbox change."). The rework keeps the resolver, config and migration untouched and replaces only the presentation and editors:
 
-### Reading the list
+- **Five tabs**: 1 Models, 2 Aliases, 3 Usage, 4 Settings, 5 Diag. Aliases leave Models entirely.
+- **Icons, not words**, coloured through Pi's theme tokens (`success`, `error`, `warning`, `muted`, `dim`, `accent`): `●` on / `○` off, then the cause: `⊕ pattern` include, `⊖ pattern` exclude, `✋` hand mark (with the rule it beats or agrees with, dimmed), `← alias` the alias that picks this model, `⟲ kept · a running session uses it`, `⚠ not on proxy`, `⊘ gate` (provider off, unsupported API, owned by another group). No icon = follows rules, none matches. `❯` is the cursor (as on Usage); a background highlight is not used because `selectedBg` may resolve to the default background.
+- **Rules are rows** under the provider header (`⊕ claude-*   5 models`). `+` / `-` anywhere in a provider open one inline line there; matching rows are highlighted with `▌` and drawn with the state they will have; `Tab` flips include/exclude; `Enter` stages, `Esc` drops. `e`/`d` edit/delete a focused rule. Errors are one short `✗` phrase.
+- **Space** stays a pure hand mark (set opposite / clear) and never touches rules or aliases; Space/Enter on a header folds it, `←`/`→` fold/open.
+- When the focused row's cause is cut at the right edge, one dim `↳` line under the list spells it out in full.
+- The tab bar always shows `N models · M aliases`, or `on save: ±N model ±M alias` when dirty; `?` is a compact icon legend + keys.
 
-`›` focus, not selection. Read the checkbox first, then the words: `+ rule` include, `− rule` exclude, `H on/off by hand`, `= alias-name`, `K kept`, `! not on proxy`. Unselected and unclaimed reads `no match`. Reasons can coexist; show the winning reason first, name contributors, and expand long names and matching patterns in focused detail. No color knowledge needed. Counts are distinct available / compatible served concrete ids (not local names or missing ids).
-
-### Screens (18 lines × 80 display cells; remaining terminal rows belong to Pi)
+Screens below are the 80×24 render fixtures (`tests/fixtures/hub/*.txt`), plain text without colour.
 
 #### Models · one list, two providers
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ── anthropic ──────────────────────────────────────────── 2 of 3 on          │
-│   Rules    + claude-opus-*                         2 matches                 │
-│   Aliases  latest/opus = claude-opus-*           → claude-opus-5-5           │
-│   [ ] claude-haiku-5-5                             no match                  │
-│ › [x] claude-opus-4-8                            + rule                      │
-│   [x] claude-opus-5-5                            + rule · = latest/opus      │
+│   ▾ anthropic ─────────────────────────────────────────────────────── 2/3 on │
+│   ⊕ claude-opus-*                                                   2 models │
+│   ○ claude-haiku-5-5                                                         │
+│ ❯ ● claude-opus-4-8   ⊕ claude-opus-*                                        │
+│   ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
+│   ▾ openai ────────────────────────────────────────────────────────── 1/1 on │
+│   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
 │                                                                              │
-│ ── openai ─────────────────────────────────────────────── 1 of 1 on          │
-│   Rules    none                                                              │
-│   Aliases  latest/gpt-sol = gpt-*-sol            → gpt-6.1-sol               │
-│   [x] gpt-6.1-sol                                = latest/gpt-sol            │
 │                                                                              │
-│ Space: turn claude-opus-4-8 off by hand.                                     │
-│ Space on/off · + rule · = alias · d delete item · s save · ? help            │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ space hand on/off · + include · - exclude · ? help                           │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Add an include rule · previously empty Rules block
+#### `+` include rule typed inline
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      2 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ anthropic / Rules / Add                                                      │
-│   Kind        [Include]   Exclude                                            │
-│   Pattern     claude-opus-*▏                                                 │
-│                                                                              │
-│   Matches: 2 served models. If added: 1 more checkbox on.                    │
-│     claude-opus-4-8      [ ] → [x]   include                                 │
-│     claude-opus-5-5      [x] → [x]   already on by latest/opus               │
-│                                                                              │
-│ Enter adds this pattern to the draft, not to the saved config.               │
+│   ▾ anthropic ─────────────────────────────────────────────────────── 2/3 on │
+│ ▸ ⊕ claude-opus-*▏                                                 2 matches │
+│   ○ claude-haiku-5-5                                                         │
+│ ▌ ● claude-opus-4-8   ⊕ claude-opus-*                                        │
+│ ▌ ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
+│   ▾ openai ────────────────────────────────────────────────────────── 1/1 on │
+│   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
 │                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ Tab field · ←→ kind · Enter add · Esc cancel                                 │
+│                                                                              │
+│                                                                              │
+│ ↵ add · tab include/exclude · esc cancel                                     │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Add an exclude rule · normal screen as starting state
+#### `-` exclude rule typed inline
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ anthropic / Rules / Add                                                      │
-│   Kind         Include   [Exclude]                                           │
-│   Pattern     *5-5▏                                                          │
-│                                                                              │
-│   Matches: 2 served models. If added: 1 fewer checkbox on.                   │
-│     claude-opus-5-5      [x] → [ ]   excluded                                │
-│     claude-haiku-5-5     [ ] → [ ]   excluded                                │
-│                                                                              │
-│   latest/opus would move to claude-opus-4-8.                                 │
-│   A running session never switches to that version on refresh.               │
+│   ▾ anthropic ─────────────────────────────────────────────────────── 1/3 on │
+│   ⊕ claude-opus-*                                                   2 models │
+│ ▸ ⊖ *5-5▏                                                          2 matches │
+│ ▌ ○ claude-haiku-5-5  ⊖ *5-5                                                 │
+│   ● claude-opus-4-8   ⊕ claude-opus-*  ← latest/opus                         │
+│ ▌ ○ claude-opus-5-5   ⊖ *5-5                                                 │
+│   ▾ openai ────────────────────────────────────────────────────────── 1/1 on │
+│   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│ Tab field · ←→ kind · Enter add · Esc cancel                                 │
+│                                                                              │
+│                                                                              │
+│ ↵ add · tab include/exclude · esc cancel                                     │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Add an alias · no include needed
-
-```text
-╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ anthropic / Aliases / Add                                                    │
-│   Name        latest/opus                                                    │
-│   Pattern     claude-opus-*▏                                                 │
-│                                                                              │
-│   2 numeric matches. Newest eligible → claude-opus-5-5                       │
-│     claude-opus-5-5      [ ] → [x]   target of latest/opus                   │
-│     claude-opus-4-8      [ ] → [ ]   older match                             │
-│                                                                              │
-│   After save: /model gains latest/opus and the concrete 5-5 model.           │
-│   Only a new alias selection follows a newer version.                        │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│ Tab field · Enter add · Esc cancel                                           │
-╰──────────────────────────────────────────────────────────────────────────────╯
-```
-
-#### Space once · manual off wins over include
+#### Space · hand off beats the include
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────── 1 unsaved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag         on save: -1 model │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ── anthropic ──────────────────────────────────────────── 1 of 3 on          │
-│   Rules    + claude-opus-*                         2 matches                 │
-│   Aliases  latest/opus = claude-opus-*           → claude-opus-5-5           │
-│   [ ] claude-haiku-5-5                             no match                  │
-│ › [ ] claude-opus-4-8                            H off by hand · + rule      │
-│   [x] claude-opus-5-5                            + rule · = latest/opus      │
+│   ▾ anthropic ─────────────────────────────────────────────────────── 1/3 on │
+│   ⊕ claude-opus-*                                                   2 models │
+│   ○ claude-haiku-5-5                                                         │
+│ ❯ ○ claude-opus-4-8   ✋  ⊕ claude-opus-*                                    │
+│   ● claude-opus-5-5   ⊕ claude-opus-*  ← latest/opus                         │
+│   ▾ openai ────────────────────────────────────────────────────────── 1/1 on │
+│   ● gpt-6.1-sol       ← latest/gpt-sol                                       │
 │                                                                              │
-│ ── openai ─────────────────────────────────────────────── 1 of 1 on          │
-│   Rules    none                                                              │
-│   Aliases  latest/gpt-sol = gpt-*-sol            → gpt-6.1-sol               │
-│   [x] gpt-6.1-sol                                = latest/gpt-sol            │
 │                                                                              │
-│ Space: clear hand mark; include would turn this model back on.               │
-│ Space follow rules · + rule · = alias · s save · ? help                      │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ space follow rules · + include · - exclude · s save · ? help                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Space again · back to following the same rule
+#### Missing id · saved hand mark, not on proxy
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag       /model: nothing yet │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ── anthropic ──────────────────────────────────────────── 2 of 3 on          │
-│   Rules    + claude-opus-*                         2 matches                 │
-│   Aliases  latest/opus = claude-opus-*           → claude-opus-5-5           │
-│   [ ] claude-haiku-5-5                             no match                  │
-│ › [x] claude-opus-4-8                            + rule                      │
-│   [x] claude-opus-5-5                            + rule · = latest/opus      │
+│   ▾ anthropic ─────────────────────────────────────────────────────── 0/0 on │
+│ ❯ ○ claude-opus-3-0  ✋  ⚠ not on proxy                                      │
 │                                                                              │
-│ ── openai ─────────────────────────────────────────────── 1 of 1 on          │
-│   Rules    none                                                              │
-│   Aliases  latest/gpt-sol = gpt-*-sol            → gpt-6.1-sol               │
-│   [x] gpt-6.1-sol                                = latest/gpt-sol            │
 │                                                                              │
-│ Hand mark cleared. No changes left to save.                                  │
-│ Space on/off · + rule · = alias · d delete item · s save · ? help            │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ space follow rules · + include · - exclude · ? help                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-#### Empty provider · live catalogue, zero served candidates
+#### ? · Models icons and keys
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ ── anthropic ──────────────────────────────────────────── 0 of 0 on          │
-│ › Rules    none                                                              │
-│   Aliases  none                                                              │
+│ Icons                                Keys                                    │
+│  ● on in /model   ○ off              space  hand on/off · again: follow      │
+│  ⊕ on by rule     ⊖ off by rule      + -    add include / exclude rule       │
+│  ✋ by hand · beats any rule         e d    edit / delete focused rule       │
+│  ✋ ⊖ p  hand overrides rule p       ←→     fold / open provider             │
+│  ← a   alias a picks this one        / o    filter · on only                 │
+│  ⟲ kept for a running session        N D    new / delete custom group        │
+│  ⚠ not on proxy   ⊘ blocked          1-5 tabs · s save · r refresh · q close │
 │                                                                              │
-│   The proxy reports no models for anthropic.                                 │
-│   Add a rule or alias now for future versions; neither invents a model.      │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│ + rule · = alias · r refresh · ? help                                        │
-╰──────────────────────────────────────────────────────────────────────────────╯
-```
-
-#### Missing id · known catalogue, saved manual on
-
-```text
-╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ ── anthropic ──────────────────────────────────────────── 0 of 0 on          │
-│   Rules    none                                                              │
-│   Aliases  none                                                              │
-│ › [ ] claude-opus-3-0                            ! not on proxy · H on       │
-│                                                                              │
-│   This saved id is not served. It is not in /model or the counts.            │
-│   Space clears its hand mark; it will not delete a rule or alias.            │
+│ Rules are globs: claude-* turns every Claude on, *haiku* keeps Haiku off.    │
+│ New versions that match appear by themselves. A hand mark always wins.       │
 │                                                                              │
 │                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│ Space clear mark · + rule · = alias · s save · ? help                        │
-╰──────────────────────────────────────────────────────────────────────────────╯
-```
-
-#### ? · Models help
-
-```text
-╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ [x] available in /model       [ ] not available                              │
-│ + rule      included by a pattern     − rule       excluded by a pattern     │
-│ H by hand   manual on/off             = name       current alias target      │
-│ K kept      retained for resume       ! not on proxy                         │
-│ [ ] H off · + rule = off by hand despite a matching include.                 │
-│                                                                              │
-│ Hand beats exclude. Exclude beats include, aliases and kept versions.        │
-│ An alias enables its newest eligible version only. No match = no alias.      │
-│ Space: follow → opposite by hand. On a marked row: clear it and follow.      │
-│ New sessions follow an alias; running sessions keep their version.           │
-│                                                                              │
-│ ↑↓ focus · + rule · = alias · e edit · d delete rule/alias · s save          │
-│ Tab/1–4 tabs · / filter · o on only · r refresh saved connection             │
-│ ? or Esc back · ↓ more help (suggested names and group commands)             │
+│ ? or Esc back                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -250,7 +181,7 @@ Nothing changes in Pi until Save. Refresh never retargets a running session.
 
 ```text
 ╭─ /cliproxy ────────────────────────────────────────────────────── 2 unsaved ─╮
-│ [1 Models]   2 Usage   3 Settings   4 Diag                                   │
+│ [1 Models]  2 Aliases  3 Usage  4 Settings  5 Diag         on save: -1 model │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Unsaved changes                                                              │
 │                                                                              │
@@ -269,17 +200,65 @@ Nothing changes in Pi until Save. Refresh never retargets a running session.
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
+#### Aliases tab
+
+```text
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ 1 Models  [2 Aliases]  3 Usage  4 Settings  5 Diag      3 models · 2 aliases │
+├──────────────────────────────────────────────────────────────────────────────┤
+│    alias           model now                      pattern        provider    │
+│ ❯  latest/opus     → claude-opus-5-5              claude-opus-*  anthropic   │
+│    latest/gpt-sol  → gpt-6.1-sol                  gpt-*-sol      openai      │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ a add · e edit · d delete · ? help                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+#### Aliases · add form
+
+```text
+╭─ /cliproxy ────────────────────────────────────────────────────────── saved ─╮
+│ 1 Models  [2 Aliases]  3 Usage  4 Settings  5 Diag         1 model · 1 alias │
+├──────────────────────────────────────────────────────────────────────────────┤
+│    alias           model now                          pattern    provider    │
+│    latest/gpt-sol  → gpt-6.1-sol                      gpt-*-sol  openai      │
+│                                                                              │
+│── new alias ─────────────────────────────────────────────────────────────────│
+│   name      latest/opus                                                      │
+│   pattern   claude-opus-*▏                                                   │
+│   provider  anthropic (auto)                                                 │
+│   → claude-opus-5-5                                                          │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ ↵ add · tab next · esc cancel                                                │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
 ### Keys and focus
 
-Models is one vertically scrolling list, not a strip or a tab per provider. Keep the provider name and range in view while scrolling; the Rules and Aliases headings are focusable even when empty. ↑↓/PgUp/PgDn/Home/End navigate. `/` filters model ids, `o` shows on only; neither changes config. `N`/`D` manage custom groups (confirm removal). Settings, Usage and Diag keep their existing controls. Recovery points to **3 Settings**, **4 Diag** or the affected provider in **1 Models**.
+Models is one vertically scrolling list; the provider header stays pinned when its rows scroll. ↑↓/k/j, PgUp/PgDn, Home/End move over headers, rules and models. `/` filters ids, `o` shows on only; neither changes config. `N`/`D` manage custom groups (removal is confirmed). `+`/`-` open the inline rule line for the focused provider with an empty pattern; `e`/`d` edit/delete the focused rule; `d` is never a model-row action. While typing, printable keys are text, `Tab` flips the rule kind, `Enter` stages valid input, `Esc` cancels; no fetch while typing. A valid zero-match rule can stage.
 
-`+` adds a rule (Kind Include/Exclude), `=` adds an alias (name and version pattern) in the focused provider. New text fields start **empty**, irrespective of cursor id. `e` edits a focused definition, `d` deletes only the focused definition, both in draft; no delete shortcut on checkboxes. Enter stages valid fields, Esc cancels. No fetch while typing. A valid zero-match definition can be saved. `?` may list applicable historical suggestions as examples only; no bulk adoption, server writes or implicit aliases. In inputs printable shortcut characters are text. Tab moves between fields there. Outside forms Tab/Shift+Tab or 1–4 change tabs. `s` saves the shared draft, `r` refreshes the saved connection, `?` explains current keys, Esc/q closes. Dirty close lists up to five changes plus overflow, redacts secrets and requires explicit save/discard; second q does not discard.
+Aliases tab: ↑↓ move, `a` add, `e`/Enter edit, `d` delete. The form has name, pattern and provider; `Tab`/`Shift+Tab` move between them; the provider follows the pattern (first provider serving a match) until `←`/`→` choose one. The last line shows `→ target`, `⚠ status · nothing to pick yet`, or `✗ validation error`. Invalid names, collisions and malformed patterns cannot stage; valid unresolved definitions can. An empty tab suggests one well-known example as text only.
+
+Outside text entry Tab/Shift+Tab or 1–5 change tabs, `s` saves the shared draft, `r` refreshes the saved connection, `?` shows the current tab's legend, Esc/q closes. Dirty close lists up to five changes plus overflow, redacts secrets and requires explicit save/discard; a second q does not discard. Recovery points to **4 Settings**, **5 Diag**, the affected provider in **1 Models**, or the alias in **2 Aliases**.
 
 ### Resolution and persistence
 
 1. Evaluate on one catalogue + draft snapshot (same resolver for saved registration). Provider disabled, unsupported API, incompatible/not-served ids and custom ownership remain gates: a hand mark never makes the proxy serve a model. If discovery fails without matching cache, show unavailable, not an empty provider; with matching cache show age. On missing marked rows allow clearing, not invented registration. On a blocked provider do not silently enable it.
 2. For each local alias consider compatible owned candidates matching its pattern; reject manual-off and **all** exclude hits, even if the concrete id is manually on. Compare numeric captures as before (6.10 > 6.2), skip nonversions. Winner enables only that id via this alias; skip a blocked newest and try the next. With no winner show `nothing matches` plus reason (e.g. all excluded), register neither a placeholder nor the whole family. A disabled provider shows `provider off`.
-3. For each served concrete id: hand on/off > exclude > include OR alias winner OR kept > off. Show losing contributors, e.g. `[x] H on by hand · − rule`. An alias moving after Space or a pattern edit is a recomputed **result**, never an edit to its definition. A kept-only version remains available for running/resumed sessions while served and not blocked. Explain the resume consequence before manually opting out. Clearing the mark restores eligibility; don't erase binding history. No session rewrite or automatic switch.
+3. For each served concrete id: hand on/off > exclude > include OR alias winner OR kept > off. Show losing contributors, e.g. `● ✋ ⊖ *opus*`. An alias moving after Space or a pattern edit is a recomputed **result**, never an edit to its definition. A kept-only version remains available for running/resumed sessions while served and not blocked. Explain the resume consequence before manually opting out. Clearing the mark restores eligibility; don't erase binding history. No session rewrite or automatic switch.
 4. Space on an unmarked eligible row stores the opposite of its current checkbox. Space on a marked row **always clears**, even if intervening changes mean the checkbox stays the same. Recompute the whole provider including alias fallback on each draft edit. Show the next action before pressing; starting from follow, two presses without intervening changes restore the original draft and dirty count.
 
 ### Config: one exception map, no rewritten 0.5.0 lists
@@ -293,7 +272,7 @@ Aliases remain local top-level `{name, provider, pattern}` entries, grouped by p
 
 Open the same Settings tab for `/cliproxy` with no usable config and for `/cliproxy-setup`; no preliminary wizard, nested setup modal or `c` shortcut. The current wizard edits endpoint, API key and provider prefix. Include the existing `refreshIntervalMinutes` (0 = off) and optional `proxy.usageKey` for the legacy sidecar. Keep the current endpoint `/v1` check, prefix slug check and key formats (literal, `$ENV`, `!cmd`, supported existing file path); preserve source expressions rather than writing resolved secrets. Mask keys even in field editing and sanitize error/test/diff text. A field error leaves input open, saved config untouched. First run explains test/save and points to Models next. Do not invent unsaved settings merely by opening the tab.
 
-`t` tests the draft endpoint/key using a read-only catalogue request. Display progress, a redacted result or a specific repair, without applying, persisting or populating the saved connection cache. `r` is deliberately different: a refresh of saved state. Diag is a list of checks with severity, explanation under the cursor and a recovery key: endpoint, key resolution, optional usage key, catalogue freshness, effective registrations, rules, unresolved aliases, conflicts, fallback excludes and config/version. It links to Settings or the affected provider in Models for edits; it is not an editor.
+`t` tests the draft endpoint/key using a read-only catalogue request. Display progress, a redacted result or a specific repair, without applying, persisting or populating the saved connection cache. `r` is deliberately different: a refresh of saved state. Diag is a list of checks with severity, explanation under the cursor and a recovery key: endpoint, key resolution, optional usage key, catalogue freshness, effective registrations, rules, unresolved aliases, conflicts, fallback excludes and config/version. It links to Settings, the affected provider in Models, or the alias on the Aliases tab for edits; it is not an editor.
 
 ### Usage and the independent status line
 
@@ -307,6 +286,6 @@ A version-like date is numeric and can sort above a short version; expose candid
 
 1. Distinguish no config (initialize `aliases: []` on first save), an existing legacy config without the key (pending), and a present collection including `[]` (already owned). An unrelated save while pending must not prematurely stamp `[]`.
 2. For a pending upgrade, wait for usable live legacy catalogue evidence. Compute what 0.5.0 actually exposed under the old config, including disabled/colliding providers; import every effective alias under its old name and concrete registration provider. For the eight historical suggestions use the known local family globs. For other names preserve a supplied pattern in the local version-glob grammar; do not execute or translate a server regex. If the pattern is missing or invalid, use the exact concrete id as the pattern and name the fallback in the migration notice. From the same 0.5.0 registration snapshot, seed binding history with **every then-registered concrete provider/id**, not synthetic alias rows and not every id merely present in the catalogue. A formerly auto-enabled model with no other selection reason reads `kept` and remains available for resume while served and not turned off. Do not invent an alias binding or scan session files. Import the effective aliases and seed retention as one idempotent migration; mark it complete only when both are durable, including on retry after a partial write.
-3. Notify with the imported count and `/cliproxy → Models → provider’s Aliases block`. A deleted local alias stays deleted; a matching suggestion may reappear. Never re-seed from the bridge on refresh. Downgrading loses local alias semantics; keep a backup before running a version that does not preserve new keys.
+3. Notify with the imported count and `/cliproxy → 2 Aliases`. A deleted local alias stays deleted; a matching suggestion may reappear. Never re-seed from the bridge on refresh. Downgrading loses local alias semantics; keep a backup before running a version that does not preserve new keys.
 
-Deleting a custom group leaves its alias definitions in an unavailable-provider block in Models, where they can be edited or explicitly deleted, including after restart.
+Deleting a custom group leaves its alias definitions on the Aliases tab, marked `⚠ unavailable`, where they can be edited or explicitly deleted, including after restart.

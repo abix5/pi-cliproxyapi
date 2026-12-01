@@ -2,15 +2,15 @@
 
 ## Purpose
 
-Give all four hub tabs a shared keyboard, draft and frame so that setup, discovery, changes and recovery work in one compact overlay.
+Give all five hub tabs a shared keyboard, draft and frame so that setup, discovery, changes and recovery work in one compact overlay.
 
 ## ADDED Requirements
 
-### Requirement: Four tabs share one frame
-The hub SHALL show Models (1), Usage (2), Settings (3), Diag (4), with the active tab bracketed independently of colour. Tab/Shift+Tab cycle and 1–4 jump in browse mode. At 80×24 the overlay SHALL use 18 lines: top border, tabs, divider, 14 body lines, bottom border. Every line SHALL be exactly the supplied width at 60 columns or more. At 60–79 shorten details before controls; below 60 show a bounded `Need 60 columns` notice and a close key.
+### Requirement: Five tabs share one frame
+The hub SHALL show Models (1), Aliases (2), Usage (3), Settings (4), Diag (5), with the active tab bracketed independently of colour. Tab/Shift+Tab cycle and 1–5 jump in browse mode. The tab bar SHALL show the saved `/model` counts, or the after-save delta when the draft is dirty. At 80×24 the overlay SHALL use 18 lines: top border, tabs, divider, 14 body lines, bottom border. Every line SHALL be exactly the supplied width at 60 columns or more. At 60–79 shorten details before controls; below 60 show a bounded `Need 60 columns` notice and a close key.
 
 #### Scenario: Navigation at 80 columns
-- **WHEN** the user cycles from Diag back to Models and presses 3
+- **WHEN** the user cycles from Diag back to Models and presses 4
 - **THEN** Settings is bracketed; tab names fit on one line without clipping and no draft is lost
 
 #### Scenario: Narrow render
@@ -26,7 +26,7 @@ The upper border SHALL show save state, counted unsaved changes or actionable fa
 
 #### Scenario: Input owns keys
 - **WHEN** q, s, ?, a digit and Tab are typed in a form
-- **THEN** printable keys enter text, Tab advances field, and no global close, save, help or tab switch occurs
+- **THEN** printable keys enter text, Tab acts inside the form (next alias field, or include/exclude on a rule line), and no global close, save, help or tab switch occurs
 
 #### Scenario: Contextual keys
 - **WHEN** a user opens help on Usage and presses q
@@ -70,7 +70,7 @@ On Settings `t` SHALL test the draft endpoint and key and show a redacted succes
 - **THEN** the result advises checking the key without echoing it and the user can edit and retry
 
 ### Requirement: Offline and diagnostic states explain recovery
-On discovery failure the hub SHALL use a matching cached catalogue with its age, or replace the Models body with the failure, saved configuration counts and `r` retry, `3` Settings, `4` Diag. Settings, Usage and Diag SHALL remain accessible. Diag SHALL list proxy, API/usage key status, catalogue source and counts, picker registrations, rule matches, alias resolution failures, ownership conflicts, discovery excludes and extension version/config path. Each check SHALL carry a status (fine, warning, broken, unused, or informational), and Selected SHALL explain its significance and remedy. Refresh SHALL retry without applying the draft. Ages/countdowns use `h:mm` below a day, `NдNч` thereafter.
+On discovery failure the hub SHALL use a matching cached catalogue with its age, or replace the Models body with the failure, saved configuration counts and `r` retry, `4` Settings, `5` Diag. Settings, Usage and Diag SHALL remain accessible. Diag SHALL list proxy, API/usage key status, catalogue source and counts, picker registrations, rule matches, alias resolution failures, ownership conflicts, discovery excludes and extension version/config path. Each check SHALL carry a status (fine, warning, broken, unused, or informational), and Selected SHALL explain its significance and remedy. Refresh SHALL retry without applying the draft. Ages/countdowns use `h:mm` below a day, `NдNч` thereafter.
 
 #### Scenario: No catalogue
 - **WHEN** the proxy refuses a connection and no matching cache exists
@@ -82,4 +82,4 @@ On discovery failure the hub SHALL use a matching cached catalogue with its age,
 
 #### Scenario: Diagnostic warning
 - **WHEN** latest/gemini has no matches
-- **THEN** the Aliases check identifies the definition, explains why it is hidden and points to that provider’s Aliases block on tab 1 Models
+- **THEN** the Aliases check identifies the definition, explains why it is hidden and Enter opens tab 2 Aliases with that alias focused

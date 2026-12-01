@@ -34,7 +34,7 @@ Starting on or selecting any registered local alias SHALL switch to its concrete
 
 #### Scenario: Alias cannot resolve
 - **WHEN** a requested alias is unresolved and the request is visible to the extension
-- **THEN** warn with its name and `/cliproxy → Models → provider’s Aliases block`; do not select it or dispatch a request by its local name
+- **THEN** warn with its name and `/cliproxy → 2 Aliases`; do not select it or dispatch a request by its local name
 
 #### Scenario: Pi does not expose the rejection
 - **WHEN** Pi rejects an unresolved default or agent selection without exposing a rejected-alias event to the extension

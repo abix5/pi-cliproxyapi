@@ -15,7 +15,7 @@ The extension SHALL persist each definition (name, provider, pattern) in `aliase
 
 #### Scenario: Group removed with saved aliases
 - **WHEN** a custom group is deleted or a saved alias is loaded without its provider
-- **THEN** Models keeps the definition under its unavailable provider with edit and delete available; neither group deletion nor reload removes the alias or recreates the group
+- **THEN** the Aliases tab keeps the definition, marked unavailable, with edit and delete available; neither group deletion nor reload removes the alias or recreates the group
 
 #### Scenario: Name conflict
 - **WHEN** a user types `anthropic/opus` or a name another definition owns
@@ -74,13 +74,17 @@ For an existing 0.5.0 config with no `aliases` key, the first usable live legacy
 - **WHEN** the old config owns a custom group called latest
 - **THEN** the group keeps its name and no shadow latest provider is imported
 
-### Requirement: Provider-local aliases are edited in Models
-The provider’s Aliases block SHALL list owned names, patterns and their current target or reason, independently of Rules. `=` opens Name and Pattern empty in this provider; `e` edits the focused definition and `d` removes it from the draft. The local preview SHALL show `→ newest`, skipped captures, projected picker and concrete selection effects. No keystroke fetches data. Invalid names, collisions and malformed patterns cannot stage; valid unresolved definitions can. Enter stages, Esc cancels, global Save persists. Focus explains new versus resumed sessions.
+### Requirement: Aliases are edited on their own tab
+The Aliases tab SHALL list every owned definition as `alias → the model it picks now`, with its pattern and provider in quieter columns, or `⚠ reason` when it picks nothing (no match, excluded, provider off, unavailable provider). Aliases SHALL NOT be shown or edited on Models. `a` opens an empty form with name, pattern and provider; `e`/Enter edits the focused definition; `d` removes it from the draft. A bare name gets the `latest/` prefix, shown while typing. The provider SHALL follow the pattern (first provider serving a match) until the user chooses one with `←`/`→`. The form SHALL show the newest eligible target live, or why there is none, or one `✗` validation error. No keystroke fetches data. Invalid names, collisions and malformed patterns cannot stage; valid unresolved definitions can. Enter stages, Esc cancels, global Save persists. Help explains new versus running sessions.
 
 #### Scenario: Add and cancel
-- **WHEN** a user opens `=` from an anthropic row and types `latest/opus` and `claude-opus-*`
-- **THEN** the preview shows the newest eligible concrete id and whether it becomes checked; Esc restores the prior draft with no alias registration
+- **WHEN** a user presses `a` on the Aliases tab and types `latest/opus` and `claude-opus-*`
+- **THEN** the provider becomes anthropic automatically and the form shows `→` the newest eligible concrete id; Esc restores the prior draft with no alias registration
 
 #### Scenario: No target
 - **WHEN** a saved definition matches no current candidate
-- **THEN** its warning explains why it is hidden; a later eligible live match resolves it without a config edit
+- **THEN** its row shows `⚠` with the reason; a later eligible live match resolves it without a config edit
+
+#### Scenario: Orphaned definition
+- **WHEN** the custom group an alias belongs to is deleted
+- **THEN** the alias stays on the Aliases tab marked unavailable and can still be edited or deleted, including after restart
