@@ -50,15 +50,14 @@ export function causeOf(
 		parts.push(theme.fg("warning", `${ICON.missing} not on proxy`));
 	else if (gate) parts.push(theme.fg("warning", `${ICON.blocked} ${gate}`));
 	else if (mark !== "follow") {
-		// Show the rule the hand mark beats, quietly.
-		const beaten = row.on ? row.overridden?.exclude : row.overridden?.include;
-		if (beaten?.length)
-			parts.push(
-				theme.fg(
-					"dim",
-					`${row.on ? ICON.exclude : ICON.include} ${beaten.join(" ")}`,
-				),
-			);
+		// Quietly name the rule under the hand mark: the one it beats first,
+		// else the one it agrees with (then the mark could be cleared).
+		const o = row.overridden ?? {};
+		const [kind, hits] = row.on
+			? o.exclude?.length ? (["exclude", o.exclude] as const) : (["include", o.include] as const)
+			: o.include?.length ? (["include", o.include] as const) : (["exclude", o.exclude] as const);
+		if (hits?.length)
+			parts.push(theme.fg("dim", `${ICON[kind]} ${hits.join(" ")}`));
 	} else if (row.reason === "include" && row.by)
 		parts.push(`${ruleIcon(theme, "include")} ${row.by}`);
 	else if (row.reason === "exclude" && row.by)
