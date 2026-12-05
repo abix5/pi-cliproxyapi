@@ -8,6 +8,7 @@ import {
 	generateImages,
 	IMAGE_API,
 	qualityFromSize,
+	redactKey,
 	sizeFromAspect,
 	type ImageModelRef,
 } from "../src/image-models.ts";
@@ -124,11 +125,60 @@ await test("A long error body is cut to 500 characters", async () => {
 	assert.equal(r.errorMessage, `HTTP 502: ${"e".repeat(500)}`);
 });
 
-await test("A response without image data is an error", async () => {
+await test("A response without image data is an error that keeps the HTTP status", async () => {
 	const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(200, { data: [] }) });
 	assert.equal(r.stopReason, "error");
-	assert.match(r.errorMessage ?? "", /^No image data/);
+	assert.match(r.errorMessage ?? "", /^HTTP 200: no image data in response/);
 	assert.deepEqual(r.output, []);
+	assert.equal(r.usage, undefined);
+});
+
+await test("A 200 that is not JSON is an error with the status and a redacted preview", async () => {
+	const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(200, `<html>${KEY}</html>`) });
+	assert.equal(r.stopReason, "error");
+	assert.equal(r.errorMessage, "HTTP 200: response is not JSON: <html>***</html>");
+});
+
+/** True when the text holds any run of 8 consecutive characters of the key. */
+function leaks(text: string, key: string): boolean {
+	for (let i = 0; i + 8 <= key.length; i++) if (text.includes(key.slice(i, i + 8))) return true;
+	return false;
+}
+
+await test("A key crossing the 500-character boundary leaves no part behind (error and no-image paths)", async () => {
+	for (const at of [480, 490, 495, 499, 500]) {
+		const body = "x".repeat(at) + KEY + "tail";
+		const err = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(400, body) });
+		assert.equal(leaks(err.errorMessage ?? "", KEY), false, `error path at ${at}: ${err.errorMessage?.slice(-40)}`);
+		assert.equal(err.errorMessage?.includes(KEY.slice(0, 3)), false, `error path prefix at ${at}`);
+		const json = JSON.stringify({ data: [], note: "x".repeat(at) + KEY });
+		const none = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(200, json) });
+		assert.ok(none.errorMessage?.startsWith("HTTP 200"), none.errorMessage);
+		assert.equal(leaks(none.errorMessage ?? "", KEY), false, `no-image path at ${at}`);
+		assert.equal(none.errorMessage?.includes(KEY.slice(0, 3)), false, `no-image path prefix at ${at}`);
+	}
+});
+
+await test("A truncated echo of the key is masked, also across the boundary", () => {
+	assert.equal(redactKey(`bad key ${KEY.slice(0, 12)}…`, KEY), "bad key ***…");
+	assert.equal(redactKey(`id=${KEY.slice(5)}`, KEY), "id=***");
+	const cut = redactKey("x".repeat(494) + KEY.slice(0, 10), KEY);
+	assert.equal(leaks(cut, KEY), false);
+	assert.equal(cut.includes(KEY.slice(0, 3)), false, cut.slice(-10));
+	assert.ok(cut.length <= 500);
+});
+
+await test("Escaped forms of the key are redacted: JSON-escaped, slash-escaped, URL-encoded", async () => {
+	const odd = 'sk-a/b"c\\d+e=f-0123456789';
+	const forms = [JSON.stringify(odd).slice(1, -1), JSON.stringify(odd).slice(1, -1).replace(/\//g, "\\/"), encodeURIComponent(odd), odd];
+	for (const form of forms) {
+		const body = `{"error":{"message":"invalid key ${form}","type":"auth"}}`;
+		const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: odd, fetch: stub(401, body) });
+		assert.ok(r.errorMessage?.startsWith("HTTP 401"), r.errorMessage);
+		assert.equal(r.errorMessage?.includes(form), false, form);
+		assert.equal(r.errorMessage?.includes("0123456789"), false, r.errorMessage);
+		assert.match(r.errorMessage ?? "", /invalid key \*\*\*/);
+	}
 });
 
 await test("A network failure is an error result, not an exception", async () => {
@@ -137,8 +187,8 @@ await test("A network failure is an error result, not an exception", async () =>
 	}) as typeof fetch;
 	const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: failing });
 	assert.equal(r.stopReason, "error");
-	assert.match(r.errorMessage ?? "", /fetch failed/);
-	assert.equal(r.errorMessage?.includes(KEY), false);
+	assert.match(r.errorMessage ?? "", /^Request failed: fetch failed/);
+	assert.equal(leaks(r.errorMessage ?? "", KEY), false);
 });
 
 await test("A missing key is an error result and nothing is sent", async () => {

@@ -86,6 +86,48 @@ export function qualityFromSize(size?: string): string | undefined {
 	return ({ "1K": "low", "2K": "medium", "4K": "high" } as Record<string, string>)[size ?? ""];
 }
 
+/** Most characters of a response body an error message quotes. */
+const BODY_PREVIEW = 500;
+/** Shortest run of key characters that is masked wherever it appears. */
+const KEY_FRAGMENT = 8;
+
+/** Forms the key can take in a body or an exception text: raw, JSON-escaped, URL-encoded. */
+function keyForms(key: string): string[] {
+	const json = JSON.stringify(key).slice(1, -1);
+	const forms = new Set([key, json, json.replace(/\//g, "\\/"), encodeURIComponent(key)]);
+	return [...forms].filter(Boolean).sort((a, b) => b.length - a.length);
+}
+
+/** Mask every run of 8+ consecutive key characters, e.g. a truncated echo of the key. */
+function maskFragments(text: string, key: string): string {
+	if (key.length < KEY_FRAGMENT) return text;
+	const covered = new Uint8Array(text.length);
+	for (let i = 0; i + KEY_FRAGMENT <= key.length; i++) {
+		const frag = key.slice(i, i + KEY_FRAGMENT);
+		for (let at = text.indexOf(frag); at >= 0; at = text.indexOf(frag, at + 1))
+			covered.fill(1, at, at + KEY_FRAGMENT);
+	}
+	let out = "";
+	for (let i = 0; i < text.length; i++) {
+		if (!covered[i]) out += text[i];
+		else if (!covered[i - 1]) out += "***";
+	}
+	return out;
+}
+
+/**
+ * Quote at most `limit` characters of `text` with no part of the key in it.
+ * The whole text is redacted before it is clipped, so a key that crosses the
+ * clip boundary cannot leave its prefix behind.
+ */
+export function redactKey(text: string, key: string, limit = BODY_PREVIEW): string {
+	if (!key) return text.slice(0, limit);
+	let out = text;
+	for (const form of keyForms(key)) out = out.split(form).join("***");
+	// A fragment that crosses the clip boundary starts before limit + key length.
+	return maskFragments(out.slice(0, limit + key.length), key).slice(0, limit);
+}
+
 function mimeFromFormat(format: unknown): string {
 	if (typeof format !== "string" || !format) return "image/png";
 	return `image/${format === "jpg" ? "jpeg" : format}`;
@@ -172,20 +214,29 @@ export async function generateImages(
 		timestamp: Date.now(),
 	};
 	const apiKey = options?.apiKey ?? "";
-	const fail = (message: string): ImagesResult => {
+	/** `message` is fixed text; `quoted` is untrusted and gets redacted and clipped. */
+	const fail = (message: string, quoted = ""): ImagesResult => {
+		const preview = redactKey(quoted, apiKey);
 		result.output = [];
+		result.usage = undefined;
 		result.stopReason = "error";
-		result.errorMessage = apiKey ? message.split(apiKey).join("***") : message;
+		result.errorMessage = preview ? `${message}: ${preview}` : message;
 		return result;
 	};
 	if (!apiKey) return fail("No proxy API key: check proxy.apiKey in the pi-cliproxyapi config");
 	try {
 		const res = await sendImagesRequest(model, context, apiKey, options);
 		const text = await res.text();
-		if (!res.ok) return fail(`HTTP ${res.status}${text ? `: ${text.slice(0, 500)}` : ""}`);
-		readImagesBody(JSON.parse(text) as ImagesResponseBody, result);
+		if (!res.ok) return fail(`HTTP ${res.status}`, text);
+		let body: ImagesResponseBody;
+		try {
+			body = JSON.parse(text) as ImagesResponseBody;
+		} catch {
+			return fail(`HTTP ${res.status}: response is not JSON`, text);
+		}
+		readImagesBody(body ?? {}, result);
 		if (!result.output.some((b) => b.type === "image")) {
-			return fail(`No image data in response: ${text.slice(0, 500)}`);
+			return fail(`HTTP ${res.status}: no image data in response`, text);
 		}
 		return result;
 	} catch (err) {
@@ -194,6 +245,6 @@ export async function generateImages(
 			result.errorMessage = "Request aborted";
 			return result;
 		}
-		return fail((err as Error)?.message ?? String(err));
+		return fail("Request failed", (err as Error)?.message ?? String(err));
 	}
 }
