@@ -10,7 +10,6 @@ import {
 	generateImages,
 	IMAGE_API,
 	qualityFromSize,
-	redactKey,
 	sizeFromAspect,
 	type ImageModelRef,
 } from "../src/image-models.ts";
@@ -126,85 +125,164 @@ await test("Edit with a reference image: multipart /images/edits carrying the im
 	assert.deepEqual(r.output, [{ type: "image", data: PNG, mimeType: "image/webp" }]);
 });
 
-await test("Proxy rejects the request: HTTP 400 error result, no images, no key", async () => {
-	const body = { error: { message: `bad size for key ${KEY}`, type: "invalid_request_error" } };
-	const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(400, body) });
+/** True when the text holds any run of 6 consecutive characters of the secret. */
+function leaks(text: string, secret: string): boolean {
+	for (let i = 0; i + 6 <= secret.length; i++) if (text.includes(secret.slice(i, i + 6))) return true;
+	return false;
+}
+const gen = (apiKey: string, f: typeof fetch) =>
+	generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey, fetch: f });
+
+await test("Proxy rejects the request: HTTP 400 with only safe error codes, no body text", async () => {
+	const body = { error: { message: `bad size for key ${KEY}`, type: "invalid_request_error", code: "invalid_size" } };
+	const r = await gen(KEY, stub(400, body));
 	assert.equal(r.stopReason, "error");
-	assert.ok(r.errorMessage?.startsWith("HTTP 400"), r.errorMessage);
-	assert.ok(r.errorMessage?.includes("invalid_request_error"));
-	assert.equal(r.errorMessage?.includes(KEY), false);
+	assert.equal(r.errorMessage, "HTTP 400: type=invalid_request_error code=invalid_size");
 	assert.deepEqual(r.output, []);
 });
 
-await test("A long error body is cut to 500 characters", async () => {
-	const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(502, "e".repeat(2000)) });
-	assert.equal(r.errorMessage, `HTTP 502: ${"e".repeat(500)}`);
+await test("Error codes are kept only when they are short ASCII codes without the key", async () => {
+	const cases: Array<[unknown, string]> = [
+		[{ error: { type: "auth_error" } }, "HTTP 401: type=auth_error"],
+		[{ error: { code: "invalid.api-key_1" } }, "HTTP 401: code=invalid.api-key_1"],
+		[{ error: { type: "has space", code: "x".repeat(65) } }, "HTTP 401"],
+		[{ error: { type: `key_${KEY}`, code: KEY.slice(2, 14) } }, "HTTP 401"],
+		[{ error: { type: 42, code: { a: 1 } } }, "HTTP 401"],
+		[{ error: "plain string" }, "HTTP 401"],
+		[{ message: "no error object" }, "HTTP 401"],
+		[[{ error: { type: "in_array" } }], "HTTP 401"],
+		[`not json ${KEY}`, "HTTP 401"],
+		["", "HTTP 401"],
+	];
+	for (const [body, want] of cases) assert.equal((await gen(KEY, stub(401, body))).errorMessage, want, JSON.stringify(body));
+});
+
+await test("No upstream text reaches the message: long body, key at any position", async () => {
+	for (const at of [0, 480, 499, 500, 5000]) {
+		const r = await gen(KEY, stub(502, "e".repeat(at) + KEY + "tail"));
+		assert.equal(r.errorMessage, "HTTP 502");
+	}
+});
+
+await test("Go-style \\u003c\\u0026\\u003e escaped key in a JSON body cannot be recovered", async () => {
+	const key = "sk-<a&b>-0123456789abcdef";
+	const goEscaped = JSON.stringify(key).replace(/</g, "\\u003c").replace(/&/g, "\\u0026").replace(/>/g, "\\u003e");
+	const body = `{"error":{"message":"invalid key ${goEscaped.slice(1, -1)}","type":"auth_error"}}`;
+	assert.equal(JSON.parse(body).error.message, `invalid key ${key}`, "fixture really encodes the key");
+	for (const status of [400, 200]) {
+		const r = await gen(key, stub(status, status === 200 ? `{"data":[],"note":${goEscaped}}` : body));
+		const msg = r.errorMessage ?? "";
+		assert.equal(r.stopReason, "error");
+		assert.ok(msg.startsWith(`HTTP ${status}`), msg);
+		assert.equal(leaks(msg, key), false, msg);
+		assert.equal(msg.includes("0123456789"), false, msg);
+		assert.equal(msg.includes("u003c") || msg.includes("invalid key"), false, msg);
+		try {
+			assert.equal(JSON.parse(`"${msg}"`).includes("0123"), false);
+		} catch {
+			/* not decodable: nothing to recover */
+		}
+	}
+});
+
+await test("Lowercase percent-encoded key in a body cannot be recovered", async () => {
+	const key = "sk-a/b+c=d?e&f-0123456789abcdef";
+	const lower = encodeURIComponent(key).replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+	assert.notEqual(lower, encodeURIComponent(key), "fixture differs from the canonical encoding");
+	assert.equal(decodeURIComponent(lower), key);
+	for (const [status, body] of [
+		[400, `{"error":{"message":"bad token ${lower}"}}`],
+		[200, `{"data":[],"next":"https://x/?k=${lower}"}`],
+		[500, `token=${lower}`],
+	] as const) {
+		const msg = (await gen(key, stub(status, body))).errorMessage ?? "";
+		assert.ok(msg.startsWith(`HTTP ${status}`), msg);
+		assert.equal(leaks(msg, key) || leaks(msg, lower) || msg.includes("%2f"), false, msg);
+		assert.equal(leaks(decodeURIComponent(msg.replace(/%(?![0-9a-f]{2})/gi, "%25")), key), false, msg);
+	}
 });
 
 await test("A response without image data is an error that keeps the HTTP status", async () => {
-	const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(200, { data: [] }) });
+	const r = await gen(KEY, stub(200, { data: [], usage: { input_tokens: 1 } }));
 	assert.equal(r.stopReason, "error");
-	assert.match(r.errorMessage ?? "", /^HTTP 200: no image data in response/);
+	assert.equal(r.errorMessage, "HTTP 200: no image data in response");
 	assert.deepEqual(r.output, []);
 	assert.equal(r.usage, undefined);
 });
 
-await test("A 200 that is not JSON is an error with the status and a redacted preview", async () => {
-	const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(200, `<html>${KEY}</html>`) });
+await test("Malformed 200 payloads are errors with HTTP 200 and empty output, never throws", async () => {
+	const bodies: unknown[] = [
+		{ data: [null] },
+		{ data: [42, "x", [], { b64_json: 7 }] },
+		{ data: "not-an-array" },
+		{ data: [{ b64_json: "" }] },
+		{ data: null, usage: "x" },
+		null,
+		[],
+		"string",
+		7,
+		{ data: [{ revised_prompt: "only text" }] },
+	];
+	for (const b of bodies) {
+		const r = await gen(KEY, stub(200, JSON.stringify(b)));
+		assert.equal(r.stopReason, "error", JSON.stringify(b));
+		assert.equal(r.errorMessage, "HTTP 200: no image data in response", JSON.stringify(b));
+		assert.deepEqual(r.output, []);
+	}
+});
+
+await test("Odd usage and format fields never break a good image", async () => {
+	const r = await gen(KEY, stub(200, { data: [null, { b64_json: PNG }], output_format: "../evil type", usage: { input_tokens: "9", output_tokens: -1, total_tokens: 5 } }));
+	assert.equal(r.stopReason, "stop");
+	assert.deepEqual(r.output, [{ type: "image", data: PNG, mimeType: "image/png" }]);
+	assert.deepEqual([r.usage?.input, r.usage?.output, r.usage?.totalTokens], [0, 0, 5]);
+});
+
+await test("A 200 that is not JSON is an error with the status and no body text", async () => {
+	const r = await gen(KEY, stub(200, `<html>${KEY}</html>`));
+	assert.equal(r.errorMessage, "HTTP 200: response is not JSON");
+});
+
+await test("An unreadable body is an error with the status", async () => {
+	const broken = (async () => {
+		const stream = new ReadableStream({ pull(c) { c.error(new Error(`boom ${KEY}`)); } });
+		return new Response(stream, { status: 200 });
+	}) as typeof fetch;
+	const r = await gen(KEY, broken);
 	assert.equal(r.stopReason, "error");
-	assert.equal(r.errorMessage, "HTTP 200: response is not JSON: <html>***</html>");
+	assert.equal(r.errorMessage, "HTTP 200: response unreadable");
 });
 
-/** True when the text holds any run of 8 consecutive characters of the key. */
-function leaks(text: string, key: string): boolean {
-	for (let i = 0; i + 8 <= key.length; i++) if (text.includes(key.slice(i, i + 8))) return true;
-	return false;
-}
-
-await test("A key crossing the 500-character boundary leaves no part behind (error and no-image paths)", async () => {
-	for (const at of [480, 490, 495, 499, 500]) {
-		const body = "x".repeat(at) + KEY + "tail";
-		const err = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(400, body) });
-		assert.equal(leaks(err.errorMessage ?? "", KEY), false, `error path at ${at}: ${err.errorMessage?.slice(-40)}`);
-		assert.equal(err.errorMessage?.includes(KEY.slice(0, 3)), false, `error path prefix at ${at}`);
-		const json = JSON.stringify({ data: [], note: "x".repeat(at) + KEY });
-		const none = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(200, json) });
-		assert.ok(none.errorMessage?.startsWith("HTTP 200"), none.errorMessage);
-		assert.equal(leaks(none.errorMessage ?? "", KEY), false, `no-image path at ${at}`);
-		assert.equal(none.errorMessage?.includes(KEY.slice(0, 3)), false, `no-image path prefix at ${at}`);
-	}
-});
-
-await test("A truncated echo of the key is masked, also across the boundary", () => {
-	assert.equal(redactKey(`bad key ${KEY.slice(0, 12)}…`, KEY), "bad key ***…");
-	assert.equal(redactKey(`id=${KEY.slice(5)}`, KEY), "id=***");
-	const cut = redactKey("x".repeat(494) + KEY.slice(0, 10), KEY);
-	assert.equal(leaks(cut, KEY), false);
-	assert.equal(cut.includes(KEY.slice(0, 3)), false, cut.slice(-10));
-	assert.ok(cut.length <= 500);
-});
-
-await test("Escaped forms of the key are redacted: JSON-escaped, slash-escaped, URL-encoded", async () => {
-	const odd = 'sk-a/b"c\\d+e=f-0123456789';
-	const forms = [JSON.stringify(odd).slice(1, -1), JSON.stringify(odd).slice(1, -1).replace(/\//g, "\\/"), encodeURIComponent(odd), odd];
-	for (const form of forms) {
-		const body = `{"error":{"message":"invalid key ${form}","type":"auth"}}`;
-		const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: odd, fetch: stub(401, body) });
-		assert.ok(r.errorMessage?.startsWith("HTTP 401"), r.errorMessage);
-		assert.equal(r.errorMessage?.includes(form), false, form);
-		assert.equal(r.errorMessage?.includes("0123456789"), false, r.errorMessage);
-		assert.match(r.errorMessage ?? "", /invalid key \*\*\*/);
-	}
-});
-
-await test("A network failure is an error result, not an exception", async () => {
+await test("A network failure is a fixed error result, not an exception or its text", async () => {
 	const failing = (async () => {
 		throw new TypeError(`fetch failed (Bearer ${KEY})`);
 	}) as typeof fetch;
-	const r = await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: failing });
+	const r = await gen(KEY, failing);
 	assert.equal(r.stopReason, "error");
-	assert.match(r.errorMessage ?? "", /^Request failed: fetch failed/);
-	assert.equal(leaks(r.errorMessage ?? "", KEY), false);
+	assert.equal(r.errorMessage, "Request failed");
+});
+
+await test("A malformed key (lone surrogate) gives a fulfilled error result", async () => {
+	const bad = `sk-\ud800-0123456789`;
+	// A stub that rejects the invalid header the way fetch would.
+	const strict = (async (_u: string | URL, init?: RequestInit) => {
+		new Headers(init?.headers as Record<string, string>);
+		return new Response(JSON.stringify(ok()), { status: 200 });
+	}) as typeof fetch;
+	const results = await Promise.allSettled([
+		gen(bad, strict),
+		gen(bad, stub(401, { error: { type: "auth_error", message: `bad ${bad}` } })),
+		gen(bad, (async () => { throw new URIError("URI malformed"); }) as typeof fetch),
+		generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: bad }),
+	]);
+	for (const [i, s] of results.entries()) {
+		assert.equal(s.status, "fulfilled", `case ${i}`);
+		if (s.status !== "fulfilled") continue;
+		assert.equal(s.value.stopReason, "error", `case ${i}`);
+		assert.equal(s.value.errorMessage?.includes("0123456789"), false);
+	}
+	const real = results[3];
+	assert.equal(real?.status === "fulfilled" && real.value.errorMessage, "Request failed", "real fetch rejects the header");
 });
 
 await test("A missing key is an error result and nothing is sent", async () => {

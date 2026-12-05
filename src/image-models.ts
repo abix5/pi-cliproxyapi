@@ -135,50 +135,39 @@ export function qualityFromSize(size?: string): string | undefined {
 	}
 }
 
-/** Most characters of a response body an error message quotes. */
-const BODY_PREVIEW = 500;
-/** Shortest run of key characters that is masked wherever it appears. */
-const KEY_FRAGMENT = 8;
-
-/** Forms the key can take in a body or an exception text: raw, JSON-escaped, URL-encoded. */
-function keyForms(key: string): string[] {
-	const json = JSON.stringify(key).slice(1, -1);
-	const forms = new Set([key, json, json.replace(/\//g, "\\/"), encodeURIComponent(key)]);
-	return [...forms].filter(Boolean).sort((a, b) => b.length - a.length);
-}
-
-/** Mask every run of 8+ consecutive key characters, e.g. a truncated echo of the key. */
-function maskFragments(text: string, key: string): string {
-	if (key.length < KEY_FRAGMENT) return text;
-	const covered = new Uint8Array(text.length);
-	for (let i = 0; i + KEY_FRAGMENT <= key.length; i++) {
-		const frag = key.slice(i, i + KEY_FRAGMENT);
-		for (let at = text.indexOf(frag); at >= 0; at = text.indexOf(frag, at + 1))
-			covered.fill(1, at, at + KEY_FRAGMENT);
-	}
-	let out = "";
-	for (let i = 0; i < text.length; i++) {
-		if (!covered[i]) out += text[i];
-		else if (!covered[i - 1]) out += "***";
-	}
-	return out;
-}
+/** The only upstream strings an error message may carry: short ASCII diagnostic codes. */
+const SAFE_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 /**
- * Quote at most `limit` characters of `text` with no part of the key in it.
- * The whole text is redacted before it is clipped, so a key that crosses the
- * clip boundary cannot leave its prefix behind.
+ * `error.type` / `error.code` of a JSON error body, kept only when they are
+ * short ASCII codes that contain no part of the key. Nothing else of the body
+ * is ever shown.
  */
-export function redactKey(text: string, key: string, limit = BODY_PREVIEW): string {
-	if (!key) return text.slice(0, limit);
-	let out = text;
-	for (const form of keyForms(key)) out = out.split(form).join("***");
-	// A fragment that crosses the clip boundary starts before limit + key length.
-	return maskFragments(out.slice(0, limit + key.length), key).slice(0, limit);
+function errorCodes(text: string, key: string): string {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		return "";
+	}
+	const err = isObject(parsed) ? parsed.error : undefined;
+	if (!isObject(err)) return "";
+	const parts: string[] = [];
+	for (const field of ["type", "code"] as const) {
+		const v = err[field];
+		if (typeof v !== "string" || !SAFE_CODE.test(v)) continue;
+		if (key && (v.includes(key) || (v.length >= 8 && key.includes(v)))) continue;
+		parts.push(`${field}=${v}`);
+	}
+	return parts.join(" ");
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 function mimeFromFormat(format: unknown): string {
-	if (typeof format !== "string" || !format) return "image/png";
+	if (typeof format !== "string" || !/^[a-z0-9.+-]{1,16}$/.test(format)) return "image/png";
 	return `image/${format === "jpg" ? "jpeg" : format}`;
 }
 
@@ -229,28 +218,26 @@ function sendImagesRequest(
 	});
 }
 
-interface ImagesResponseBody {
-	data?: Array<{ b64_json?: string; revised_prompt?: string }>;
-	output_format?: string;
-	usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number };
-}
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
 
-/** Fill output blocks and usage from a successful response body. */
-function readImagesBody(body: ImagesResponseBody, result: ImagesResult): void {
+/** Fill output blocks and usage from a parsed body of any shape; unknown parts are skipped. */
+function readImagesBody(body: unknown, result: ImagesResult): void {
+	if (!isObject(body)) return;
 	const mimeType = mimeFromFormat(body.output_format);
-	for (const d of body.data ?? []) {
-		if (d.b64_json) result.output.push({ type: "image", data: d.b64_json, mimeType });
-		if (d.revised_prompt) result.output.push({ type: "text", text: d.revised_prompt });
+	for (const d of Array.isArray(body.data) ? body.data : []) {
+		if (!isObject(d)) continue;
+		if (typeof d.b64_json === "string" && d.b64_json) result.output.push({ type: "image", data: d.b64_json, mimeType });
+		if (typeof d.revised_prompt === "string" && d.revised_prompt) result.output.push({ type: "text", text: d.revised_prompt });
 	}
-	if (!body.usage) return;
-	const input = body.usage.input_tokens ?? 0;
-	const output = body.usage.output_tokens ?? 0;
+	if (!isObject(body.usage)) return;
+	const input = count(body.usage.input_tokens);
+	const output = count(body.usage.output_tokens);
 	result.usage = {
 		input,
 		output,
 		cacheRead: 0,
 		cacheWrite: 0,
-		totalTokens: body.usage.total_tokens ?? input + output,
+		totalTokens: count(body.usage.total_tokens) || input + output,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	};
 }
@@ -270,41 +257,52 @@ export async function generateImages(
 		timestamp: Date.now(),
 	};
 	const apiKey = options?.apiKey ?? "";
-	/** `message` is fixed text; `quoted` is untrusted and gets redacted and clipped. */
-	const fail = (message: string, quoted = ""): ImagesResult => {
-		const preview = redactKey(quoted, apiKey);
+	// Messages are fixed text: no upstream body or exception text is copied in,
+	// so no spelling of the key can reach the result.
+	const fail = (message: string): ImagesResult => {
 		result.output = [];
 		result.usage = undefined;
 		result.stopReason = "error";
-		result.errorMessage = preview ? `${message}: ${preview}` : message;
+		result.errorMessage = message;
 		return result;
 	};
-	if (!apiKey) return fail("No proxy API key: check proxy.apiKey in the pi-cliproxyapi config");
-	try {
-		const res = await sendImagesRequest(model, context, apiKey, options);
-		if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
-			await res.body?.cancel().catch(() => {});
-			return fail(`HTTP ${res.status}: redirect not followed`);
-		}
-		const text = await res.text();
-		if (!res.ok) return fail(`HTTP ${res.status}`, text);
-		let body: ImagesResponseBody;
-		try {
-			body = JSON.parse(text) as ImagesResponseBody;
-		} catch {
-			return fail(`HTTP ${res.status}: response is not JSON`, text);
-		}
-		readImagesBody(body ?? {}, result);
-		if (!result.output.some((b) => b.type === "image")) {
-			return fail(`HTTP ${res.status}: no image data in response`, text);
-		}
+	const aborted = (): ImagesResult => {
+		result.output = [];
+		result.usage = undefined;
+		result.stopReason = "aborted";
+		result.errorMessage = "Request aborted";
 		return result;
+	};
+	const isAbort = (err: unknown) => options?.signal?.aborted || (err as Error)?.name === "AbortError";
+	if (!apiKey) return fail("No proxy API key: check proxy.apiKey in the pi-cliproxyapi config");
+	let res: Response;
+	try {
+		res = await sendImagesRequest(model, context, apiKey, options);
 	} catch (err) {
-		if (options?.signal?.aborted || (err as Error)?.name === "AbortError") {
-			result.stopReason = "aborted";
-			result.errorMessage = "Request aborted";
-			return result;
-		}
-		return fail("Request failed", (err as Error)?.message ?? String(err));
+		return isAbort(err) ? aborted() : fail("Request failed");
 	}
+	const status = `HTTP ${res.status}`;
+	if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+		await res.body?.cancel().catch(() => {});
+		return fail(`${status}: redirect not followed`);
+	}
+	let text: string;
+	try {
+		text = await res.text();
+	} catch (err) {
+		return isAbort(err) ? aborted() : fail(`${status}: response unreadable`);
+	}
+	if (!res.ok) {
+		const codes = errorCodes(text, apiKey);
+		return fail(codes ? `${status}: ${codes}` : status);
+	}
+	let body: unknown;
+	try {
+		body = JSON.parse(text);
+	} catch {
+		return fail(`${status}: response is not JSON`);
+	}
+	readImagesBody(body, result);
+	if (!result.output.some((b) => b.type === "image")) return fail(`${status}: no image data in response`);
+	return result;
 }
