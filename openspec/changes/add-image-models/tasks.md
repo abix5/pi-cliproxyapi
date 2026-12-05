@@ -20,7 +20,7 @@
 
 ## 5. Docs and release prep
 
-- [ ] 5.1 README: document image models (classification, `overrides[id].type`, codemode usage snippet) and add "0.7.0 release notes" including the instruction to delete the `lproxy-images.ts` side extension. Bump `package.json` to 0.7.0. Verify that `tests/readme-keys.test.ts` passes.
+- [x] 5.1 README: document image models (classification, `overrides[id].type`, codemode usage snippet) and add "0.7.0 release notes" including the instruction to delete the `lproxy-images.ts` side extension. Bump `package.json` to 0.7.0. Verify that `tests/readme-keys.test.ts` passes.
 
 ## 6. Integration
 

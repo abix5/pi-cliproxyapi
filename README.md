@@ -129,6 +129,7 @@ installing it into CliProxyAPI.
 - **Model filters** — `include` / `exclude` glob patterns per provider register every served model that matches (e.g. `claude-opus-*`), with a live match preview in the hub
 - **Reworked hub** — Models tab with a provider-grouped list, selection reasons and live rule previews, grouped Usage tab with per-account quota, per-tab `?` key reference, and a footer that refits narrow terminals
 - **Settings** — `/cliproxy-setup` opens the connection tab in that same hub.
+- **Image models** — proxy image models such as `gpt-image-2.6` are registered as Pi image models for `models.generateImages()`, not as chat models in `/model`
 
 ## Commands
 
@@ -151,7 +152,7 @@ If discovery fails, the hub opens with the last catalogue cached for the same pr
 
 **Models tab** — one list, grouped by provider. Each provider header shows its rule count (or `no rules`) and how many of its models are on; under it comes its own `rules` block, closed by a thin divider, then its models sorted by id. Move with `↑` / `↓` (`k` / `j`), `PgUp` / `PgDn`, or `Home` / `End`; fold or open a provider with `←` / `→`. `/` filters model ids and `o` shows only models that are on. `N` adds a custom group; `D` removes one after confirmation.
 
-Each model row reads left to right: a circle, the id, then why. The circle tells the state by colour and by shape, so it also reads without colour (`NO_COLOR`, monochrome): `◉` (accent colour) is on by your hand mark, `●` (green) is on by a rule, an alias or a kept session, `○` (dim) is off. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, a hand-marked row lists the other reasons too (an exclude it beats is dimmed) and says `manual` when the mark is its only reason, `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group. No icon means the model simply follows the rules and none matches.
+Each model row reads left to right: a circle, the id, then why. The circle tells the state by colour and by shape, so it also reads without colour (`NO_COLOR`, monochrome): `◉` (accent colour) is on by your hand mark, `●` (green) is on by a rule, an alias or a kept session, `○` (dim) is off. `⊕ claude-*` means an include rule turned it on, `⊖ *haiku*` means an exclude rule keeps it off, a hand-marked row lists the other reasons too (an exclude it beats is dimmed) and says `manual` when the mark is its only reason, `← latest/opus` means that alias currently picks this model, `⟲ kept` means a running session still uses it, `⚠ not on proxy` means a hand-marked id the proxy no longer serves, and `⊘` names a gate such as `provider off` or `owned by` another group, and a dim `img` after the id marks an [image model](#image-models). No icon means the model simply follows the rules and none matches.
 
 `Space` toggles the focused model's hand mark (`◉`), whatever its rules, aliases or retention say: it adds the mark if absent and removes it if present. The mark is independent and on only: a marked model stays on even if an exclude matches; without the mark the rules decide. The row lists every reason side by side, e.g. `◉ claude-opus-5-5  ⊕ claude-*  ← latest/opus`. `Space` never edits rules, aliases or legacy model lists. A model that is not on the proxy is never counted or registered; you can clear its mark. Excluding a kept model may prevent an earlier session from resuming.
 
@@ -324,6 +325,47 @@ grammar. An id it removed is not a candidate, so no `include` can bring it back.
 > alias definitions. Its picker can therefore differ, and saving from an old
 > hub can discard new settings. Back up the file before sharing or downgrading.
 
+### Image models
+
+Image-generation models served by the proxy (`gpt-image-1.5`, `gpt-image-2.5*`,
+`gpt-image-2.6*`, …) are registered as Pi **image models**, not chat models.
+They are selected like any other model, with `models`, `include`, `exclude` and
+hand marks, and they keep their provider and id, e.g. `openai/gpt-image-2.6`.
+They never appear in `/model`, are never alias targets, and are never picker
+group members. An alias whose target is an image model stays unresolved.
+
+A model is an image model when the first of these says so:
+
+1. the bridge catalogue entry's `type` (`"image"` or `"chat"`);
+2. `overrides[<id>].type` in the config (`"image"` or `"chat"`);
+3. the id rule: an id that starts with `gpt-image`, `dall-e` or `imagen`, or has
+   `image` as a whole dash-separated segment (`gemini-2.5-flash-image`), case-insensitive.
+
+Unknown values are ignored. Fix a misclassified id without a release:
+
+```jsonc
+"overrides": {
+  "gemini-2.5-flash-image": { "type": "chat" },
+  "vendor-painter-1": { "type": "image" }
+}
+```
+
+Text-only input calls the proxy's `/images/generations`; input with images
+calls `/images/edits`. `aspectRatio` maps to `1024x1024`, `1536x1024` (wider)
+or `1024x1536` (taller), and to `auto` when absent. `size` `1K` / `2K` / `4K` maps
+to quality `low` / `medium` / `high`. Errors come back as `stopReason: "error"`
+with the HTTP status, not as exceptions. In a codemode script:
+
+```js
+const ids = (await models.getAvailableOfType("image", "openai")).map((m) => m.id);
+const result = await models.generateImages(
+  { provider: "openai", id: "gpt-image-2.6" },
+  { input: [{ type: "text", text: "small green leaf icon" }] },
+  { aspectRatio: "1:1", size: "1K" },
+);
+if (result.stopReason === "stop") for (const block of result.output) if (block.type === "image") image(block);
+```
+
 Values support `!command` (shell exec), `$ENV_VAR`, or literal strings. The Settings tab also accepts bare `~/path` values and saves them as `!cat` commands; when editing the file by hand, write the `!cat ~/path` form explicitly.
 
 ## Setup
@@ -338,7 +380,14 @@ Open `/cliproxy-setup` (or press `3` in `/cliproxy`). First run opens Settings a
 
 `Enter` keeps the field in the draft; `Esc` cancels the field edit. `t` tests the draft connection without changing Pi. `s` saves and applies the whole draft, including model edits.
 
-## 0.6.0 release notes (unreleased)
+## 0.7.0 release notes (unreleased)
+
+- **Image models:** proxy image models (`gpt-image-*` and the like) are registered as Pi image models under their usual provider and id, e.g. `openai/gpt-image-2.6`. Use them with `models.generateImages()` in codemode or `ctx.modelRegistry.generateImages()` in extensions. See [Image models](#image-models).
+- **Visible change:** image models no longer appear as chat models in `/model`; they never answered there. A session that was on `openai/gpt-image-*` must pick a chat model. They are never `latest/*` or local alias targets.
+- The Models tab marks image rows with `img`. `overrides[<id>].type` (`"image"` / `"chat"`) fixes a misclassified id.
+- **Side extension:** if you used a hand-written `~/.pi/agent/extensions/lproxy-images.ts`, delete it after updating and run `/reload`. Until then the same models appear twice, under `lproxy-images/*` and `openai/*`.
+
+## 0.6.0 release notes
 
 - **Fresh install:** `/cliproxy` starts on Settings. Test and save your connection, then open Models. Each provider has its own include/exclude rules; aliases have their own tab. The first save starts with `"aliases": []` unless you add your own. The suggested example on the empty Aliases tab does not create an alias; press `a` there to define one.
 - **Upgrade from 0.5.0:** back up the config. Leave `aliases` absent (not `[]`): the first usable live bridge catalogue imports the old selectable aliases under their existing names and retains the previously registered concrete provider/ids. For example, `latest/opus` keeps its picker name. Its definition is written to the `aliases` array in `~/.pi/agent/pi-cliproxyapi/config.json` and appears on the Aliases tab. Offline startup defers import; once imported, deleting an alias does not re-import it.
