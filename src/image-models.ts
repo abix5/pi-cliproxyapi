@@ -135,33 +135,6 @@ export function qualityFromSize(size?: string): string | undefined {
 	}
 }
 
-/** The only upstream strings an error message may carry: short ASCII diagnostic codes. */
-const SAFE_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
-
-/**
- * `error.type` / `error.code` of a JSON error body, kept only when they are
- * short ASCII codes that contain no part of the key. Nothing else of the body
- * is ever shown.
- */
-function errorCodes(text: string, key: string): string {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(text);
-	} catch {
-		return "";
-	}
-	const err = isObject(parsed) ? parsed.error : undefined;
-	if (!isObject(err)) return "";
-	const parts: string[] = [];
-	for (const field of ["type", "code"] as const) {
-		const v = err[field];
-		if (typeof v !== "string" || !SAFE_CODE.test(v)) continue;
-		if (key && (v.includes(key) || (v.length >= 8 && key.includes(v)))) continue;
-		parts.push(`${field}=${v}`);
-	}
-	return parts.join(" ");
-}
-
 function isObject(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -286,15 +259,16 @@ export async function generateImages(
 		await res.body?.cancel().catch(() => {});
 		return fail(`${status}: redirect not followed`);
 	}
+	if (!res.ok) {
+		// The body is never read: no upstream value reaches the message.
+		await res.body?.cancel().catch(() => {});
+		return fail(status);
+	}
 	let text: string;
 	try {
 		text = await res.text();
 	} catch (err) {
 		return isAbort(err) ? aborted() : fail(`${status}: response unreadable`);
-	}
-	if (!res.ok) {
-		const codes = errorCodes(text, apiKey);
-		return fail(codes ? `${status}: ${codes}` : status);
 	}
 	let body: unknown;
 	try {

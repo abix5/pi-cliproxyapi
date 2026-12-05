@@ -133,28 +133,36 @@ function leaks(text: string, secret: string): boolean {
 const gen = (apiKey: string, f: typeof fetch) =>
 	generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey, fetch: f });
 
-await test("Proxy rejects the request: HTTP 400 with only safe error codes, no body text", async () => {
+await test("Proxy rejects the request: the message is exactly HTTP 400, no upstream value", async () => {
 	const body = { error: { message: `bad size for key ${KEY}`, type: "invalid_request_error", code: "invalid_size" } };
 	const r = await gen(KEY, stub(400, body));
 	assert.equal(r.stopReason, "error");
-	assert.equal(r.errorMessage, "HTTP 400: type=invalid_request_error code=invalid_size");
+	assert.equal(r.errorMessage, "HTTP 400");
 	assert.deepEqual(r.output, []);
 });
 
-await test("Error codes are kept only when they are short ASCII codes without the key", async () => {
-	const cases: Array<[unknown, string]> = [
-		[{ error: { type: "auth_error" } }, "HTTP 401: type=auth_error"],
-		[{ error: { code: "invalid.api-key_1" } }, "HTTP 401: code=invalid.api-key_1"],
-		[{ error: { type: "has space", code: "x".repeat(65) } }, "HTTP 401"],
-		[{ error: { type: `key_${KEY}`, code: KEY.slice(2, 14) } }, "HTTP 401"],
-		[{ error: { type: 42, code: { a: 1 } } }, "HTTP 401"],
-		[{ error: "plain string" }, "HTTP 401"],
-		[{ message: "no error object" }, "HTTP 401"],
-		[[{ error: { type: "in_array" } }], "HTTP 401"],
-		[`not json ${KEY}`, "HTTP 401"],
-		["", "HTTP 401"],
+await test("A hex- or base64url-encoded key in error.code / error.type never reaches the message", async () => {
+	const hex = Buffer.from(KEY).toString("hex");
+	const b64 = Buffer.from(KEY).toString("base64url");
+	assert.equal(Buffer.from(hex, "hex").toString(), KEY, "hex fixture decodes to the key");
+	assert.equal(Buffer.from(b64, "base64url").toString(), KEY, "base64url fixture decodes to the key");
+	for (const enc of [hex, b64, hex.slice(0, 64), b64.slice(0, 20)]) {
+		for (const error of [{ code: enc }, { type: enc }, { type: enc, code: enc }]) {
+			const r = await gen(KEY, stub(400, { error }));
+			assert.equal(r.errorMessage, "HTTP 400", JSON.stringify(error));
+		}
+	}
+});
+
+await test("No upstream value of any shape is shown, whatever the error body", async () => {
+	const bodies: unknown[] = [
+		{ error: { type: "auth_error", code: "invalid_api_key" } },
+		{ error: "plain string" },
+		[{ error: { type: "in_array" } }],
+		`not json ${KEY}`,
+		"",
 	];
-	for (const [body, want] of cases) assert.equal((await gen(KEY, stub(401, body))).errorMessage, want, JSON.stringify(body));
+	for (const body of bodies) assert.equal((await gen(KEY, stub(401, body))).errorMessage, "HTTP 401", JSON.stringify(body));
 });
 
 await test("No upstream text reaches the message: long body, key at any position", async () => {
