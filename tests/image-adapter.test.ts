@@ -3,6 +3,8 @@
 import { done, test } from "./_env.ts";
 
 import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import {
 	generateImages,
@@ -224,6 +226,53 @@ await test("An aborted request is an aborted result", async () => {
 	const r = await pending;
 	assert.equal(r.stopReason, "aborted");
 	assert.deepEqual(r.output, []);
+});
+
+/** Loopback server that counts requests; `handle` answers them. */
+async function server(handle: (res: import("node:http").ServerResponse) => void): Promise<{ url: string; hits: () => number; close: () => Promise<void> }> {
+	let hits = 0;
+	const srv: Server = createServer((req, res) => {
+		hits++;
+		req.resume();
+		req.on("end", () => handle(res));
+	});
+	await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+	const { port } = srv.address() as AddressInfo;
+	return {
+		url: `http://127.0.0.1:${port}`,
+		hits: () => hits,
+		close: () => new Promise<void>((resolve) => srv.close(() => resolve())),
+	};
+}
+
+await test("Redirects are not followed: a 307 is an error and the target gets no request", async () => {
+	const target = await server((res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(ok())));
+	const origin = await server((res) => res.writeHead(307, { location: `${target.url}/v1/images/generations` }).end());
+	try {
+		const m = { ...model, baseUrl: `${origin.url}/v1` };
+		const gen = await generateImages(m, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY });
+		assert.equal(gen.stopReason, "error");
+		assert.equal(gen.errorMessage, "HTTP 307: redirect not followed");
+		assert.deepEqual(gen.output, []);
+		const edit = await generateImages(
+			m,
+			{ input: [{ type: "text", text: "x" }, { type: "image", data: PNG, mimeType: "image/png" }] },
+			{ apiKey: KEY },
+		);
+		assert.equal(edit.errorMessage, "HTTP 307: redirect not followed");
+		assert.equal(origin.hits(), 2, "one request per call");
+		assert.equal(target.hits(), 0, "the redirect target got no request");
+	} finally {
+		await origin.close();
+		await target.close();
+	}
+});
+
+await test("Both endpoints are requested with redirect: manual", async () => {
+	const seen: Seen[] = [];
+	await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(200, ok(), seen) });
+	await generateImages(model, { input: [{ type: "image", data: PNG, mimeType: "image/png" }] }, { apiKey: KEY, fetch: stub(200, ok(), seen) });
+	assert.deepEqual(seen.map((x) => x.init.redirect), ["manual", "manual"]);
 });
 
 done("image-adapter.test.ts");

@@ -171,6 +171,7 @@ function sendImagesRequest(
 			headers: { ...auth, "Content-Type": "application/json" },
 			body: JSON.stringify(body),
 			signal: options?.signal,
+			redirect: "manual",
 		});
 	}
 	const form = new FormData();
@@ -183,7 +184,13 @@ function sendImagesRequest(
 		const bytes = Buffer.from(img.data, "base64");
 		form.append("image[]", new Blob([bytes], { type: img.mimeType }), `ref-${i}.${ext}`);
 	});
-	return doFetch(`${base}/images/edits`, { method: "POST", headers: auth, body: form, signal: options?.signal });
+	return doFetch(`${base}/images/edits`, {
+		method: "POST",
+		headers: auth,
+		body: form,
+		signal: options?.signal,
+		redirect: "manual",
+	});
 }
 
 interface ImagesResponseBody {
@@ -239,6 +246,10 @@ export async function generateImages(
 	if (!apiKey) return fail("No proxy API key: check proxy.apiKey in the pi-cliproxyapi config");
 	try {
 		const res = await sendImagesRequest(model, context, apiKey, options);
+		if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+			await res.body?.cancel().catch(() => {});
+			return fail(`HTTP ${res.status}: redirect not followed`);
+		}
 		const text = await res.text();
 		if (!res.ok) return fail(`HTTP ${res.status}`, text);
 		let body: ImagesResponseBody;
