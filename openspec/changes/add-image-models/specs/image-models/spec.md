@@ -73,15 +73,19 @@ Generating with a registered image model SHALL send exactly one request to the p
 - **THEN** the proxy receives `/images/edits` carrying that image, and the result has `stopReason: "stop"` and an image block
 
 ### Requirement: Image errors are results, not exceptions
-An HTTP error, a redirect, a response that is unreadable, not JSON or carries no usable image data, a network failure or an unreadable or malformed key SHALL produce a fulfilled result with `stopReason: "error"` and an `errorMessage`; generation SHALL NOT throw. An aborted request SHALL produce `stopReason: "aborted"`. The `errorMessage` SHALL be fixed text and SHALL NOT contain any part of the response body or of an exception message. Whenever a response was received, the message SHALL start with `HTTP <status>`. For an HTTP error with a JSON body, the message MAY add the body's `error.type` and `error.code`, each only when it matches `^[A-Za-z0-9_.-]{1,64}$` and contains no part of the key. A response with a malformed payload, such as `{"data":[null]}`, SHALL be treated as a response without image data.
+An HTTP error, a redirect, a response that is unreadable, not JSON or carries no usable image data, a network failure or an unreadable or malformed key SHALL produce a fulfilled result with `stopReason: "error"` and an `errorMessage`; generation SHALL NOT throw. An aborted request SHALL produce `stopReason: "aborted"`. The `errorMessage` SHALL be fixed text and SHALL NOT contain any part of the response body or of an exception message. Whenever a response was received, the message SHALL start with `HTTP <status>`. It SHALL contain no value taken from the response, not even an error type or code: an HTTP error SHALL give exactly `HTTP <status>`, and other received responses `HTTP <status>` plus a fixed category. A response with a malformed payload, such as `{"data":[null]}`, SHALL be treated as a response without image data.
 
 #### Scenario: Proxy rejects the request
 - **WHEN** the proxy answers 400 with a JSON error body
-- **THEN** the result is `stopReason: "error"` with an `errorMessage` that starts with `HTTP 400` and no image blocks
+- **THEN** the result is `stopReason: "error"` with `errorMessage` exactly `HTTP 400` and no image blocks
 
 #### Scenario: Encoded key in the body
 - **WHEN** an error body or an image-less 200 body holds the key JSON-escaped with `\u003c`/`\u0026`/`\u003e` or percent-encoded in lowercase
-- **THEN** the `errorMessage` is `HTTP <status>` plus allowlisted codes only, and neither the key nor any other text of the body can be recovered from it
+- **THEN** the `errorMessage` is `HTTP <status>` with at most a fixed category, and neither the key nor any other text of the body can be recovered from it
+
+#### Scenario: Encoded key in error codes
+- **WHEN** a 400 body carries the key hex- or base64url-encoded in `error.code` or `error.type`
+- **THEN** the `errorMessage` is exactly `HTTP 400`
 
 #### Scenario: Malformed payload
 - **WHEN** the proxy answers 200 with `{"data":[null]}`
