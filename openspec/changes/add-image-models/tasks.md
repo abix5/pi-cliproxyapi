@@ -7,7 +7,7 @@
 
 ## 2. Image generation adapter
 
-- [ ] 2.1 Implement `generateImages` for API `pi-cliproxyapi-openai-images` in `src/image-models.ts`: generations versus edits routing, aspectRatio/size mapping, image blocks with MIME from `output_format`, usage, and error and abort results that never contain the key. Verify with `tests/image-adapter.test.ts` against a stubbed `options.fetch`, covering the text-to-image, edit and 400-error scenarios.
+- [x] 2.1 Implement `generateImages` for API `pi-cliproxyapi-openai-images` in `src/image-models.ts`: generations versus edits routing, aspectRatio/size mapping, image blocks with MIME from `output_format`, usage, and error and abort results that never contain the key. Verify with `tests/image-adapter.test.ts` against a stubbed `options.fetch`, covering the text-to-image, edit and 400-error scenarios.
 
 ## 3. Registration
 
