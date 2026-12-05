@@ -320,7 +320,9 @@ export async function applyAll(
 			classifyModel(id, proxyById.get(id)?.type, cfg.overrides[id]?.type) === "image";
 		const chatSelected = selected.filter((m) => !isImage(m.id));
 		const imageSelected = selected.filter((m) => isImage(m.id));
-		const api: Api = (p.apiOverride ?? (chatSelected[0] ?? selected[0]!).api) as Api;
+		// The provider route is 0.6.0's: the first selected model's API, image
+		// or not. Image entries carry their own model-level api and baseUrl.
+		const api: Api = (p.apiOverride ?? selected[0]!.api) as Api;
 		if (!ALLOWED_APIS.has(api)) {
 			report.skipped.push({
 				provider: name,

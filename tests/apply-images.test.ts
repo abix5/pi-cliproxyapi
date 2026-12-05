@@ -191,4 +191,48 @@ await test("Custom group: image ids from the pool become image models with pool 
 	assert.equal(typeof p?.images?.[IMAGE_API]?.generateImages, "function");
 });
 
+await test("Image-first provider: chat route is 0.6.0's, from the first selected model", async () => {
+	// pi-ai routes github-copilot's claude-haiku-4.5 over anthropic-messages and
+	// gpt-5-mini over openai-responses: the first selected model picks the route.
+	const d: Discovery = {
+		source: "well-known",
+		upstreamVersion: "test",
+		builtinProviders: [
+			{
+				name: "github-copilot",
+				api: "openai-responses",
+				models: [entry("claude-haiku-4.5", { type: "image" }), entry("gpt-5-mini")],
+			},
+		],
+		customPool: [],
+		serverDiscoveryExcludes: [],
+		upstreamTotal: 2,
+	};
+	const cfg = (overrides: ProxyConfig["overrides"]) =>
+		config({}, {
+			builtinProviders: { "github-copilot": { enabled: true, models: ["claude-haiku-4.5", "gpt-5-mini"] } },
+			overrides,
+		} as Partial<ProxyConfig>);
+	// Oracle: the same config with the image id forced to chat is exactly 0.6.0.
+	const legacy = fakePi();
+	const legacyReport = await applyAll(legacy.pi as never, cfg({ "claude-haiku-4.5": { type: "chat" } }), d, { fetchedAt: 1 });
+	const now = fakePi();
+	const report = await applyAll(now.pi as never, cfg({}), d, { fetchedAt: 1 });
+	const old = legacy.providers.get("github-copilot") as Registered & { baseUrl?: string };
+	const got = now.providers.get("github-copilot") as Registered & { baseUrl?: string };
+	assert.equal(old.api, "anthropic-messages");
+	assert.equal(got.api, old.api, "provider api");
+	assert.equal(got.baseUrl, old.baseUrl, "provider baseUrl");
+	assert.deepEqual(
+		got.models.filter((m) => m.type !== "image"),
+		old.models.filter((m) => m.id !== "claude-haiku-4.5"),
+		"surviving chat entries keep the 0.6.0 route and metadata",
+	);
+	assert.equal(got.models.find((m) => m.id === "gpt-5-mini")?.api, "anthropic-messages");
+	const img = got.models.find((m) => m.id === "claude-haiku-4.5")!;
+	assert.equal(img.api, IMAGE_API);
+	assert.equal(img.baseUrl, ENDPOINT);
+	assert.deepEqual(report.skipped, legacyReport.skipped, "no new whole-provider skip");
+});
+
 done("apply-images.test.ts");
