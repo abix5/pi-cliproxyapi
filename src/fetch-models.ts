@@ -55,6 +55,8 @@ export interface DiscoveryModelEntry {
 	};
 	/** Input modalities the model accepts, e.g. ["text","image"]. Absent = text-only default. */
 	input?: ("text" | "image")[];
+	/** Model kind from the catalogue; absent when the bridge does not say. */
+	type?: "chat" | "image";
 }
 
 export interface DiscoveryBuiltinProvider {
@@ -158,6 +160,11 @@ function parseInputModalities(m: any): ("text" | "image")[] | undefined {
 		(v: unknown): v is "text" | "image" => v === "text" || v === "image",
 	);
 	return out.length > 0 ? out : undefined;
+}
+
+/** The catalogue's optional model kind; unknown values are dropped. */
+function withType<T extends object>(entry: T, m: any): T & { type?: "chat" | "image" } {
+	return m?.type === "chat" || m?.type === "image" ? { ...entry, type: m.type } : entry;
 }
 
 // --------------------------------------------------------------------------- HTTP
@@ -281,7 +288,7 @@ async function tryDiscoverySource(
 	for (const [name, p] of Object.entries(builtinProviders)) {
 		if (!p || !Array.isArray(p.models)) continue;
 		const models: DiscoveryModelEntry[] = p.models.map(
-			(m: any): DiscoveryModelEntry => ({
+			(m: any): DiscoveryModelEntry => withType({
 				id: String(m.id),
 				name: typeof m.name === "string" ? m.name : String(m.id),
 				reasoning: Boolean(m.reasoning ?? reasoningFromId(String(m.id))),
@@ -290,7 +297,7 @@ async function tryDiscoverySource(
 				maxTokens: typeof m.maxTokens === "number" ? m.maxTokens : 16_000,
 				cost: m.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 				input: parseInputModalities(m),
-			}),
+			}, m),
 		);
 		builtin.push({ name, api: (p.api as Api) ?? "openai-responses", models });
 	}
@@ -298,7 +305,7 @@ async function tryDiscoverySource(
 	const customPool: DiscoveryCustomEntry[] = (
 		Array.isArray(body.customModelPool) ? body.customModelPool : []
 	).map(
-		(m: any): DiscoveryCustomEntry => ({
+		(m: any): DiscoveryCustomEntry => withType({
 			id: String(m.id),
 			name: typeof m.name === "string" ? m.name : String(m.id),
 			reasoning: Boolean(m.reasoning ?? reasoningFromId(String(m.id))),
@@ -315,7 +322,7 @@ async function tryDiscoverySource(
 				cfg.proxy.providerPrefix,
 			),
 			ownedBy: typeof m.owned_by === "string" ? m.owned_by : "",
-		}),
+		}, m),
 	);
 
 	return {

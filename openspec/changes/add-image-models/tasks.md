@@ -3,7 +3,7 @@
 ## 1. Classification
 
 - [x] 1.1 Add `src/image-models.ts` with `classifyModel(id, bridgeType?, overrideType?)` implementing the source order and id rule from the `image-models` spec. Verify with a new `tests/image-classify.test.ts` covering the four classification scenarios, unknown values and case-insensitivity.
-- [ ] 1.2 Read an optional per-model `type` from catalogue entries in `src/fetch-models.ts` (built-in and custom pool) and accept `overrides[id].type` in `src/config.ts` without adding keys on save. Verify with a fetch-models parsing test, and verify that `tests/config-*.test.ts` still pass.
+- [x] 1.2 Read an optional per-model `type` from catalogue entries in `src/fetch-models.ts` (built-in and custom pool) and accept `overrides[id].type` in `src/config.ts` without adding keys on save. Verify with a fetch-models parsing test, and verify that `tests/config-*.test.ts` still pass.
 
 ## 2. Image generation adapter
 
