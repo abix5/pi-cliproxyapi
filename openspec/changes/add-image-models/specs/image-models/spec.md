@@ -35,7 +35,7 @@ Every other id SHALL be `chat`. An unknown value in the bridge field or in `over
 - **THEN** `opaque-paint` is classified `image` in that custom group too, is registered there with input `["text"]`, and its hub row carries the image marker
 
 ### Requirement: Image models are registered as Pi image models
-A selected model classified `image` SHALL be registered under the same Pi provider and the same id it would have had as a chat model. The provider-level API and base URL, and with them the route of every chat model of the provider, SHALL be computed as in 0.6.0 from the first selected model (or `apiOverride`), whether that model is classified `image` or not; image entries carry their own model-level API and base URL. Image entries SHALL NOT cause a provider to be skipped that 0.6.0 registered. It SHALL be registered as an image model with output `image` and the catalogue's input modalities, defaulting to `text` and `image`. It SHALL NOT be registered as a chat model. Selection SHALL be decided before classification, using the same explicit lists, `manual` marks, `include` and `exclude` patterns as for chat models. A provider that selects only image models SHALL still be registered.
+A selected model classified `image` SHALL be registered under the same Pi provider and the same id it would have had as a chat model. For a built-in provider, the provider-level API and base URL, and with them the route of every chat model of the provider, SHALL be computed as in 0.6.0 from the first selected model (or `apiOverride`), whether that model is classified `image` or not. A custom provider SHALL keep its configured `api` and the base URL derived from it. In both cases image entries carry their own model-level API and base URL. Image entries SHALL NOT cause a provider to be skipped that 0.6.0 registered. It SHALL be registered as an image model with output `image` and the catalogue's input modalities, defaulting to `text` and `image`. It SHALL NOT be registered as a chat model. Selection SHALL be decided before classification, using the same explicit lists, `manual` marks, `include` and `exclude` patterns as for chat models. A provider that selects only image models SHALL still be registered.
 
 #### Scenario: Listed in the legacy models list
 - **WHEN** `builtinProviders.openai.models` lists `gpt-6.2-sol` and `gpt-image-2.6`, and the proxy serves both
@@ -73,15 +73,23 @@ Generating with a registered image model SHALL send exactly one request to the p
 - **THEN** the proxy receives `/images/edits` carrying that image, and the result has `stopReason: "stop"` and an image block
 
 ### Requirement: Image errors are results, not exceptions
-An HTTP error, a redirect, a response that is not JSON or carries no image data, a network failure or an unreadable key SHALL produce a result with `stopReason: "error"` and an `errorMessage`. Whenever a response was received, the message SHALL include its HTTP status, and when it has a body, at most 500 characters of it. An aborted request SHALL produce `stopReason: "aborted"`. No part of the key SHALL appear in the message: the key is removed from the whole quoted text, in raw, JSON-escaped and URL-encoded form, before the text is clipped, and any remaining run of 8 or more consecutive key characters is masked.
+An HTTP error, a redirect, a response that is unreadable, not JSON or carries no usable image data, a network failure or an unreadable or malformed key SHALL produce a fulfilled result with `stopReason: "error"` and an `errorMessage`; generation SHALL NOT throw. An aborted request SHALL produce `stopReason: "aborted"`. The `errorMessage` SHALL be fixed text and SHALL NOT contain any part of the response body or of an exception message. Whenever a response was received, the message SHALL start with `HTTP <status>`. For an HTTP error with a JSON body, the message MAY add the body's `error.type` and `error.code`, each only when it matches `^[A-Za-z0-9_.-]{1,64}$` and contains no part of the key. A response with a malformed payload, such as `{"data":[null]}`, SHALL be treated as a response without image data.
 
 #### Scenario: Proxy rejects the request
 - **WHEN** the proxy answers 400 with a JSON error body
 - **THEN** the result is `stopReason: "error"` with an `errorMessage` that starts with `HTTP 400` and no image blocks
 
-#### Scenario: Key at the clip boundary
-- **WHEN** an error body holds the key, raw or JSON-escaped, starting just before character 500
-- **THEN** the `errorMessage` contains no run of 8 key characters and not the key's first characters
+#### Scenario: Encoded key in the body
+- **WHEN** an error body or an image-less 200 body holds the key JSON-escaped with `\u003c`/`\u0026`/`\u003e` or percent-encoded in lowercase
+- **THEN** the `errorMessage` is `HTTP <status>` plus allowlisted codes only, and neither the key nor any other text of the body can be recovered from it
+
+#### Scenario: Malformed payload
+- **WHEN** the proxy answers 200 with `{"data":[null]}`
+- **THEN** the result is `stopReason: "error"` with empty output and an `errorMessage` that starts with `HTTP 200`
+
+#### Scenario: Malformed key
+- **WHEN** the configured key holds a lone UTF-16 surrogate and the request or its answer fails
+- **THEN** generation returns a result with `stopReason: "error"` instead of throwing
 
 #### Scenario: Redirect
 - **WHEN** the proxy answers 307 with a `Location` header
