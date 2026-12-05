@@ -211,9 +211,9 @@ export const CASES: Array<{ name: string; cfg: ProxyConfig; discovery: Discovery
 ];
 
 /** Apply every case in order through one recording fake `pi`. */
-export async function recordAll(): Promise<CaseResult[]> {
+export async function recordAll(cases: typeof CASES = CASES): Promise<CaseResult[]> {
 	const out: CaseResult[] = [];
-	for (const c of CASES) {
+	for (const c of cases) {
 		const calls: Call[] = [];
 		const pi = {
 			registerProvider(name: string, config: unknown) {

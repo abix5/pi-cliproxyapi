@@ -302,4 +302,48 @@ await test("a long typed rule keeps its caret and status visible", () => {
 	const line = t.text().split("\n").find((l) => l.includes("▏"))!;
 	assert.match(line, /x▏ +✗ max 128 chars|x▏ +0 matches/, line);
 });
+await test("an image row carries the img marker and Space toggles its hand mark like a chat row", () => {
+	const f = fixture();
+	f.discovery.builtinProviders[1]!.models.push(...ids("gpt-image-2.6"));
+	f.cfg.builtinProviders.openai = { include: ["gpt-image-*"] };
+	const t = models(f);
+	const before = structuredClone(f.cfg);
+	assert.match(t.text(), /● gpt-image-2\.6 +img  ⊕ gpt-image-\*/, "marker, then the unchanged rule cause");
+	assert.match(t.text(), /○ gpt-6-luna *│?$/m, "chat rows carry no marker");
+	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-image-2.6" });
+	t.key(" ");
+	assert.deepEqual(f.cfg.builtinProviders.openai!.manual, { "gpt-image-2.6": "on" });
+	assert.match(t.text(), /❯ ◉ gpt-image-2\.6 +img  ⊕ gpt-image-\*/);
+	t.key(" ");
+	assert.deepEqual(f.cfg, before, "second press removes the mark byte-for-byte");
+	// A rule preview highlights the image row like any other.
+	t.key("+", "g", "p", "t", "-", "i", "*");
+	assert.match(t.v.render(80, 24).map(plain).join("\n"), /▌ ● gpt-image-2\.6/);
+	t.key("\x1b");
+	// An override turns the marker off.
+	f.cfg.overrides = { "gpt-image-2.6": { type: "chat" } };
+	assert.doesNotMatch(t.text(), /gpt-image-2\.6 +img/);
+});
+await test("a custom group's explicit id served only by a built-in provider takes the marker from that entry", () => {
+	const f = fixture();
+	f.cfg.builtinProviders = { openai: {} };
+	f.discovery.builtinProviders = [
+		{
+			name: "openai",
+			api: "openai-completions",
+			models: [
+				{ ...ids("opaque-paint")[0]!, type: "image" },
+				{ ...ids("gpt-image-2.6")[0]!, type: "chat" },
+			],
+		},
+	];
+	f.cfg.customProviders = {
+		"corp-x": { api: "openai-completions", models: [{ id: "opaque-paint" }, { id: "gpt-image-2.6" }] },
+	};
+	const t = models(f);
+	const s = t.v.render(80, 30).map(plain).join("\n");
+	const custom = s.slice(s.indexOf("corp-x"));
+	assert.match(custom, /opaque-paint +img/, custom);
+	assert.doesNotMatch(custom, /gpt-image-2\.6 +img/, custom);
+});
 done("hub-models-ui");

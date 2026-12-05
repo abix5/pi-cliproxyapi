@@ -46,6 +46,8 @@ export function causeOf(
 	cfg: ProxyConfig,
 	p: ProviderEntry,
 	row: SelectionRow,
+	/** Image models carry a dim `img` tag ahead of the cause. */
+	image = false,
 ): string {
 	const parts: string[] = [];
 	const gate = blocked(cfg, p, row);
@@ -79,5 +81,6 @@ export function causeOf(
 	// explains the row (hand-only, or a mark the proxy/gate ignores).
 	if (mark !== "follow" && (!parts.length || !row.on))
 		parts.unshift(theme.fg("dim", "manual"));
+	if (image) parts.unshift(theme.fg("dim", "img"));
 	return parts.join("  ");
 }

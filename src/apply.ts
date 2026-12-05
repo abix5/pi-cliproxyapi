@@ -28,6 +28,44 @@ import { migrateAliases } from "./alias-migration.ts";
 import { historyDirectory, hydrateBindings } from "./alias-history.ts";
 import { reconcilePicker } from "./local-picker.ts";
 import { resolveSelection, type SelectionRow } from "./model-filter.ts";
+import { catalogueEntry, classifyServed, generateImages, IMAGE_API } from "./image-models.ts";
+
+type Cost = { input: number; output: number; cacheRead: number; cacheWrite: number };
+
+/**
+ * A Pi image-model entry (`ProviderImageModelConfig` in Pi >= 1.x). It lives
+ * in the provider's `models` next to the chat entries, with its own API and
+ * base URL; the provider's `images` supplies the implementation.
+ */
+function imageEntry(
+	id: string,
+	name: string,
+	input: ("text" | "image")[] | undefined,
+	cost: Cost,
+	endpoint: string,
+): ProviderModelConfig {
+	const entry = {
+		type: "image" as const,
+		id,
+		name,
+		api: IMAGE_API,
+		baseUrl: baseUrlFor("openai-responses", endpoint),
+		input: input ?? ["text", "image"],
+		output: ["image"],
+		cost,
+	};
+	// SAFETY: matches Pi >= 1.x `ProviderImageModelConfig`, a member of its
+	// `ProviderModelConfig` union; the pinned 0.76 types only know chat entries.
+	return entry as unknown as ProviderModelConfig;
+}
+
+/** Chat entries, then image entries; `images` only when there are image entries. */
+function withImages(config: ProviderConfig, images: ProviderModelConfig[]): ProviderConfig {
+	if (images.length === 0) return config;
+	const out = { ...config, models: [...(config.models ?? []), ...images], images: { [IMAGE_API]: { generateImages } } };
+	// SAFETY: `images` is Pi >= 1.x `ProviderConfig.images`, absent from the pinned 0.76 types.
+	return out as ProviderConfig;
+}
 
 /** Pattern-selected ids of the previous apply, per provider, to log new ones. */
 let lastPatternSelected = new Map<string, Set<string>>();
@@ -147,6 +185,7 @@ export async function applyAll(
 				cacheWrite: number;
 			};
 			input?: ("text" | "image")[];
+			type?: "chat" | "image";
 		}>
 	>();
 	for (const p of discovery.builtinProviders) {
@@ -160,6 +199,7 @@ export async function applyAll(
 				maxTokens: m.maxTokens,
 				cost: m.cost,
 				input: m.input,
+				type: m.type,
 			})),
 		);
 	}
@@ -275,6 +315,13 @@ export async function applyAll(
 			});
 			continue;
 		}
+		// Selection is decided; classification only decides each model's shape.
+		const ref = { kind: "builtin", name } as const;
+		const isImage = (id: string) => classifyServed(discovery, ref, id, cfg.overrides) === "image";
+		const chatSelected = selected.filter((m) => !isImage(m.id));
+		const imageSelected = selected.filter((m) => isImage(m.id));
+		// The provider route is 0.6.0's: the first selected model's API, image
+		// or not. Image entries carry their own model-level api and baseUrl.
 		const api: Api = (p.apiOverride ?? selected[0]!.api) as Api;
 		if (!ALLOWED_APIS.has(api)) {
 			report.skipped.push({
@@ -283,7 +330,7 @@ export async function applyAll(
 			});
 			continue;
 		}
-		const modelDefs: ProviderModelConfig[] = selected.map((m) => {
+		const modelDefs: ProviderModelConfig[] = chatSelected.map((m) => {
 			const ov = cfg.overrides[m.id] ?? {};
 			const base: ProviderModelConfig = {
 				id: m.id,
@@ -303,6 +350,16 @@ export async function applyAll(
 			if (m.thinkingLevelMap) base.thinkingLevelMap = m.thinkingLevelMap;
 			return base;
 		});
+		const imageDefs = imageSelected.map((m) => {
+			const ov = cfg.overrides[m.id] ?? {};
+			return imageEntry(
+				m.id,
+				typeof ov.name === "string" ? ov.name : m.name,
+				catalogueEntry(discovery, ref, m.id)?.input,
+				ov.cost ?? m.cost,
+				cfg.proxy.endpoint,
+			);
+		});
 		const providerConfig: ProviderConfig = {
 			name,
 			baseUrl: baseUrlFor(api, cfg.proxy.endpoint),
@@ -311,7 +368,8 @@ export async function applyAll(
 			api,
 			models: modelDefs,
 		};
-		pi.registerProvider(name, providerConfig);
+		pi.registerProvider(name, withImages(providerConfig, imageDefs));
+		// Chat models only: image models are never alias or picker targets.
 		const builtinUpstream = upstreamForBuiltin(name);
 		registeredModels.set(name, {
 			baseUrl: providerConfig.baseUrl as string,
@@ -321,7 +379,7 @@ export async function applyAll(
 		});
 		report.registered.push({
 			provider: name,
-			modelCount: modelDefs.length,
+			modelCount: modelDefs.length + imageDefs.length,
 			api,
 		});
 	}
@@ -356,7 +414,19 @@ export async function applyAll(
 			});
 			continue;
 		}
-		const modelDefs: ProviderModelConfig[] = present.map((m) => {
+		const ref = { kind: "custom", name } as const;
+		const isImage = (id: string) => classifyServed(discovery, ref, id, cfg.overrides) === "image";
+		const imageDefs = present.filter((m) => isImage(m.id)).map((m) => {
+			const served = catalogueEntry(discovery, ref, m.id);
+			return imageEntry(
+				m.id,
+				m.name ?? served?.name ?? m.id,
+				m.input ?? served?.input,
+				m.cost ?? served?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				cfg.proxy.endpoint,
+			);
+		});
+		const modelDefs: ProviderModelConfig[] = present.filter((m) => !isImage(m.id)).map((m) => {
 			const fromPool = proxyCustomById.get(m.id);
 			const base = modelDefaults(m.id);
 			const ov = cfg.overrides[m.id] ?? {};
@@ -399,7 +469,8 @@ export async function applyAll(
 			api: c.api,
 			models: modelDefs,
 		};
-		pi.registerProvider(name, providerConfig);
+		pi.registerProvider(name, withImages(providerConfig, imageDefs));
+		// Chat models only: image models are never alias or picker targets.
 		registeredModels.set(name, {
 			baseUrl: providerConfig.baseUrl as string,
 			api: c.api,
@@ -415,7 +486,7 @@ export async function applyAll(
 		});
 		report.registered.push({
 			provider: name,
-			modelCount: modelDefs.length,
+			modelCount: modelDefs.length + imageDefs.length,
 			api: c.api,
 		});
 	}

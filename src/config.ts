@@ -134,6 +134,12 @@ export interface CustomProviderModelConfig {
 	};
 }
 
+/**
+ * Per-model override. `type` reclassifies a model as chat or image; any other
+ * value is ignored. Overrides are passed through on load and save unchanged.
+ */
+export type ModelOverride = Partial<CustomProviderModelConfig> & { type?: unknown };
+
 export interface CustomProviderConfig extends ModelFilterConfig {
 	api: Api;
 	models: CustomProviderModelConfig[];
@@ -201,7 +207,7 @@ export interface ProxyConfig {
 	builtinProviders: Record<string, BuiltinProviderConfig>;
 	customProviders: Record<string, CustomProviderConfig>;
 	discoveryExcludes: string[];
-	overrides: Record<string, Partial<CustomProviderModelConfig>>;
+	overrides: Record<string, ModelOverride>;
 	refreshIntervalMinutes: number;
 	usageCacheTtlMs: number;
 }
@@ -401,10 +407,7 @@ function normalizeConfig(raw: unknown): ProxyConfig {
 		);
 	}
 	if (r.overrides && typeof r.overrides === "object") {
-		merged.overrides = r.overrides as Record<
-			string,
-			Partial<CustomProviderModelConfig>
-		>;
+		merged.overrides = r.overrides as Record<string, ModelOverride>;
 	}
 	if (typeof r.refreshIntervalMinutes === "number")
 		merged.refreshIntervalMinutes = r.refreshIntervalMinutes;

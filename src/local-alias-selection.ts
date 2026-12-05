@@ -4,6 +4,7 @@ import type { Discovery } from './fetch-models.ts';
 import type { Selection, SelectionRow } from './model-filter.ts';
 import { globMatch } from './model-filter.ts';
 import { apiCompatible } from './apis.ts';
+import { classifyServed } from './image-models.ts';
 
 export interface RetainedModel { provider: string; id: string; alias?: string }
 export interface AliasResolution {
@@ -56,6 +57,7 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 		const excludes = (custom ? cfg.customProviders[provider] : cfg.builtinProviders[provider])?.exclude ?? [];
 		const available = (id:string) => !custom || !owners.has(id) || owners.get(id)===provider;
 		const indexed = new Map(rows.map(r=>[r.id,r]));
+		const isImage = (id:string) => classifyServed(d,{kind:custom?'custom':'builtin',name:provider},id,cfg.overrides)==='image';
 		if (custom && !s.customUnsupportedApi.has(provider)) for (const row of rows) {
 			if (!available(row.id) && row.reason!=='api-mismatch' && row.reason!=='not-on-proxy') Object.assign(row,{on:false,reason:'other-group',by:owners.get(row.id)});
 			else if (row.on) owners.set(row.id,provider);
@@ -72,6 +74,8 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 			const r=resolveAlias(def,candidates,excludes,available);
 			if (!custom && cfg.builtinProviders[provider]?.enabled===false) { r.status='provider off'; delete r.target; }
 			else if (s.builtinUnsupportedApi.has(provider) || (custom && s.customUnsupportedApi.has(provider))) { r.status='unavailable'; delete r.target; }
+			// Image models are never alias targets: the alias stays unresolved.
+			else if (r.target && isImage(r.target)) { r.status='unavailable'; delete r.target; }
 			s.aliases.set(def.name,r);
 			if (r.target) claim(r.target,'alias',def.name);
 			for (const id of r.matches) {
