@@ -302,4 +302,26 @@ await test("a long typed rule keeps its caret and status visible", () => {
 	const line = t.text().split("\n").find((l) => l.includes("▏"))!;
 	assert.match(line, /x▏ +✗ max 128 chars|x▏ +0 matches/, line);
 });
+await test("an image row carries the img marker and Space toggles its hand mark like a chat row", () => {
+	const f = fixture();
+	f.discovery.builtinProviders[1]!.models.push(...ids("gpt-image-2.6"));
+	f.cfg.builtinProviders.openai = { include: ["gpt-image-*"] };
+	const t = models(f);
+	const before = structuredClone(f.cfg);
+	assert.match(t.text(), /● gpt-image-2\.6 +img  ⊕ gpt-image-\*/, "marker, then the unchanged rule cause");
+	assert.match(t.text(), /○ gpt-6-luna *│?$/m, "chat rows carry no marker");
+	t.v.focusItem({ provider: "openai", block: "model", id: "gpt-image-2.6" });
+	t.key(" ");
+	assert.deepEqual(f.cfg.builtinProviders.openai!.manual, { "gpt-image-2.6": "on" });
+	assert.match(t.text(), /❯ ◉ gpt-image-2\.6 +img  ⊕ gpt-image-\*/);
+	t.key(" ");
+	assert.deepEqual(f.cfg, before, "second press removes the mark byte-for-byte");
+	// A rule preview highlights the image row like any other.
+	t.key("+", "g", "p", "t", "-", "i", "*");
+	assert.match(t.v.render(80, 24).map(plain).join("\n"), /▌ ● gpt-image-2\.6/);
+	t.key("\x1b");
+	// An override turns the marker off.
+	f.cfg.overrides = { "gpt-image-2.6": { type: "chat" } };
+	assert.doesNotMatch(t.text(), /gpt-image-2\.6 +img/);
+});
 done("hub-models-ui");

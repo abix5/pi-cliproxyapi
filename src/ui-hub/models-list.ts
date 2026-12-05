@@ -11,6 +11,7 @@ import {
 import { buildCatalog } from "../ui-picker/catalog.ts";
 import { ALLOWED_APIS, apiCompatible } from "../apis.ts";
 import { collectProviders } from "../ui-picker/providers.ts";
+import { classifyModel } from "../image-models.ts";
 import type { ProviderEntry } from "../ui-picker/types.ts";
 import type { Rule } from "./models-rule.ts";
 
@@ -83,6 +84,15 @@ export interface ListOptions {
 	/** Rule being typed and the draft with it staged, if valid. */
 	draft?: RuleDraft;
 	staged?: ProxyConfig;
+}
+
+/** True when the row's model is classified as an image model (same rule as apply). */
+export function isImageRow(cfg: ProxyConfig, d: Discovery, p: ProviderEntry, id: string): boolean {
+	const bridgeType =
+		p.kind === "custom"
+			? d.customPool.find((m) => m.id === id)?.type
+			: d.builtinProviders.find((b) => b.name === p.name)?.models.find((m) => m.id === id)?.type;
+	return classifyModel(id, bridgeType, cfg.overrides[id]?.type) === "image";
 }
 
 export function candidatesOf(cfg: ProxyConfig, d: Discovery, p: ProviderEntry) {

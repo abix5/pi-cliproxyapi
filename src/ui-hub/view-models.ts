@@ -16,6 +16,7 @@ import {
 	blocked,
 	candidatesOf,
 	focusable,
+	isImageRow,
 	itemKey,
 	markOf,
 	modelsList,
@@ -187,7 +188,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 			text =
 				` ${mark} ${stateIcon(theme, row.on, markOf(cfg, l.p, row.id) !== "follow")} ` +
 				pad(id, idW) +
-				causeOf(theme, cfg, l.p, row);
+				causeOf(theme, cfg, l.p, row, isImageRow(cfg, getDiscovery(), l.p, row.id));
 		} else if (l.block === "divider")
 			text = `    ${theme.fg("dim", `╶${"─".repeat(Math.max(0, w - 6))}`)}`;
 		else text = `     ${theme.fg("dim", l.text ?? "")}`;
@@ -218,7 +219,7 @@ export function buildModelsView(deps: ModelsViewDeps): ModelsView {
 		// A cause cut at the right edge is spelled out in full below the list.
 		const f = current();
 		if (!draft && f?.row) {
-			const cause = causeOf(theme, cfg, f.p, f.row);
+			const cause = causeOf(theme, cfg, f.p, f.row, isImageRow(cfg, getDiscovery(), f.p, f.row.id));
 			if (5 + idW + visibleWidth(cause) > width)
 				tail.unshift(
 					...wrapTextWithAnsi(`${f.row.id}  ${cause}`, width - 2).map(

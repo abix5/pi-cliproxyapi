@@ -16,7 +16,7 @@
 
 ## 4. Hub
 
-- [ ] 4.1 Render the image marker on image rows in the Models tab, with hand marks and rule preview unchanged. Verify with a `tests/hub-models-ui.test.ts` case asserting the marker and the Space toggle on an image row.
+- [x] 4.1 Render the image marker on image rows in the Models tab, with hand marks and rule preview unchanged. Verify with a `tests/hub-models-ui.test.ts` case asserting the marker and the Space toggle on an image row.
 
 ## 5. Docs and release prep
 
