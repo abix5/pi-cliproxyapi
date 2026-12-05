@@ -8,7 +8,7 @@ Makes the image-generation models served by the proxy usable through Pi's image-
 
 ### Requirement: Catalogue models are classified as chat or image
 Every served model id SHALL be classified as `chat` or `image` before registration. The first applicable source SHALL decide:
-1. a per-model type field of `image` or `chat` in the bridge catalogue entry;
+1. a per-model type field of `image` or `chat` in the model's bridge catalogue entry. That entry is the provider's own entry (its built-in list, or the custom pool for a custom group). For an id the provider's own catalogue does not list, such as an id a custom group lists explicitly that only a built-in provider serves, it is the entry under which the proxy serves the id. The same entry supplies the image model's input modalities, and apply, the alias resolver and the hub marker SHALL use the same entry;
 2. an `overrides[<id>].type` of `"image"` or `"chat"` in the user config;
 3. the built-in id rule: an id SHALL be `image` when, case-insensitively, it starts with `gpt-image`, `dall-e` or `imagen`, or it contains `image` as a whole dash-separated segment.
 
@@ -30,8 +30,12 @@ Every other id SHALL be `chat`. An unknown value in the bridge field or in `over
 - **WHEN** a catalogue entry for `gpt-image-2.6` carries type `chat` and the config has no override for it
 - **THEN** that id is classified `chat`
 
+#### Scenario: Explicit custom id served by a built-in provider
+- **WHEN** a custom group lists `opaque-paint` explicitly, the custom pool does not list it, and the built-in `openai` entry for it carries type `image` and input `["text"]`
+- **THEN** `opaque-paint` is classified `image` in that custom group too, is registered there with input `["text"]`, and its hub row carries the image marker
+
 ### Requirement: Image models are registered as Pi image models
-A selected model classified `image` SHALL be registered under the same Pi provider and the same id it would have had as a chat model. It SHALL be registered as an image model with output `image` and the catalogue's input modalities, defaulting to `text` and `image`. It SHALL NOT be registered as a chat model. Selection SHALL be decided before classification, using the same explicit lists, `manual` marks, `include` and `exclude` patterns as for chat models. A provider that selects only image models SHALL still be registered.
+A selected model classified `image` SHALL be registered under the same Pi provider and the same id it would have had as a chat model. The provider-level API and base URL, and with them the route of every chat model of the provider, SHALL be computed as in 0.6.0 from the first selected model (or `apiOverride`), whether that model is classified `image` or not; image entries carry their own model-level API and base URL. Image entries SHALL NOT cause a provider to be skipped that 0.6.0 registered. It SHALL be registered as an image model with output `image` and the catalogue's input modalities, defaulting to `text` and `image`. It SHALL NOT be registered as a chat model. Selection SHALL be decided before classification, using the same explicit lists, `manual` marks, `include` and `exclude` patterns as for chat models. A provider that selects only image models SHALL still be registered.
 
 #### Scenario: Listed in the legacy models list
 - **WHEN** `builtinProviders.openai.models` lists `gpt-6.2-sol` and `gpt-image-2.6`, and the proxy serves both
@@ -41,31 +45,47 @@ A selected model classified `image` SHALL be registered under the same Pi provid
 - **WHEN** the openai provider has `include: ["gpt-image-*"]` and the proxy starts serving `gpt-image-2.7`
 - **THEN** after the next catalogue apply `openai/gpt-image-2.7` is available as an image model without a config edit
 
+#### Scenario: Image model listed first
+- **WHEN** a built-in provider's list starts with an image model whose catalogue API differs from that of the chat model listed after it
+- **THEN** the chat model is registered with the same API and the provider with the same base URL as when the first model is a chat model
+
 #### Scenario: Excluded
 - **WHEN** the openai provider has `exclude: ["gpt-image-1*"]`
 - **THEN** `gpt-image-1.5` is registered neither as an image model nor as a chat model
 
 ### Requirement: Image generation goes through the proxy
-Generating with a registered image model SHALL send one request to the proxy endpoint with the configured proxy key:
+Generating with a registered image model SHALL send exactly one request to the proxy endpoint with the configured proxy key, and SHALL NOT follow redirects:
 - When the input holds only text, it SHALL post the joined text as the prompt to `/images/generations`.
 - When the input holds at least one image block, it SHALL post the prompt and every image to `/images/edits`.
 
-`aspectRatio` SHALL map to `1024x1024` for a square ratio, to `1536x1024` for a wider ratio and to `1024x1536` for a taller ratio. Without `aspectRatio`, the size SHALL be `auto`. `size` values `1K`, `2K` and `4K` SHALL map to quality `low`, `medium` and `high`. Any other `size` SHALL send no quality. Every returned image SHALL be an image block with the response's output format as MIME type, PNG by default.
+`aspectRatio` SHALL map to `1024x1024` for a square ratio, to `1536x1024` for a wider ratio and to `1024x1536` for a taller ratio. Without `aspectRatio`, or when it is not exactly two positive finite numbers separated by one colon, the size SHALL be `auto`. `size` values `1K`, `2K` and `4K` SHALL map to quality `low`, `medium` and `high`. Any other `size`, including names of built-in object properties, SHALL send no quality. Every returned image SHALL be an image block with the response's output format as MIME type, PNG by default.
 
 #### Scenario: Text to image
 - **WHEN** a script calls `generateImages` on `openai/gpt-image-2.6` with a text prompt and `{ aspectRatio: "1:1", size: "1K" }`
 - **THEN** the proxy receives `/images/generations` with size `1024x1024` and quality `low`, and the result has `stopReason: "stop"` and at least one image block
+
+#### Scenario: Malformed hints
+- **WHEN** a script passes `{ aspectRatio: "1:1:0", size: "constructor" }`
+- **THEN** the proxy receives size `auto` and no quality
 
 #### Scenario: Edit with a reference image
 - **WHEN** the input holds a text block and an image block
 - **THEN** the proxy receives `/images/edits` carrying that image, and the result has `stopReason: "stop"` and an image block
 
 ### Requirement: Image errors are results, not exceptions
-An HTTP error, a response without image data, a network failure or an unreadable key SHALL produce a result with `stopReason: "error"` and an `errorMessage`. The message SHALL include the HTTP status and at most 500 characters of the response body when one exists. An aborted request SHALL produce `stopReason: "aborted"`. The key SHALL never appear in the message.
+An HTTP error, a redirect, a response that is not JSON or carries no image data, a network failure or an unreadable key SHALL produce a result with `stopReason: "error"` and an `errorMessage`. Whenever a response was received, the message SHALL include its HTTP status, and when it has a body, at most 500 characters of it. An aborted request SHALL produce `stopReason: "aborted"`. No part of the key SHALL appear in the message: the key is removed from the whole quoted text, in raw, JSON-escaped and URL-encoded form, before the text is clipped, and any remaining run of 8 or more consecutive key characters is masked.
 
 #### Scenario: Proxy rejects the request
 - **WHEN** the proxy answers 400 with a JSON error body
 - **THEN** the result is `stopReason: "error"` with an `errorMessage` that starts with `HTTP 400` and no image blocks
+
+#### Scenario: Key at the clip boundary
+- **WHEN** an error body holds the key, raw or JSON-escaped, starting just before character 500
+- **THEN** the `errorMessage` contains no run of 8 key characters and not the key's first characters
+
+#### Scenario: Redirect
+- **WHEN** the proxy answers 307 with a `Location` header
+- **THEN** the result is `stopReason: "error"` with an `errorMessage` that starts with `HTTP 307`, and the redirect target receives no request
 
 ### Requirement: Image models stay out of chat-only surfaces
 An image model SHALL NOT be a target of a local alias or of a `latest/*` alias, and SHALL NOT be added to any picker group. An alias whose resolved target is classified `image` SHALL be treated as unresolved.

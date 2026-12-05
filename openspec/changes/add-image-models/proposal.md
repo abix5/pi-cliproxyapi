@@ -25,6 +25,7 @@ The proxy serves image-generation models (`gpt-image-1.5`, `gpt-image-2.5*`, `gp
 ## Impact
 
 - Code: `src/apply.ts` (split chat and image registration), `src/fetch-models.ts` (optional type field), `src/config.ts` (`overrides[id].type`), a new image-API module, `src/aliases.ts` / `src/local-picker.ts` (chat-only targets), the hub Models row rendering.
+- Pi version: image models need Pi 1.7 or later (the version verified). README and release notes say so.
 - Pi API used: `ProviderConfig.images`, `ProviderImageModelConfig` (`type: "image"`, `output`), image results per `@earendil-works/pi-ai` `AssistantImages`.
 - Bridge: no change required. An optional `type` field is honoured if a future v2 catalogue sends it.
 - Users: `openai/gpt-image-*` disappears from `/model` and appears in `models.getAvailableOfType("image")`.

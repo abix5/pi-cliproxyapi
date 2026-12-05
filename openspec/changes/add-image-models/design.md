@@ -23,9 +23,9 @@ The `/v1/models` listing and the current bridge catalogue carry no model type. T
 
 2. **Same provider, same id.** An image model is registered inside the provider it was selected under (`openai/gpt-image-2.6`), as an extra entry of the same `models` array. *Alternative:* a separate `<name>-images` provider. Rejected: model refs would change, and the provider-local filters, manual marks and hub grouping would have to be duplicated.
 
-3. **Image API id `pi-cliproxyapi-openai-images`, model-level `api` and `baseUrl`.** The provider-level `api` stays the chat API. Image entries set `api: "pi-cliproxyapi-openai-images"` and `baseUrl: baseUrlFor("openai-responses", endpoint)` (the `/v1` root). They are registered with `images: { "pi-cliproxyapi-openai-images": { generateImages } }`. The key reaches the adapter as `options.apiKey`, resolved by Pi from the provider's `apiKey`. There is no file read in the adapter. *Alternative:* reuse `openrouter-images`. Rejected: it uses the chat-completions image modality, which the proxy does not serve for these models.
+3. **Image API id `pi-cliproxyapi-openai-images`, model-level `api` and `baseUrl`.** The provider-level `api` and `baseUrl` are computed exactly as in 0.6.0 from the first selected model, image or not, so every chat route stays unchanged when an image model comes first. (Review fix: an earlier draft took the first *chat* model's API, which could move the surviving chat models to another API and URL.) Image entries set `api: "pi-cliproxyapi-openai-images"` and `baseUrl: baseUrlFor("openai-responses", endpoint)` (the `/v1` root). They are registered with `images: { "pi-cliproxyapi-openai-images": { generateImages } }`. The key reaches the adapter as `options.apiKey`, resolved by Pi from the provider's `apiKey`. There is no file read in the adapter. *Alternative:* reuse `openrouter-images`. Rejected: it uses the chat-completions image modality, which the proxy does not serve for these models.
 
-4. **Option mapping.** `aspectRatio` maps to `1024x1024` / `1536x1024` / `1024x1536` by comparing width with height, and to `auto` when absent or unparsable. `size` `1K|2K|4K` maps to `quality` `low|medium|high`. OpenAI image models accept only these three sizes. Pi forbids pixel sizes in `size`, so quality is the only meaningful resolution knob. Edits send multipart `image[]` parts named by MIME type.
+4. **Option mapping.** `aspectRatio` maps to `1024x1024` / `1536x1024` / `1024x1536` by comparing width with height, and to `auto` unless it is exactly two positive finite numbers. Quality comes from a `switch`, so property names such as `constructor` give no quality. Both requests use `redirect: "manual"`; a 3xx answer is an error result with its status, so exactly one request is sent and the key never goes to a redirect target. Error text quotes the body (or exception) only after removing the key from the whole text in raw, JSON-escaped and URL-encoded form and masking any remaining run of 8+ key characters; only then is it clipped to 500 characters. `size` `1K|2K|4K` maps to `quality` `low|medium|high`. OpenAI image models accept only these three sizes. Pi forbids pixel sizes in `size`, so quality is the only meaningful resolution knob. Edits send multipart `image[]` parts named by MIME type.
 
 5. **Chat-only consumers filter by type.** The `RegisteredProvider` map that feeds `buildAliasProvider` and `reconcilePicker` keeps only chat entries. Image entries are registered with Pi but never enter that map. The alias resolver then sees an image target as absent, so the existing unresolved path handles it without a new branch.
 
@@ -33,11 +33,14 @@ The `/v1/models` listing and the current bridge catalogue carry no model type. T
 
 7. **Backcompat golden.** `tests/apply-backcompat.golden.json` contains no image ids, so it stays byte-identical. A new golden case covers a listed image id.
 
+8. **One catalogue lookup.** `catalogueEntry(discovery, provider, id)` in `src/image-models.ts` returns the provider's own entry, else the entry the proxy serves the id under (an explicit custom-group id that only a built-in provider lists). Classification, the image entry's input and the hub marker all read it, so a custom group and the built-in provider agree on such an id.
+
 ## Risks / Trade-offs
 
 - [An id rule misclassifies a future chat model that has an `image` segment] → `overrides[id].type: "chat"` fixes it without a release. The hub marker makes the misclassification visible.
 - [The proxy ignores `size` for some models; it was observed returning 1536x1024 for a 1024x1024 request] → documented as provider behaviour. The spec asserts only what is sent.
 - [A user's session was on `openai/gpt-image-*` as a chat model] → it never worked as chat, so nothing real is lost. Release notes mention the move.
+- [Pi older than 1.7 has no image-model registry; on 0.76 an image entry lands in the chat registry with no transport] → README and the 0.7.0 notes state that image models need Pi 1.7 or later. No runtime host detection, and the wildcard peer dependencies stay as they are.
 - [Pi changes the `images` registration contract] → typecheck against `@earendil-works/pi-coding-agent` types, plus a headless child test that lists and calls an image model.
 
 ## Migration Plan
