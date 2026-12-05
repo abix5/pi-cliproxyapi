@@ -24,4 +24,4 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Run `npm run typecheck` and `npm test`, and run `npm run check:child` with a headless child that loads the worktree. In that child, `models.getAvailableOfType("image")` must list `openai/gpt-image-2.6` and one real `generateImages` call through the live proxy must return `stopReason: "stop"` with an image. Verify that `/model` (or `--list-models gpt-image`) shows no `gpt-image` chat entry.
+- [x] 6.1 Run `npm run typecheck` and `npm test`, and run `npm run check:child` with a headless child that loads the worktree. In that child, `models.getAvailableOfType("image")` must list `openai/gpt-image-2.6` and one real `generateImages` call through the live proxy must return `stopReason: "stop"` with an image. Verify that `/model` (or `--list-models gpt-image`) shows no `gpt-image` chat entry.
