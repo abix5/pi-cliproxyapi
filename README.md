@@ -358,9 +358,12 @@ Text-only input calls the proxy's `/images/generations`; input with images
 calls `/images/edits`. `aspectRatio` maps to `1024x1024`, `1536x1024` (wider)
 or `1024x1536` (taller), and to `auto` when absent. `size` `1K` / `2K` / `4K` maps
 to quality `low` / `medium` / `high`; a malformed value sends `auto` or no quality.
-Redirects are not followed. Errors come back as `stopReason: "error"` with the
-HTTP status and at most 500 characters of the response, with every trace of the
-proxy key removed, not as exceptions. In a codemode script:
+Redirects are not followed. Errors come back as `stopReason: "error"`, never as
+exceptions, with fixed messages only: `HTTP <status>` plus the proxy's
+`error.type` / `error.code` when they are short codes (e.g.
+`HTTP 400: type=invalid_request_error code=invalid_size`), or a category such as
+`Request failed`. The response body and exception text are never echoed, so the
+key cannot leak through an error. In a codemode script:
 
 ```js
 const ids = (await models.getAvailableOfType("image", "openai")).map((m) => m.id);
