@@ -191,6 +191,37 @@ await test("Custom group: image ids from the pool become image models with pool 
 	assert.equal(typeof p?.images?.[IMAGE_API]?.generateImages, "function");
 });
 
+await test("Custom group listing ids served only by a built-in provider uses their catalogue entry", async () => {
+	// opaque-paint: bridge says image (id rule would say chat), input text only.
+	// gpt-image-2.6: bridge says chat (id rule would say image).
+	const d = catalogue([]);
+	d.builtinProviders[0]!.models.push(
+		entry("opaque-paint", { type: "image", input: ["text"], name: "Opaque Paint" }),
+		entry("gpt-image-2.6", { type: "chat" }),
+		entry("gpt-6.2-sol"),
+	);
+	d.upstreamTotal = 3;
+	const cfg = config(
+		{ models: ["opaque-paint", "gpt-image-2.6"] },
+		{
+			customProviders: {
+				"corp-x": { api: "openai-completions", models: [{ id: "opaque-paint" }, { id: "gpt-image-2.6" }, { id: "gpt-6.2-sol" }] },
+			},
+		} as Partial<ProxyConfig>,
+	);
+	const { pi, providers } = fakePi();
+	await applyAll(pi as never, cfg, d, { fetchedAt: 1 });
+	for (const name of ["openai", "corp-x"]) {
+		const p = providers.get(name);
+		assert.deepEqual(imageIds(p), ["opaque-paint"], `${name} image ids`);
+		assert.ok(chatIds(p).includes("gpt-image-2.6"), `${name}: bridge chat stays chat`);
+		const img = p!.models.find((m) => m.id === "opaque-paint")!;
+		assert.deepEqual(img.input, ["text"], `${name}: catalogue input kept`);
+		assert.equal(img.name, "Opaque Paint", `${name}: catalogue name`);
+	}
+	assert.deepEqual(chatIds(providers.get("corp-x")), ["gpt-image-2.6", "gpt-6.2-sol"]);
+});
+
 await test("Image-first provider: chat route is 0.6.0's, from the first selected model", async () => {
 	// pi-ai routes github-copilot's claude-haiku-4.5 over anthropic-messages and
 	// gpt-5-mini over openai-responses: the first selected model picks the route.

@@ -28,7 +28,7 @@ import { migrateAliases } from "./alias-migration.ts";
 import { historyDirectory, hydrateBindings } from "./alias-history.ts";
 import { reconcilePicker } from "./local-picker.ts";
 import { resolveSelection, type SelectionRow } from "./model-filter.ts";
-import { classifyModel, generateImages, IMAGE_API } from "./image-models.ts";
+import { catalogueEntry, classifyServed, generateImages, IMAGE_API } from "./image-models.ts";
 
 type Cost = { input: number; output: number; cacheRead: number; cacheWrite: number };
 
@@ -316,8 +316,8 @@ export async function applyAll(
 			continue;
 		}
 		// Selection is decided; classification only decides each model's shape.
-		const isImage = (id: string) =>
-			classifyModel(id, proxyById.get(id)?.type, cfg.overrides[id]?.type) === "image";
+		const ref = { kind: "builtin", name } as const;
+		const isImage = (id: string) => classifyServed(discovery, ref, id, cfg.overrides) === "image";
 		const chatSelected = selected.filter((m) => !isImage(m.id));
 		const imageSelected = selected.filter((m) => isImage(m.id));
 		// The provider route is 0.6.0's: the first selected model's API, image
@@ -355,7 +355,7 @@ export async function applyAll(
 			return imageEntry(
 				m.id,
 				typeof ov.name === "string" ? ov.name : m.name,
-				proxyById.get(m.id)?.input,
+				catalogueEntry(discovery, ref, m.id)?.input,
 				ov.cost ?? m.cost,
 				cfg.proxy.endpoint,
 			);
@@ -414,15 +414,15 @@ export async function applyAll(
 			});
 			continue;
 		}
-		const isImage = (id: string) =>
-			classifyModel(id, proxyCustomById.get(id)?.type, cfg.overrides[id]?.type) === "image";
+		const ref = { kind: "custom", name } as const;
+		const isImage = (id: string) => classifyServed(discovery, ref, id, cfg.overrides) === "image";
 		const imageDefs = present.filter((m) => isImage(m.id)).map((m) => {
-			const fromPool = proxyCustomById.get(m.id);
+			const served = catalogueEntry(discovery, ref, m.id);
 			return imageEntry(
 				m.id,
-				m.name ?? fromPool?.name ?? m.id,
-				m.input ?? fromPool?.input,
-				m.cost ?? fromPool?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				m.name ?? served?.name ?? m.id,
+				m.input ?? served?.input,
+				m.cost ?? served?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 				cfg.proxy.endpoint,
 			);
 		});

@@ -324,4 +324,26 @@ await test("an image row carries the img marker and Space toggles its hand mark 
 	f.cfg.overrides = { "gpt-image-2.6": { type: "chat" } };
 	assert.doesNotMatch(t.text(), /gpt-image-2\.6 +img/);
 });
+await test("a custom group's explicit id served only by a built-in provider takes the marker from that entry", () => {
+	const f = fixture();
+	f.cfg.builtinProviders = { openai: {} };
+	f.discovery.builtinProviders = [
+		{
+			name: "openai",
+			api: "openai-completions",
+			models: [
+				{ ...ids("opaque-paint")[0]!, type: "image" },
+				{ ...ids("gpt-image-2.6")[0]!, type: "chat" },
+			],
+		},
+	];
+	f.cfg.customProviders = {
+		"corp-x": { api: "openai-completions", models: [{ id: "opaque-paint" }, { id: "gpt-image-2.6" }] },
+	};
+	const t = models(f);
+	const s = t.v.render(80, 30).map(plain).join("\n");
+	const custom = s.slice(s.indexOf("corp-x"));
+	assert.match(custom, /opaque-paint +img/, custom);
+	assert.doesNotMatch(custom, /gpt-image-2\.6 +img/, custom);
+});
 done("hub-models-ui");

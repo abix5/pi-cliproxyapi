@@ -1,6 +1,8 @@
 // Image-generation models served by the proxy: chat/image classification and
 // the Pi image adapter for the proxy's OpenAI-compatible images endpoints.
 
+import type { Discovery, DiscoveryModelEntry } from "./fetch-models.ts";
+
 export type ModelKind = "chat" | "image";
 
 function asKind(v: unknown): ModelKind | undefined {
@@ -20,6 +22,40 @@ export function classifyModel(id: string, bridgeType?: unknown, overrideType?: u
 	const lower = id.toLowerCase();
 	if (IMAGE_PREFIXES.some((p) => lower.startsWith(p))) return "image";
 	return lower.split("-").includes("image") ? "image" : "chat";
+}
+
+export interface ProviderRef {
+	kind: "builtin" | "custom";
+	name: string;
+}
+
+/**
+ * The catalogue entry describing a model of a provider: the provider's own
+ * entry (its built-in list, or the custom pool for a custom group), else the
+ * entry the proxy serves it under, e.g. an explicit custom-group id that only
+ * a built-in provider lists. Apply, the alias resolver and the hub all use it.
+ */
+export function catalogueEntry(d: Discovery, p: ProviderRef, id: string): DiscoveryModelEntry | undefined {
+	const own =
+		p.kind === "custom"
+			? d.customPool.find((m) => m.id === id)
+			: d.builtinProviders.find((b) => b.name === p.name)?.models.find((m) => m.id === id);
+	if (own) return own;
+	for (const b of d.builtinProviders) {
+		const served = b.models.find((m) => m.id === id);
+		if (served) return served;
+	}
+	return d.customPool.find((m) => m.id === id);
+}
+
+/** classifyModel with the catalogue type from catalogueEntry and the config override. */
+export function classifyServed(
+	d: Discovery,
+	p: ProviderRef,
+	id: string,
+	overrides: Readonly<Record<string, { type?: unknown } | undefined>> | undefined,
+): ModelKind {
+	return classifyModel(id, catalogueEntry(d, p, id)?.type, overrides?.[id]?.type);
 }
 
 // ---------------------------------------------------------------- image adapter

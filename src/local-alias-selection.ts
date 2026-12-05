@@ -4,7 +4,7 @@ import type { Discovery } from './fetch-models.ts';
 import type { Selection, SelectionRow } from './model-filter.ts';
 import { globMatch } from './model-filter.ts';
 import { apiCompatible } from './apis.ts';
-import { classifyModel } from './image-models.ts';
+import { classifyServed } from './image-models.ts';
 
 export interface RetainedModel { provider: string; id: string; alias?: string }
 export interface AliasResolution {
@@ -53,13 +53,11 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 	for (const [group, rows] of s.custom) for (const row of rows) if (row.on && row.reason==='pinned' && !explicitOwner.has(row.id)) explicitOwner.set(row.id,group);
 	const owners = new Map(explicitOwner);
 	const pool = new Map(d.customPool.map(m=>[m.id,m.api]));
-	const poolType = new Map(d.customPool.map(m=>[m.id,m.type]));
 	function visit(provider: string, rows: SelectionRow[], candidates: string[], custom: boolean) {
 		const excludes = (custom ? cfg.customProviders[provider] : cfg.builtinProviders[provider])?.exclude ?? [];
 		const available = (id:string) => !custom || !owners.has(id) || owners.get(id)===provider;
 		const indexed = new Map(rows.map(r=>[r.id,r]));
-		const bridgeType = custom ? poolType : new Map(d.builtinProviders.filter(p=>p.name===provider).flatMap(p=>p.models.map(m=>[m.id,m.type] as const)));
-		const isImage = (id:string) => classifyModel(id,bridgeType.get(id),cfg.overrides?.[id]?.type)==='image';
+		const isImage = (id:string) => classifyServed(d,{kind:custom?'custom':'builtin',name:provider},id,cfg.overrides)==='image';
 		if (custom && !s.customUnsupportedApi.has(provider)) for (const row of rows) {
 			if (!available(row.id) && row.reason!=='api-mismatch' && row.reason!=='not-on-proxy') Object.assign(row,{on:false,reason:'other-group',by:owners.get(row.id)});
 			else if (row.on) owners.set(row.id,provider);
