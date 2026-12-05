@@ -327,6 +327,10 @@ grammar. An id it removed is not a candidate, so no `include` can bring it back.
 
 ### Image models
 
+> **Requires Pi 1.7 or later** (the version this was verified with). Older Pi
+> versions have no image-model registry and would list these entries as broken
+> chat models; there is no runtime check, so update Pi first.
+
 Image-generation models served by the proxy (`gpt-image-1.5`, `gpt-image-2.5*`,
 `gpt-image-2.6*`, …) are registered as Pi **image models**, not chat models.
 They are selected like any other model, with `models`, `include`, `exclude` and
@@ -336,7 +340,7 @@ group members. An alias whose target is an image model stays unresolved.
 
 A model is an image model when the first of these says so:
 
-1. the bridge catalogue entry's `type` (`"image"` or `"chat"`);
+1. the bridge catalogue entry's `type` (`"image"` or `"chat"`): the provider's own entry, or for an id a custom group lists explicitly but the custom pool does not, the entry of the provider that serves it;
 2. `overrides[<id>].type` in the config (`"image"` or `"chat"`);
 3. the id rule: an id that starts with `gpt-image`, `dall-e` or `imagen`, or has
    `image` as a whole dash-separated segment (`gemini-2.5-flash-image`), case-insensitive.
@@ -353,8 +357,10 @@ Unknown values are ignored. Fix a misclassified id without a release:
 Text-only input calls the proxy's `/images/generations`; input with images
 calls `/images/edits`. `aspectRatio` maps to `1024x1024`, `1536x1024` (wider)
 or `1024x1536` (taller), and to `auto` when absent. `size` `1K` / `2K` / `4K` maps
-to quality `low` / `medium` / `high`. Errors come back as `stopReason: "error"`
-with the HTTP status, not as exceptions. In a codemode script:
+to quality `low` / `medium` / `high`; a malformed value sends `auto` or no quality.
+Redirects are not followed. Errors come back as `stopReason: "error"` with the
+HTTP status and at most 500 characters of the response, with every trace of the
+proxy key removed, not as exceptions. In a codemode script:
 
 ```js
 const ids = (await models.getAvailableOfType("image", "openai")).map((m) => m.id);
@@ -382,6 +388,7 @@ Open `/cliproxy-setup` (or press `3` in `/cliproxy`). First run opens Settings a
 
 ## 0.7.0 release notes (unreleased)
 
+- **Requires Pi 1.7 or later for image models.** Update Pi before this extension; older Pi versions have no image-model registry.
 - **Image models:** proxy image models (`gpt-image-*` and the like) are registered as Pi image models under their usual provider and id, e.g. `openai/gpt-image-2.6`. Use them with `models.generateImages()` in codemode or `ctx.modelRegistry.generateImages()` in extensions. See [Image models](#image-models).
 - **Visible change:** image models no longer appear as chat models in `/model`; they never answered there. A session that was on `openai/gpt-image-*` must pick a chat model. They are never `latest/*` or local alias targets.
 - The Models tab marks image rows with `img`. `overrides[<id>].type` (`"image"` / `"chat"`) fixes a misclassified id.
