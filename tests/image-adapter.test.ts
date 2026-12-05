@@ -86,6 +86,20 @@ await test("Option mapping tables", () => {
 	assert.equal(qualityFromSize("8K"), undefined);
 });
 
+await test("Malformed aspect ratios give auto; prototype-named sizes give no quality", async () => {
+	for (const bad of ["1:1:0", "-2:1", "2:-1", "0:1", "1:0", "1:", ":1", ":", "a:b", "Infinity:1", "1e999:1", " : ", "16x9", ""])
+		assert.equal(sizeFromAspect(bad), "auto", JSON.stringify(bad));
+	assert.equal(sizeFromAspect(" 3 : 2 "), "1536x1024");
+	assert.equal(sizeFromAspect("0.5:1"), "1024x1536");
+	for (const bad of ["constructor", "toString", "__proto__", "hasOwnProperty", "1k", "valueOf"])
+		assert.equal(qualityFromSize(bad), undefined, bad);
+	const seen: Seen[] = [];
+	await generateImages(model, { input: [{ type: "text", text: "x" }] }, { apiKey: KEY, fetch: stub(200, ok(), seen), size: "constructor", aspectRatio: "1:1:0" });
+	const body = JSON.parse(String(seen[0]!.init.body));
+	assert.equal(Object.hasOwn(body, "quality"), false);
+	assert.equal(body.size, "auto");
+});
+
 await test("Edit with a reference image: multipart /images/edits carrying the image", async () => {
 	const seen: Seen[] = [];
 	const r = await generateImages(

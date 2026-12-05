@@ -72,18 +72,31 @@ export interface ImagesResult {
 	timestamp: number;
 }
 
-/** `aspectRatio` "w:h" → one of the three sizes OpenAI image models accept. */
+/**
+ * `aspectRatio` "w:h" → one of the three sizes OpenAI image models accept.
+ * Anything but exactly two positive finite numbers gives `auto`.
+ */
 export function sizeFromAspect(aspect?: string): string {
-	if (!aspect) return "auto";
-	const [w, h] = aspect.split(":").map(Number);
-	if (!w || !h || !Number.isFinite(w) || !Number.isFinite(h)) return "auto";
+	const parts = typeof aspect === "string" ? aspect.split(":") : [];
+	if (parts.length !== 2) return "auto";
+	const [w, h] = parts.map((x) => (x.trim() === "" ? Number.NaN : Number(x))) as [number, number];
+	if (!(Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0)) return "auto";
 	if (w === h) return "1024x1024";
 	return w > h ? "1536x1024" : "1024x1536";
 }
 
 /** Pi's 1K/2K/4K resolution hint maps onto OpenAI's quality knob. */
 export function qualityFromSize(size?: string): string | undefined {
-	return ({ "1K": "low", "2K": "medium", "4K": "high" } as Record<string, string>)[size ?? ""];
+	switch (size) {
+		case "1K":
+			return "low";
+		case "2K":
+			return "medium";
+		case "4K":
+			return "high";
+		default:
+			return undefined;
+	}
 }
 
 /** Most characters of a response body an error message quotes. */
