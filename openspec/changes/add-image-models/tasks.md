@@ -12,7 +12,7 @@
 ## 3. Registration
 
 - [x] 3.1 In `src/apply.ts`, split the selected models of each built-in and custom provider by `classifyModel`. Emit image entries (`type: "image"`, model-level `api` and `baseUrl`, `output: ["image"]`, input defaulting to text and image), attach `images` to the provider config, and register a provider that selects only image models. Verify with `tests/apply-images.test.ts` (legacy list, include pattern, exclude scenarios), and verify that `tests/apply-backcompat.test.ts` stays green with an unchanged golden plus a new "listed image model" case.
-- [ ] 3.2 Keep image entries out of the `RegisteredProvider` map passed to `buildAliasProvider` and `reconcilePicker`. Verify with an alias test where `my/paint` → `gpt-image-2.6` is not registered and is reported unresolved.
+- [x] 3.2 Keep image entries out of the `RegisteredProvider` map passed to `buildAliasProvider` and `reconcilePicker`. Verify with an alias test where `my/paint` → `gpt-image-2.6` is not registered and is reported unresolved.
 
 ## 4. Hub
 
