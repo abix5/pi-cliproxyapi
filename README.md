@@ -128,7 +128,7 @@ installing it into CliProxyAPI.
 - **Live save state** — edit across tabs, then save the shared draft with `s` or discard on close
 - **Model filters** — `include` / `exclude` glob patterns per provider register every served model that matches (e.g. `claude-opus-*`), with a live match preview in the hub
 - **Reworked hub** — Models tab with a provider-grouped list, selection reasons and live rule previews, grouped Usage tab with per-account quota, per-tab `?` key reference, and a footer that refits narrow terminals
-- **Settings** — `/cliproxy settings` (or key `3`) opens the connection tab in that same hub.
+- **Settings** — `/cliproxy settings` (or key `4`) opens the connection tab in that same hub.
 - **Image models** — proxy image models such as `gpt-image-2.6` are registered as Pi image models for `models.generateImages()`, not as chat models in `/model`
 
 ## Commands
@@ -377,7 +377,7 @@ Values support `!command` (shell exec), `$ENV_VAR`, or literal strings. The Sett
 
 ## Setup
 
-Open `/cliproxy settings` (or press `3` in `/cliproxy`). First run opens Settings automatically. Select a field with the arrows and press `e` or `Enter` to edit.
+Open `/cliproxy settings` (or press `4` in `/cliproxy`). First run opens Settings automatically. Select a field with the arrows and press `e` or `Enter` to edit.
 
 - **endpoint** — your public proxy URL ending with `/v1`
 - **apiKey** — CliProxyAPI bearer key
@@ -389,7 +389,7 @@ Open `/cliproxy settings` (or press `3` in `/cliproxy`). First run opens Setting
 
 ## 0.7.1 release notes (unreleased)
 
-- `/cliproxy-setup` removed, use `/cliproxy settings` or key `3`.
+- `/cliproxy-setup` removed, use `/cliproxy settings` or key `4`.
 - **Image models can be turned off again.** An image model that an older version registered as a chat model could stay on with `⟲ kept · a running session uses it` after you unticked it. Kept and bound records no longer apply to image models: they are never session models, so only your marks, `include` and `exclude` decide whether they are on.
 
 ## 0.7.0 release notes
