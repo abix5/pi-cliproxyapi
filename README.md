@@ -361,7 +361,22 @@ Redirects are not followed. Errors come back as `stopReason: "error"`, never as
 exceptions, with fixed messages only: `HTTP <status>` (e.g. `HTTP 400`), with a
 fixed category such as `no image data in response` for a 200 without an image,
 or `Request failed` when no response arrived. No value from the response body or
-from an exception is ever shown, so the key cannot leak through an error. In a codemode script:
+from an exception is ever shown, so the key cannot leak through an error.
+
+An HTTP error whose body names a known `error.code` (or, failing that,
+`error.type`) gets our own text after the status; anything else stays a bare
+`HTTP <status>`:
+
+| Upstream code / type | Message |
+| --- | --- |
+| `moderation_blocked`, `content_policy_violation` | `HTTP 400: rejected by the provider's safety system` |
+| `rate_limit_exceeded` | `HTTP 429: rate limited by the provider` |
+| `insufficient_quota` | `HTTP 429: provider quota exhausted` |
+| `invalid_api_key` | `HTTP 401: proxy rejected the API key` |
+| `model_not_found` | `HTTP 404: model not available on the proxy` |
+| type `image_generation_user_error` | `HTTP 400: rejected as an invalid image request` |
+
+The status shown is whatever the proxy answered. In a codemode script:
 
 ```js
 const ids = (await models.getAvailableOfType("image", "openai")).map((m) => m.id);
@@ -387,7 +402,11 @@ Open `/cliproxy settings` (or press `4` in `/cliproxy`). First run opens Setting
 
 `Enter` keeps the field in the draft; `Esc` cancels the field edit. `t` tests the draft connection without changing Pi. `s` saves and applies the whole draft, including model edits.
 
-## 0.7.1 release notes (unreleased)
+## 0.7.2 release notes (unreleased)
+
+- **Image errors say why.** A request rejected by the provider's safety system now fails with `HTTP 400: rejected by the provider's safety system` instead of a bare `HTTP 400`. Rate limits, exhausted quota, a rejected key, an unknown model and invalid image requests get their own fixed text too; see [Image models](#image-models). The text is ours, chosen by an exact match on the error code: nothing from the upstream body is shown.
+
+## 0.7.1 release notes
 
 - `/cliproxy-setup` removed, use `/cliproxy settings` or key `4`.
 - **Image models can be turned off again.** An image model that an older version registered as a chat model could stay on with `⟲ kept · a running session uses it` after you unticked it. Kept and bound records no longer apply to image models: they are never session models, so only your marks, `include` and `exclude` decide whether they are on.

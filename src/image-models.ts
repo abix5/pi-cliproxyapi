@@ -215,6 +215,80 @@ function readImagesBody(body: unknown, result: ImagesResult): void {
 	};
 }
 
+export interface ImageErrorCategory {
+	/** Which field of the upstream `error` object is compared. */
+	field: "code" | "type";
+	/** Compared to that field by exact string equality; never shown. */
+	value: string;
+	/** Our own fixed text, the only part that reaches the message. */
+	text: string;
+}
+
+const SAFETY = "rejected by the provider's safety system";
+
+/**
+ * Known upstream error codes and types with OUR fixed text for each. `error.code`
+ * is checked against the code entries first, then `error.type` against the type
+ * entries. Only `text` is ever shown: the upstream value itself never is.
+ */
+export const IMAGE_ERROR_CATEGORIES: readonly Readonly<ImageErrorCategory>[] = Object.freeze(
+	(
+		[
+			{ field: "code", value: "moderation_blocked", text: SAFETY },
+			{ field: "code", value: "content_policy_violation", text: SAFETY },
+			{ field: "code", value: "rate_limit_exceeded", text: "rate limited by the provider" },
+			{ field: "code", value: "insufficient_quota", text: "provider quota exhausted" },
+			{ field: "code", value: "invalid_api_key", text: "proxy rejected the API key" },
+			{ field: "code", value: "model_not_found", text: "model not available on the proxy" },
+			{ field: "type", value: "image_generation_user_error", text: "rejected as an invalid image request" },
+		] satisfies ImageErrorCategory[]
+	).map((e) => Object.freeze(e)),
+);
+
+/** An error body longer than this gets no category: it is not read to the end. */
+const ERROR_BODY_LIMIT = 64 * 1024;
+
+/** Our fixed text for an error body's code or type, by exact match; undefined otherwise. */
+function errorCategory(body: unknown): string | undefined {
+	if (!isObject(body) || !isObject(body.error)) return undefined;
+	const { code, type } = body.error;
+	const match = (field: ImageErrorCategory["field"], v: unknown) =>
+		IMAGE_ERROR_CATEGORIES.find((e) => e.field === field && e.value === v)?.text;
+	return match("code", code) ?? match("type", type);
+}
+
+/**
+ * The body as text, read to at most `limit` bytes. Throws when it is longer,
+ * unreadable, or the signal aborts; an abort also cancels a read that hangs.
+ */
+async function readCapped(res: Response, limit: number, signal?: AbortSignal): Promise<string> {
+	if (!res.body) return "";
+	const reader = res.body.getReader();
+	const cancel = () => {
+		reader.cancel().catch(() => {});
+	};
+	signal?.addEventListener("abort", cancel, { once: true });
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	try {
+		for (;;) {
+			if (signal?.aborted) throw new Error("aborted");
+			const { done, value } = await reader.read();
+			if (signal?.aborted) throw new Error("aborted");
+			if (done) break;
+			size += value.byteLength;
+			if (size > limit) throw new Error("too large");
+			chunks.push(value);
+		}
+	} catch (err) {
+		cancel();
+		throw err;
+	} finally {
+		signal?.removeEventListener("abort", cancel);
+	}
+	return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 /** Generate or edit images through the proxy. Failures are results, never exceptions. */
 export async function generateImages(
 	model: ImageModelRef,
@@ -231,7 +305,8 @@ export async function generateImages(
 	};
 	const apiKey = options?.apiKey ?? "";
 	// Messages are fixed text: no upstream body or exception text is copied in,
-	// so no spelling of the key can reach the result.
+	// so no spelling of the key can reach the result. An error category is our
+	// own text, chosen by an exact match against IMAGE_ERROR_CATEGORIES.
 	const fail = (message: string): ImagesResult => {
 		result.output = [];
 		result.usage = undefined;
@@ -260,9 +335,15 @@ export async function generateImages(
 		return fail(`${status}: redirect not followed`);
 	}
 	if (!res.ok) {
-		// The body is never read: no upstream value reaches the message.
-		await res.body?.cancel().catch(() => {});
-		return fail(status);
+		// Only a known error.code / error.type selects one of OUR fixed texts;
+		// any other body, or any read or parse failure, gives the bare status.
+		let category: string | undefined;
+		try {
+			category = errorCategory(JSON.parse(await readCapped(res, ERROR_BODY_LIMIT, options?.signal)));
+		} catch (err) {
+			if (isAbort(err)) return aborted();
+		}
+		return fail(category ? `${status}: ${category}` : status);
 	}
 	let text: string;
 	try {
