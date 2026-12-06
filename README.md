@@ -388,7 +388,11 @@ Open `/cliproxy-setup` (or press `3` in `/cliproxy`). First run opens Settings a
 
 `Enter` keeps the field in the draft; `Esc` cancels the field edit. `t` tests the draft connection without changing Pi. `s` saves and applies the whole draft, including model edits.
 
-## 0.7.0 release notes (unreleased)
+## 0.7.1 release notes (unreleased)
+
+- **Image models can be turned off again.** An image model that an older version registered as a chat model could stay on with `⟲ kept · a running session uses it` after you unticked it. Kept and bound records no longer apply to image models: they are never session models, so only your marks, `include` and `exclude` decide whether they are on.
+
+## 0.7.0 release notes
 
 - **Requires Pi 1.7 or later for image models.** Update Pi before this extension; older Pi versions have no image-model registry.
 - **Image models:** proxy image models (`gpt-image-*` and the like) are registered as Pi image models under their usual provider and id, e.g. `openai/gpt-image-2.6`. Use them with `models.generateImages()` in codemode or `ctx.modelRegistry.generateImages()` in extensions. See [Image models](#image-models).
