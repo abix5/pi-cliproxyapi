@@ -6,7 +6,7 @@
  *   1. load ~/.pi/agent/pi-cliproxyapi/config.json (migrates legacy config; defaults if missing)
  *   2. fetch discovery (well-known → fall back to /v1/models)
  *   3. call pi.registerProvider for each enabled built-in + custom provider
- *   4. register slash commands /cliproxy and /cliproxy-setup
+ *   4. register slash command /cliproxy (optional arg: settings)
  *      (refresh, usage, and diagnostics are tabs/actions inside the hub)
  *   5. register status-line quota segment (shared file cache, see usage-shared-cache)
  *
@@ -268,7 +268,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	const resolvedKey = resolveConfigValue(cfg.proxy.apiKey);
 	if (!resolvedKey) {
 		log.warn(
-			"apiKey is empty after resolution — skipping initial apply. Run /cliproxy-setup to configure.",
+			"apiKey is empty after resolution — skipping initial apply. Run /cliproxy settings to configure.",
 		);
 		return;
 	}

@@ -77,15 +77,10 @@ export function registerCommands(
 			onSaved,
 		});
 	}
-	for (const [name, description] of [
-		[
-			"cliproxy",
-			"Manage proxy models, aliases, usage, settings and diagnostics",
-		],
-		["cliproxy-setup", "Edit the connection on the hub Settings tab"],
-	] as const)
-		pi.registerCommand(name, {
-			description,
-			handler: (_args, ctx) => open(name === "cliproxy-setup", ctx),
-		});
+	pi.registerCommand("cliproxy", {
+		description:
+			"Manage proxy models, aliases, usage, settings and diagnostics (/cliproxy settings opens Settings)",
+		handler: (args, ctx) =>
+			open(String(args ?? "").trim().toLowerCase() === "settings", ctx),
+	});
 }

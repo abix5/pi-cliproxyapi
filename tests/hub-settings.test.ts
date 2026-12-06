@@ -43,9 +43,10 @@ const notices: string[] = [];
 async function open(
 	name: string,
 	run: (h: Hub, closed: () => number) => Promise<void>,
+	arg = "",
 ) {
 	let count = 0;
-	await commands.get(name)!("", {
+	await commands.get(name)!(arg, {
 		hasUI: true,
 		sessionManager: { getSessionId() {} },
 		ui: {
@@ -66,6 +67,8 @@ async function open(
 		},
 	} as unknown as ExtensionCommandContext);
 }
+const openSettings = (run: (h: Hub, closed: () => number) => Promise<void>) =>
+	open("cliproxy", run, "settings");
 const render = (h: Hub, name?: string) => {
 	const lines = h
 		.render(80)
@@ -94,8 +97,8 @@ await test("first run: both commands open Settings without discovery; edit, canc
 		fetches++;
 		return cat("draft-only");
 	};
-	for (const command of ["cliproxy", "cliproxy-setup"])
-		await open(command, async (h, closed) => {
+	for (const arg of ["", " Settings "])
+		await open("cliproxy", async (h, closed) => {
 			assert.match(render(h, "first-run"), /Start here[\s\S]*Open 1 Models/);
 			assert.equal(fetches, 0);
 			keys(h, "e", ..."https://new.test", enter);
@@ -123,7 +126,8 @@ await test("first run: both commands open Settings without discovery; edit, canc
 			assert.ok(!existsSync(DISCOVERY_CACHE_PATH));
 			assert.deepEqual(registrations, []);
 			fetches = 0;
-		});
+		}, arg);
+	assert.ok(!commands.has("cliproxy-setup"));
 });
 await test("Settings uses saved connection on refresh, preserves expressions and saves the entire draft", async () => {
 	const cfg = loadConfig();
@@ -144,7 +148,7 @@ await test("Settings uses saved connection on refresh, preserves expressions and
 	process.env.HUB_TEST_KEY = secret;
 	const path = join(process.env.HOME!, "legacy key");
 	writeFileSync(path, "legacy-secret");
-	await open("cliproxy-setup", async (h, closed) => {
+	await openSettings(async (h, closed) => {
 		assert.match(render(h, "normal"), /\[4 Settings\]/);
 		keys(h, "e", "\x15", ..."https://new.test", enter);
 		render(h, "invalid");
@@ -210,7 +214,7 @@ await test("late draft test cannot replace result after editing connection", asy
 		String(url).endsWith("/v1/models")
 			? cat("one")
 			: new Response(null, { status: 404 });
-	await open("cliproxy-setup", async (h) => {
+	await openSettings(async (h) => {
 		let finish!: (r: Response) => void;
 		globalThis.fetch = () => new Promise((r) => (finish = r));
 		keys(h, "t");
@@ -263,7 +267,7 @@ await test("commands and their stderr stay masked even on failed resolution", as
 			String(u).endsWith("/v1/models")
 				? cat("one")
 				: new Response(null, { status: 404 });
-		await open("cliproxy-setup", async (h, closed) => {
+		await openSettings(async (h, closed) => {
 			keys(h, down);
 			type(h, `!echo ${secret} >&2; exit 1`);
 			keys(h, "t");
@@ -299,7 +303,7 @@ await test("an apply failure stays open, redacts the error and distinguishes dis
 		String(url).endsWith("/v1/models")
 			? cat("one")
 			: new Response(null, { status: 404 });
-	await open("cliproxy-setup", async (h, closed) => {
+	await openSettings(async (h, closed) => {
 		keys(h, down, down);
 		type(h, "other");
 		keys(h, "q");
@@ -339,7 +343,7 @@ await test("Settings never paints credentials in loaded or pasted endpoint text"
 	const raw=legacyCfg();
 	raw.proxy.endpoint=`https://user:${secret}@example.test/v1?token=${secret}#${secret}`;
 	writeFileSync(CONFIG_PATH,JSON.stringify(raw));
-	await open("cliproxy-setup",async h=>{
+	await openSettings(async h=>{
 		render(h); keys(h,"e"); render(h);
 		keys(h,"\x15",`https://fixture.test/v1?token=${secret}`); render(h);
 		keys(h,enter); render(h); keys(h,esc); render(h);
