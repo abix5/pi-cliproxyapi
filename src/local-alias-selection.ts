@@ -84,7 +84,8 @@ export function addLocalSelections(cfg: ProxyConfig, d: Discovery, s: Selection,
 			}
 		}
 		if ((!custom && cfg.builtinProviders[provider]?.enabled===false) || (custom ? s.customUnsupportedApi : s.builtinUnsupportedApi).has(provider)) return;
-		for (const k of kept) if (k.provider===provider && candidates.includes(k.id) && available(k.id)) {
+		// Retention keeps chat sessions working; image models are never session models.
+		for (const k of kept) if (k.provider===provider && candidates.includes(k.id) && available(k.id) && !isImage(k.id)) {
 			const by = excludes.find(p=>globMatch(p,k.id));
 			const row = indexed.get(k.id);
 			if (!row) continue;

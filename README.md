@@ -128,17 +128,16 @@ installing it into CliProxyAPI.
 - **Live save state** — edit across tabs, then save the shared draft with `s` or discard on close
 - **Model filters** — `include` / `exclude` glob patterns per provider register every served model that matches (e.g. `claude-opus-*`), with a live match preview in the hub
 - **Reworked hub** — Models tab with a provider-grouped list, selection reasons and live rule previews, grouped Usage tab with per-account quota, per-tab `?` key reference, and a footer that refits narrow terminals
-- **Settings** — `/cliproxy-setup` opens the connection tab in that same hub.
+- **Settings** — `/cliproxy settings` (or key `4`) opens the connection tab in that same hub.
 - **Image models** — proxy image models such as `gpt-image-2.6` are registered as Pi image models for `models.generateImages()`, not as chat models in `/model`
 
 ## Commands
 
-Two commands; everything else lives inside the hub as tabs and actions.
+One command; everything else lives inside the hub as tabs and actions.
 
 | Command | Description |
 | --- | --- |
-| `/cliproxy` | Hub overlay — **Models**, **Usage**, **Settings**, **Diag** |
-| `/cliproxy-setup` | Configure endpoint, API key, provider prefix |
+| `/cliproxy` | Hub overlay — **Models**, **Usage**, **Settings**, **Diag**; `/cliproxy settings` opens it on Settings |
 
 ### The `/cliproxy` hub
 
@@ -180,7 +179,7 @@ For full functionality — quota windows and enriched model metadata — also in
 pi install npm:pi-cliproxyapi
 ```
 
-Then run `/cliproxy-setup` to configure your proxy endpoint.
+Then run `/cliproxy settings` to configure your proxy endpoint.
 
 ### Taskflow child agents
 
@@ -211,7 +210,7 @@ cache.
 
 ## Config
 
-`~/.pi/agent/pi-cliproxyapi/config.json` — created by `/cliproxy-setup`, editable by hand. If only the legacy `~/.config/pi-cliproxyapi/config.json` exists, an installed plugin moves it here once; a local checkout copies it and retains the legacy file.
+`~/.pi/agent/pi-cliproxyapi/config.json` — created by `/cliproxy settings`, editable by hand. If only the legacy `~/.config/pi-cliproxyapi/config.json` exists, an installed plugin moves it here once; a local checkout copies it and retains the legacy file.
 
 ```jsonc
 {
@@ -378,7 +377,7 @@ Values support `!command` (shell exec), `$ENV_VAR`, or literal strings. The Sett
 
 ## Setup
 
-Open `/cliproxy-setup` (or press `3` in `/cliproxy`). First run opens Settings automatically. Select a field with the arrows and press `e` or `Enter` to edit.
+Open `/cliproxy settings` (or press `4` in `/cliproxy`). First run opens Settings automatically. Select a field with the arrows and press `e` or `Enter` to edit.
 
 - **endpoint** — your public proxy URL ending with `/v1`
 - **apiKey** — CliProxyAPI bearer key
@@ -388,7 +387,12 @@ Open `/cliproxy-setup` (or press `3` in `/cliproxy`). First run opens Settings a
 
 `Enter` keeps the field in the draft; `Esc` cancels the field edit. `t` tests the draft connection without changing Pi. `s` saves and applies the whole draft, including model edits.
 
-## 0.7.0 release notes (unreleased)
+## 0.7.1 release notes (unreleased)
+
+- `/cliproxy-setup` removed, use `/cliproxy settings` or key `4`.
+- **Image models can be turned off again.** An image model that an older version registered as a chat model could stay on with `⟲ kept · a running session uses it` after you unticked it. Kept and bound records no longer apply to image models: they are never session models, so only your marks, `include` and `exclude` decide whether they are on.
+
+## 0.7.0 release notes
 
 - **Requires Pi 1.7 or later for image models.** Update Pi before this extension; older Pi versions have no image-model registry.
 - **Image models:** proxy image models (`gpt-image-*` and the like) are registered as Pi image models under their usual provider and id, e.g. `openai/gpt-image-2.6`. Use them with `models.generateImages()` in codemode or `ctx.modelRegistry.generateImages()` in extensions. See [Image models](#image-models).

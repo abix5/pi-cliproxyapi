@@ -105,6 +105,10 @@ An image model SHALL NOT be a target of a local alias or of a `latest/*` alias, 
 - **WHEN** a local alias `my/paint` resolves to `gpt-image-2.6`
 - **THEN** `my/paint` is not registered, and the existing unresolved-alias reporting covers it
 
+#### Scenario: Kept or bound record for an image model
+- **WHEN** a kept or bound retention record names `openai/gpt-image-2.5`, which the catalogue serves, and `gpt-image-2.5` has a hand-off mark or no mark at all
+- **THEN** the record does not turn the model on and the hub row shows no `kept` cause, so the model is off unless a hand-on mark or `include` selects it; a chat model with the same record stays on as kept
+
 ### Requirement: The hub marks image models
 The hub Models tab SHALL list image models in their provider like any other served model. Their rows SHALL be visibly marked as image models. Hand marks and rule previews SHALL work on them unchanged.
 

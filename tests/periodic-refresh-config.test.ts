@@ -174,7 +174,7 @@ await test("saving a first connection starts its refresh timer; saving zero canc
 			unregisterProvider() {},
 		} as never);
 		const save = async (first: boolean) => {
-			await commands.get("cliproxy-setup")!("", {
+			await commands.get("cliproxy")!("settings", {
 				hasUI: true,
 				ui: {
 					custom: async (factory: Function) => {
