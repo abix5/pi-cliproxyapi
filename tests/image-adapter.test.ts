@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import {
 	generateImages,
 	IMAGE_API,
+	IMAGE_ERROR_CATEGORIES,
 	qualityFromSize,
 	sizeFromAspect,
 	type ImageModelRef,
@@ -156,13 +157,221 @@ await test("A hex- or base64url-encoded key in error.code / error.type never rea
 
 await test("No upstream value of any shape is shown, whatever the error body", async () => {
 	const bodies: unknown[] = [
-		{ error: { type: "auth_error", code: "invalid_api_key" } },
+		{ error: { type: "auth_error", code: "INVALID_API_KEY" } },
 		{ error: "plain string" },
 		[{ error: { type: "in_array" } }],
 		`not json ${KEY}`,
 		"",
 	];
 	for (const body of bodies) assert.equal((await gen(KEY, stub(401, body))).errorMessage, "HTTP 401", JSON.stringify(body));
+});
+
+// ------------------------------------------------ error categories (allowlist)
+
+const SAFETY = "rejected by the provider's safety system";
+const edit = (f: typeof fetch, signal?: AbortSignal) =>
+	generateImages(
+		model,
+		{ input: [{ type: "text", text: "Make the background green." }, { type: "image", data: PNG, mimeType: "image/jpeg" }] },
+		{ apiKey: KEY, fetch: f, signal },
+	);
+
+await test("Moderation rejection on /images/edits gives exactly our safety-system text", async () => {
+	const body =
+		'{"error":{"message":"Your request was rejected by the safety system. If you believe this is an error, contact us.",' +
+		'"type":"image_generation_user_error","param":null,"code":"moderation_blocked"}}';
+	const r = await edit(stub(400, body));
+	assert.equal(r.stopReason, "error");
+	assert.equal(r.errorMessage, `HTTP 400: ${SAFETY}`);
+	assert.deepEqual(r.output, []);
+	assert.equal(r.usage, undefined);
+});
+
+await test("The category list is exactly the agreed starting set", () => {
+	assert.deepEqual(
+		IMAGE_ERROR_CATEGORIES.map((e) => [e.field, e.value, e.text]),
+		[
+			["code", "moderation_blocked", SAFETY],
+			["code", "content_policy_violation", SAFETY],
+			["code", "rate_limit_exceeded", "rate limited by the provider"],
+			["code", "insufficient_quota", "provider quota exhausted"],
+			["code", "invalid_api_key", "proxy rejected the API key"],
+			["code", "model_not_found", "model not available on the proxy"],
+			["type", "image_generation_user_error", "rejected as an invalid image request"],
+		],
+	);
+	assert.ok(Object.isFrozen(IMAGE_ERROR_CATEGORIES) && IMAGE_ERROR_CATEGORIES.every((e) => Object.isFrozen(e)));
+});
+
+await test("Every category entry gives its own fixed text, on both endpoints", async () => {
+	for (const e of IMAGE_ERROR_CATEGORIES) {
+		const error = e.field === "code" ? { code: e.value, type: "some_other_type" } : { code: "some_other_code", type: e.value };
+		for (const status of [400, 401, 404, 429]) {
+			assert.equal((await gen(KEY, stub(status, { error }))).errorMessage, `HTTP ${status}: ${e.text}`, e.value);
+			assert.equal((await edit(stub(status, { error }))).errorMessage, `HTTP ${status}: ${e.text}`, e.value);
+		}
+	}
+});
+
+await test("error.code wins over error.type; the type entry is a fallback only", async () => {
+	const msg = async (error: unknown) => (await gen(KEY, stub(400, { error }))).errorMessage;
+	assert.equal(await msg({ code: "rate_limit_exceeded", type: "image_generation_user_error" }), "HTTP 400: rate limited by the provider");
+	assert.equal(await msg({ code: "invalid_size", type: "image_generation_user_error" }), "HTTP 400: rejected as an invalid image request");
+	assert.equal(await msg({ type: "image_generation_user_error" }), "HTTP 400: rejected as an invalid image request");
+	// A code-only entry is not matched through error.type, nor the type entry through error.code.
+	assert.equal(await msg({ type: "moderation_blocked" }), "HTTP 400");
+	assert.equal(await msg({ code: "image_generation_user_error" }), "HTTP 400");
+});
+
+await test("Unknown, lookalike or non-string codes give exactly HTTP 400", async () => {
+	const lookalikes: unknown[] = [
+		"invalid_size",
+		"MODERATION_BLOCKED",
+		" moderation_blocked",
+		"moderation_blocked ",
+		"moderation_blocked\n",
+		"moderation_blocked\u0000",
+		"moderation",
+		"moderation_blocked_extra",
+		"__proto__",
+		"constructor",
+		"toString",
+		"hasOwnProperty",
+		"",
+		["moderation_blocked"],
+		{ moderation_blocked: true },
+		1,
+		true,
+		null,
+	];
+	for (const v of lookalikes) {
+		for (const error of [{ code: v }, { type: v }, { code: v, type: v }]) {
+			const r = await gen(KEY, stub(400, { error }));
+			assert.equal(r.errorMessage, "HTTP 400", JSON.stringify(error));
+		}
+	}
+	const shapes: unknown[] = [
+		{ code: "moderation_blocked" },
+		{ error: "moderation_blocked" },
+		{ error: [{ code: "moderation_blocked" }] },
+		{ error: { error: { code: "moderation_blocked" } } },
+		{ error: { message: "moderation_blocked" } },
+		[{ error: { code: "moderation_blocked" } }],
+		"moderation_blocked",
+		null,
+	];
+	for (const body of shapes) assert.equal((await gen(KEY, stub(400, JSON.stringify(body)))).errorMessage, "HTTP 400", JSON.stringify(body));
+});
+
+await test("A key planted raw, hex or base64url in code, type and message never reaches the message", async () => {
+	const hex = Buffer.from(KEY).toString("hex");
+	const b64 = Buffer.from(KEY).toString("base64url");
+	const noLeak = (msg: string) => !leaks(msg, KEY) && !leaks(msg, hex) && !leaks(msg, b64);
+	for (const enc of [KEY, hex, b64]) {
+		// Unknown code and type: nothing but the status.
+		for (const error of [{ code: enc }, { type: enc }, { message: enc }, { code: enc, type: enc, message: enc }]) {
+			const r = await gen(KEY, stub(400, { error }));
+			assert.equal(r.errorMessage, "HTTP 400", JSON.stringify(error));
+		}
+		// Known code: only our text, never the message or type that came with it.
+		for (const error of [
+			{ code: "moderation_blocked", type: enc, message: enc },
+			{ code: enc, type: "image_generation_user_error", message: `rejected ${enc}` },
+			{ code: "invalid_api_key", message: `Incorrect API key provided: ${enc}` },
+		]) {
+			const msg = (await gen(KEY, stub(401, { error }))).errorMessage ?? "";
+			assert.ok(/^HTTP 401: [A-Za-z' ]+$/.test(msg), msg);
+			assert.ok(noLeak(msg), msg);
+			assert.ok(IMAGE_ERROR_CATEGORIES.some((e) => msg === `HTTP 401: ${e.text}`), msg);
+		}
+	}
+});
+
+/** A Response whose body is the given chunks, then an optional failure. */
+function streamed(status: number, chunks: string[], fail?: Error): typeof fetch {
+	return (async () => {
+		let i = 0;
+		const stream = new ReadableStream<Uint8Array>({
+			pull(c) {
+				if (i < chunks.length) c.enqueue(new TextEncoder().encode(chunks[i++]!));
+				else if (fail) c.error(fail);
+				else c.close();
+			},
+		});
+		return new Response(stream, { status });
+	}) as typeof fetch;
+}
+
+await test("Non-JSON, oversized and unreadable error bodies give exactly HTTP <status>, never throw", async () => {
+	const limit = 64 * 1024;
+	const padded = (n: number) => {
+		const head = '{"error":{"code":"moderation_blocked","message":"';
+		const tail = '"}}';
+		return head + "x".repeat(n - head.length - tail.length) + tail;
+	};
+	assert.equal(padded(limit).length, limit);
+	// Fits the cap: matched. One byte over: not read to the end, no category.
+	assert.equal((await gen(KEY, stub(400, padded(limit)))).errorMessage, `HTTP 400: ${SAFETY}`);
+	const cases: Array<[number, typeof fetch]> = [
+		[400, stub(400, `<html>moderation_blocked ${KEY}</html>`)],
+		[400, stub(400, '{"error":{"code":"moderation_blocked"}')],
+		[400, stub(400, "")],
+		[400, stub(400, padded(limit + 1))],
+		[413, streamed(413, ['{"error":{"code":"moderation_blocked","message":"', ...Array(80).fill("y".repeat(1024)), '"}}'])],
+		[400, streamed(400, [], new Error(`boom ${KEY}`))],
+		[429, streamed(429, ['{"error":{"code":"rate_limit_exceeded"'], new Error(`boom ${KEY}`))],
+		[500, streamed(500, ['{"error":{"code":"rate_limit_exceeded"}}'], new TypeError("terminated"))],
+	];
+	const results = await Promise.allSettled(cases.map(([, f]) => gen(KEY, f)));
+	for (const [i, s] of results.entries()) {
+		assert.equal(s.status, "fulfilled", `case ${i}`);
+		if (s.status !== "fulfilled") continue;
+		assert.equal(s.value.stopReason, "error", `case ${i}`);
+		assert.equal(s.value.errorMessage, `HTTP ${cases[i]![0]}`, `case ${i}`);
+		assert.deepEqual(s.value.output, []);
+	}
+});
+
+/** Settle within `ms`, or reject: a hung read must fail the test, not stall it. */
+function within<T>(p: Promise<T>, ms = 2000): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<never>((_r, reject) => {
+		timer = setTimeout(() => reject(new Error(`no result within ${ms} ms`)), ms);
+	});
+	return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
+await test("An abort during the error-body read gives aborted", async () => {
+	// honours: the body errors on abort like a real fetch body; ignores: it just hangs.
+	for (const mode of ["honours", "ignores"] as const) {
+		const ctl = new AbortController();
+		let pulled!: () => void;
+		const reading = new Promise<void>((resolve) => (pulled = resolve));
+		const hanging = (async (_u: string | URL, init?: RequestInit) => {
+			let sent = false;
+			const stream = new ReadableStream<Uint8Array>({
+				pull(c) {
+					if (!sent) {
+						sent = true;
+						c.enqueue(new TextEncoder().encode('{"error":{"code":"moderation_blocked"'));
+						return;
+					}
+					pulled();
+					if (mode === "honours")
+						init?.signal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")));
+					return new Promise<void>(() => {});
+				},
+			});
+			return new Response(stream, { status: 400 });
+		}) as typeof fetch;
+		const pending = edit(hanging, ctl.signal);
+		await Promise.race([reading, pending]);
+		ctl.abort();
+		const r = await within(pending);
+		assert.equal(r.stopReason, "aborted", mode);
+		assert.equal(r.errorMessage, "Request aborted", mode);
+		assert.deepEqual(r.output, []);
+	}
 });
 
 await test("No upstream text reaches the message: long body, key at any position", async () => {
