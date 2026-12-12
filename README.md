@@ -85,6 +85,16 @@ The picker shows the newest eligible target, not every matching version. An excl
 
 Selecting an alias switches to the concrete model before use. A new session can pick a newer winner; an existing session records its concrete provider/id. Previously bound versions remain selectable while served unless excluded or disabled. Refresh never switches a concrete session or sends an unresolved local alias to the proxy.
 
+**For other extensions.** To learn which concrete model an alias stands for right now, emit on Pi's shared event bus:
+
+```typescript
+let target: { provider: string; id: string } | null = null;
+pi.events.emit("pi-cliproxyapi:resolve-alias", { alias: "latest/opus", respond: (r) => { target = r; } });
+// target is { provider: "anthropic", id: "claude-opus-5-5" }, or null when the name is not an alias or picks nothing
+```
+
+`respond` is called synchronously, during the emit, exactly once; if nothing answers, pi-cliproxyapi is not loaded or predates this query. The query is read-only: it does not refresh the catalogue, switch the model, record a binding or contact the proxy. A later selection of the alias may first revalidate a stale catalogue and bind a newer version of the same family.
+
 ## How the numbers get here
 
 Quota and the model catalogue come from the

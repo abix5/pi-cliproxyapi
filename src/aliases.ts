@@ -426,6 +426,46 @@ export function pinDecision(model: ModelRef | undefined): PinDecision {
 /** session_start reasons that create a session; resume keeps its own model. */
 const PIN_ON_START = new Set(["startup", "new", "fork"]);
 
+/** Public event-bus channel other extensions use to ask what an alias stands for. */
+export const RESOLVE_ALIAS_CHANNEL = "pi-cliproxyapi:resolve-alias";
+
+/**
+ * The concrete model the session pin would bind for `alias` right now, from the
+ * same state the pin reads (local picker targets, else the legacy bridge alias).
+ * Pure: no refresh, no model switch, no binding record, no network.
+ */
+export function currentAliasTarget(pi: PinApi | EventBusApi, alias: string): ModelRef | null {
+	const slash = alias.indexOf("/");
+	if (slash <= 0 || slash === alias.length - 1) return null;
+	const picker = localPicker(pi as PinApi);
+	if (picker) {
+		const ref = picker.targets.get(alias);
+		return ref ? { provider: ref.provider, id: ref.id } : null;
+	}
+	const d = pinDecision({ provider: alias.slice(0, slash), id: alias.slice(slash + 1) });
+	return d.kind === "pin" ? { provider: d.target.provider, id: d.target.id } : null;
+}
+
+export interface EventBusApi {
+	events?: { on(channel: string, handler: (data: unknown) => void): void | (() => void) };
+}
+
+/**
+ * Answer `{alias, respond}` queries on RESOLVE_ALIAS_CHANNEL synchronously,
+ * during the emit, exactly once. Malformed payloads are ignored. A host
+ * without an event bus simply offers no query.
+ */
+export function registerAliasResolveQuery(pi: EventBusApi): void {
+	pi.events?.on(RESOLVE_ALIAS_CHANNEL, (data) => {
+		if (!data || typeof data !== "object") return;
+		const { alias, respond } = data as { alias?: unknown; respond?: unknown };
+		if (typeof alias !== "string" || typeof respond !== "function") return;
+		let target: ModelRef | null = null;
+		try { target = currentAliasTarget(pi, alias); } catch (err) { log.debug("alias resolve query failed:", err); }
+		try { respond(target); } catch (err) { log.debug("alias resolve responder threw:", err); }
+	});
+}
+
 /** The slice of the extension context the pin reads. */
 export interface PinContext {
 	model?: ModelRef;
