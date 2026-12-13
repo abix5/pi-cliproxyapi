@@ -426,6 +426,65 @@ export function pinDecision(model: ModelRef | undefined): PinDecision {
 /** session_start reasons that create a session; resume keeps its own model. */
 const PIN_ON_START = new Set(["startup", "new", "fork"]);
 
+/** Public event-bus channel other extensions use to ask what an alias stands for. */
+export const RESOLVE_ALIAS_CHANNEL = "pi-cliproxyapi:resolve-alias";
+
+type RegistryLookup = { find(provider: string, id: string): unknown; hasConfiguredAuth?(model: never): boolean };
+
+/**
+ * The concrete model the session pin would bind for `alias` right now, from the
+ * same state the pin reads (local picker targets, else the legacy bridge alias),
+ * and only if the live registry still has it with configured credentials — Pi's
+ * setModel binds nothing otherwise.
+ * Pure: no refresh, no model switch, no binding record, no network.
+ */
+export function currentAliasTarget(pi: PinApi | EventBusApi, alias: string, registry: RegistryLookup | undefined): ModelRef | null {
+	if (!registry) return null;
+	const slash = alias.indexOf("/");
+	if (slash <= 0 || slash === alias.length - 1) return null;
+	const picker = localPicker(pi as PinApi);
+	let ref: ModelRef | undefined;
+	if (picker) ref = picker.targets.get(alias);
+	else {
+		const d = pinDecision({ provider: alias.slice(0, slash), id: alias.slice(slash + 1) });
+		if (d.kind === "pin") ref = d.target;
+	}
+	// The alias itself must still be selectable: another extension may have unregistered it.
+	if (!ref || !registry.find(alias.slice(0, slash), alias.slice(slash + 1))) return null;
+	const model = registry.find(ref.provider, ref.id);
+	if (!model || (registry.hasConfiguredAuth && !registry.hasConfiguredAuth(model as never))) return null;
+	return { provider: ref.provider, id: ref.id };
+}
+
+export interface EventBusApi {
+	events?: { on(channel: string, handler: (data: unknown) => void): void | (() => void) };
+}
+
+/**
+ * Answer `{alias, respond}` queries on RESOLVE_ALIAS_CHANNEL synchronously,
+ * during the emit, exactly once. Malformed payloads are ignored. A host
+ * without an event bus simply offers no query. `registry` is the live model
+ * registry of the current session (undefined before the first session event).
+ */
+export function registerAliasResolveQuery(pi: EventBusApi, registry: () => RegistryLookup | undefined): void {
+	pi.events?.on(RESOLVE_ALIAS_CHANNEL, (data) => {
+		let alias: unknown, respond: unknown;
+		try {
+			if (!data || typeof data !== "object") return;
+			({ alias, respond } = data as { alias?: unknown; respond?: unknown });
+		} catch { log.debug("alias resolve payload unreadable; ignored"); return; }
+		if (typeof alias !== "string" || typeof respond !== "function") return;
+		let target: ModelRef | null = null;
+		try { target = currentAliasTarget(pi, alias, registry()); } catch { log.debug("alias resolve query failed"); }
+		try {
+			const result: unknown = (respond as (r: ModelRef | null) => unknown)(target);
+			// An async responder's rejection is the caller's bug; never let it go unhandled.
+			if (result && typeof (result as { then?: unknown }).then === "function")
+				(result as Promise<unknown>).then(undefined, () => log.debug("alias resolve responder rejected"));
+		} catch { log.debug("alias resolve responder threw"); }
+	});
+}
+
 /** The slice of the extension context the pin reads. */
 export interface PinContext {
 	model?: ModelRef;
