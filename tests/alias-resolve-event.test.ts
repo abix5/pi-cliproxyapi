@@ -28,7 +28,7 @@ function host(known: Set<string>, noAuth: Set<string> = new Set(), bus: { on(c: 
 await test('local alias: same answer the pin binds, synchronously, once, without switching, binding or network', async () => {
 	const old = globalThis.fetch; let network = 0; globalThis.fetch = async () => { network++; throw Error('unexpected network'); };
 	try {
-		const known = new Set(['anthropic/claude-opus-5-5']); serve('claude-opus-5-5'); const h = host(known); await applyAll(h.pi as never, cfg, d as never);
+		const known = new Set(['anthropic/claude-opus-5-5', 'latest/opus']); serve('claude-opus-5-5'); const h = host(known); await applyAll(h.pi as never, cfg, d as never);
 		const dir = historyDirectory(cfg.proxy.endpoint, cfg.proxy.apiKey); const before = JSON.stringify(readBindings(dir, true));
 		assert.deepEqual(h.ask('latest/opus'), [{ provider: 'anthropic', id: 'claude-opus-5-5' }]);
 		assert.deepEqual(h.pins, []); assert.equal(JSON.stringify(readBindings(dir, true)), before);
@@ -41,6 +41,11 @@ await test('local alias: same answer the pin binds, synchronously, once, without
 	} finally { globalThis.fetch = old; }
 });
 
+await test('an alias no longer in the live registry answers null even though its target is', async () => {
+	serve('claude-opus-5-5'); const h = host(new Set(['anthropic/claude-opus-5-5'])); await applyAll(h.pi as never, cfg, d as never);
+	assert.deepEqual(h.ask('latest/opus'), [null]);
+});
+
 await test('a target missing from the live registry answers null, matching a pin that binds nothing', async () => {
 	serve('claude-opus-5-5'); const h = host(new Set()); await applyAll(h.pi as never, cfg, d as never);
 	assert.deepEqual(h.ask('latest/opus'), [null]); assert.equal(await h.select('latest', 'opus'), null);
@@ -51,14 +56,14 @@ await test('legacy bridge alias (no local picker): answer matches the pin, null 
 		models: [{ id: 'claude-opus-5-5', name: 'claude-opus-5-5', reasoning: true, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1, maxTokens: 1 }],
 		upstream: new Map([['claude-opus-5-5', ['claude']]]) }]]);
 	applyAliases({ registerProvider() {}, unregisterProvider() {} } as never, buildAliasProvider([{ alias: 'opus', model: 'claude-opus-5-5', provider: 'claude' }], registered, 'sk'));
-	const h = host(new Set(['anthropic/claude-opus-5-5']));
+	const h = host(new Set(['anthropic/claude-opus-5-5', 'latest/opus']));
 	assert.deepEqual(h.ask('latest/opus'), [{ provider: 'anthropic', id: 'claude-opus-5-5' }]);
 	assert.deepEqual(await h.select('latest', 'opus'), { provider: 'anthropic', id: 'claude-opus-5-5' });
 	const miss = host(new Set()); assert.deepEqual(miss.ask('latest/opus'), [null]); assert.equal(await miss.select('latest', 'opus'), null);
 });
 
 await test('a listed target without credentials answers null, matching a pin Pi refuses', async () => {
-	serve('claude-opus-5-5'); const h = host(new Set(['anthropic/claude-opus-5-5']), new Set(['anthropic/claude-opus-5-5'])); await applyAll(h.pi as never, cfg, d as never);
+	serve('claude-opus-5-5'); const h = host(new Set(['anthropic/claude-opus-5-5', 'latest/opus']), new Set(['anthropic/claude-opus-5-5'])); await applyAll(h.pi as never, cfg, d as never);
 	assert.deepEqual(h.ask('latest/opus'), [null]); assert.equal(await h.select('latest', 'opus'), null);
 });
 
@@ -85,7 +90,7 @@ await test('malformed payloads, throwing accessors and throwing responders never
 await test('Pi event bus delivers the answer before emit returns', async () => {
 	const { createEventBus } = await import('@earendil-works/pi-coding-agent');
 	assert.equal(typeof createEventBus, 'function');
-	serve('claude-opus-5-5'); const h = host(new Set(['anthropic/claude-opus-5-5']), new Set(), createEventBus()); await applyAll(h.pi as never, cfg, d as never);
+	serve('claude-opus-5-5'); const h = host(new Set(['anthropic/claude-opus-5-5', 'latest/opus']), new Set(), createEventBus()); await applyAll(h.pi as never, cfg, d as never);
 	assert.deepEqual(h.ask('latest/opus'), [{ provider: 'anthropic', id: 'claude-opus-5-5' }]);
 });
 done('alias-resolve-event');

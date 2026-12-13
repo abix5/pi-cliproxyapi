@@ -449,7 +449,8 @@ export function currentAliasTarget(pi: PinApi | EventBusApi, alias: string, regi
 		const d = pinDecision({ provider: alias.slice(0, slash), id: alias.slice(slash + 1) });
 		if (d.kind === "pin") ref = d.target;
 	}
-	if (!ref) return null;
+	// The alias itself must still be selectable: another extension may have unregistered it.
+	if (!ref || !registry.find(alias.slice(0, slash), alias.slice(slash + 1))) return null;
 	const model = registry.find(ref.provider, ref.id);
 	if (!model || (registry.hasConfiguredAuth && !registry.hasConfiguredAuth(model as never))) return null;
 	return { provider: ref.provider, id: ref.id };
