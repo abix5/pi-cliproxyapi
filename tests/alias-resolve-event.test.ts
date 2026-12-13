@@ -47,7 +47,7 @@ await test('an alias no longer in the live registry answers null even though its
 });
 
 await test('a target missing from the live registry answers null, matching a pin that binds nothing', async () => {
-	serve('claude-opus-5-5'); const h = host(new Set()); await applyAll(h.pi as never, cfg, d as never);
+	serve('claude-opus-5-5'); const h = host(new Set(['latest/opus'])); await applyAll(h.pi as never, cfg, d as never);
 	assert.deepEqual(h.ask('latest/opus'), [null]); assert.equal(await h.select('latest', 'opus'), null);
 });
 
@@ -59,7 +59,7 @@ await test('legacy bridge alias (no local picker): answer matches the pin, null 
 	const h = host(new Set(['anthropic/claude-opus-5-5', 'latest/opus']));
 	assert.deepEqual(h.ask('latest/opus'), [{ provider: 'anthropic', id: 'claude-opus-5-5' }]);
 	assert.deepEqual(await h.select('latest', 'opus'), { provider: 'anthropic', id: 'claude-opus-5-5' });
-	const miss = host(new Set()); assert.deepEqual(miss.ask('latest/opus'), [null]); assert.equal(await miss.select('latest', 'opus'), null);
+	const miss = host(new Set(['latest/opus'])); assert.deepEqual(miss.ask('latest/opus'), [null]); assert.equal(await miss.select('latest', 'opus'), null);
 });
 
 await test('a listed target without credentials answers null, matching a pin Pi refuses', async () => {
