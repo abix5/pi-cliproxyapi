@@ -88,7 +88,7 @@ Selecting an alias switches to the concrete model before use. A new session can 
 **For other extensions.** To learn which concrete model an alias stands for right now, emit on Pi's shared event bus:
 
 ```typescript
-let target: { provider: string; id: string } | null = null;
+let target: { provider: string; id: string } | null | undefined; // undefined = nobody answered
 pi.events.emit("pi-cliproxyapi:resolve-alias", {
 	alias: "latest/opus",
 	respond: (r: { provider: string; id: string } | null) => { target = r; },
@@ -97,7 +97,7 @@ pi.events.emit("pi-cliproxyapi:resolve-alias", {
 // picks nothing, or its target is not in the current session's model registry
 ```
 
-`respond` is called synchronously, during the emit, exactly once; if nothing answers, pi-cliproxyapi is not loaded or predates this query. The query is read-only: it does not refresh the catalogue, switch the model, record a binding or contact the proxy. A later selection of the alias may first revalidate a stale catalogue and bind a newer version of the same family.
+`respond` is called synchronously, during the emit, exactly once; if nothing answers (`target` stays `undefined`), pi-cliproxyapi is not loaded or predates this query. The answer also requires the target to be in the session's model registry with credentials, so it is `null` until pi-cliproxyapi has seen the first `session_start`. The query is read-only: it does not refresh the catalogue, switch the model, record a binding or contact the proxy. A later selection of the alias may first revalidate a stale catalogue and bind a newer version of the same family.
 
 ## How the numbers get here
 

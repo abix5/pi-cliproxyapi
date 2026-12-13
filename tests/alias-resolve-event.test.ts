@@ -13,11 +13,12 @@ const d = { builtinProviders: [{ name: 'anthropic', models: [] as unknown[] }], 
 const serve = (...ids: string[]) => d.builtinProviders[0]!.models = ids.map(id => ({ id, name: id, reasoning: true, input: ['text'], maxTokens: 1, contextWindow: 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }));
 
 /** A host with a live registry (`known`), the real pin, the query and an event bus. */
-function host(known: Set<string>, bus: { on(c: string, h: (x: unknown) => void): void; emit(c: string, x: unknown): void } = (() => { const e = new EventEmitter(); return { on: (c: string, h: (x: unknown) => void) => { e.on(c, h); }, emit: (c: string, x: unknown) => { e.emit(c, x); } }; })()) {
+function host(known: Set<string>, noAuth: Set<string> = new Set(), bus: { on(c: string, h: (x: unknown) => void): void; emit(c: string, x: unknown): void } = (() => { const e = new EventEmitter(); return { on: (c: string, h: (x: unknown) => void) => { e.on(c, h); }, emit: (c: string, x: unknown) => { e.emit(c, x); } }; })()) {
 	const handlers = new Map<string, (e: unknown, c: unknown) => Promise<void>>(); const pins: ModelRef[] = [];
-	const registry = { find: (provider: string, id: string) => known.has(`${provider}/${id}`) ? { provider, id } : undefined };
+	const registry = { find: (provider: string, id: string) => known.has(`${provider}/${id}`) ? { provider, id } : undefined,
+		hasConfiguredAuth: (m: ModelRef) => !noAuth.has(`${m.provider}/${m.id}`) };
 	const pi = { registerProvider: () => {}, unregisterProvider: () => {}, on: (e: string, h: (e: unknown, c: unknown) => Promise<void>) => { handlers.set(e, h); },
-		setModel: async (m: ModelRef) => { pins.push({ provider: m.provider, id: m.id }); return true; }, events: bus };
+		setModel: async (m: ModelRef) => { if (!registry.hasConfiguredAuth(m)) return false; pins.push({ provider: m.provider, id: m.id }); return true; }, events: bus };
 	registerAliasPin(pi as never); registerAliasResolveQuery(pi, () => registry);
 	const ask = (alias: unknown) => { const answers: unknown[] = []; bus.emit(RESOLVE_ALIAS_CHANNEL, { alias, respond: (r: unknown) => answers.push(r) }); return answers; };
 	const select = async (provider: string, id: string) => { pins.length = 0; await handlers.get('model_select')!({ model: { provider, id } }, { model: { provider, id }, modelRegistry: registry }); return pins[0] ?? null; };
@@ -53,7 +54,18 @@ await test('legacy bridge alias (no local picker): answer matches the pin, null 
 	const h = host(new Set(['anthropic/claude-opus-5-5']));
 	assert.deepEqual(h.ask('latest/opus'), [{ provider: 'anthropic', id: 'claude-opus-5-5' }]);
 	assert.deepEqual(await h.select('latest', 'opus'), { provider: 'anthropic', id: 'claude-opus-5-5' });
-	assert.deepEqual(host(new Set()).ask('latest/opus'), [null]);
+	const miss = host(new Set()); assert.deepEqual(miss.ask('latest/opus'), [null]); assert.equal(await miss.select('latest', 'opus'), null);
+});
+
+await test('a listed target without credentials answers null, matching a pin Pi refuses', async () => {
+	serve('claude-opus-5-5'); const h = host(new Set(['anthropic/claude-opus-5-5']), new Set(['anthropic/claude-opus-5-5'])); await applyAll(h.pi as never, cfg, d as never);
+	assert.deepEqual(h.ask('latest/opus'), [null]); assert.equal(await h.select('latest', 'opus'), null);
+});
+
+await test('before the first session event the query answers null', () => {
+	const e = new EventEmitter(); const bus = { on: (c: string, f: (x: unknown) => void) => { e.on(c, f); }, emit: (c: string, x: unknown) => { e.emit(c, x); } };
+	registerAliasResolveQuery({ events: bus }, () => undefined);
+	const got: unknown[] = []; bus.emit(RESOLVE_ALIAS_CHANNEL, { alias: 'latest/opus', respond: (r: unknown) => got.push(r) }); assert.deepEqual(got, [null]);
 });
 
 await test('malformed payloads, throwing accessors and throwing responders never escape the handler', async () => {
@@ -62,13 +74,18 @@ await test('malformed payloads, throwing accessors and throwing responders never
 	const hostile = { get alias(): string { throw Error('getter'); }, respond: () => {} };
 	for (const bad of [undefined, null, 'x', { alias: 'latest/opus' }, { alias: 'latest/opus', respond: 'no' }, hostile, { alias: 'latest/opus', respond: () => { throw Error('caller bug'); } }])
 		assert.doesNotThrow(() => h.pi.events.emit(RESOLVE_ALIAS_CHANNEL, bad));
+	let unhandled = 0; const count = () => { unhandled++; }; process.on('unhandledRejection', count);
+	try {
+		h.pi.events.emit(RESOLVE_ALIAS_CHANNEL, { alias: 'latest/opus', respond: async () => { throw Error('async caller bug'); } });
+		await new Promise(r => setTimeout(r, 20));
+	} finally { process.off('unhandledRejection', count); }
+	assert.equal(unhandled, 0);
 });
 
 await test('Pi event bus delivers the answer before emit returns', async () => {
-	let createEventBus: (() => { on(c: string, h: (x: unknown) => void): void; emit(c: string, x: unknown): void }) | undefined;
-	try { ({ createEventBus } = await import('@earendil-works/pi-coding-agent')); } catch { /* peer not installed in this checkout */ }
-	if (!createEventBus) return;
-	serve('claude-opus-5-5'); const h = host(new Set(['anthropic/claude-opus-5-5']), createEventBus()); await applyAll(h.pi as never, cfg, d as never);
+	const { createEventBus } = await import('@earendil-works/pi-coding-agent');
+	assert.equal(typeof createEventBus, 'function');
+	serve('claude-opus-5-5'); const h = host(new Set(['anthropic/claude-opus-5-5']), new Set(), createEventBus()); await applyAll(h.pi as never, cfg, d as never);
 	assert.deepEqual(h.ask('latest/opus'), [{ provider: 'anthropic', id: 'claude-opus-5-5' }]);
 });
 done('alias-resolve-event');
