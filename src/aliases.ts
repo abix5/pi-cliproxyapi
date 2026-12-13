@@ -429,21 +429,27 @@ const PIN_ON_START = new Set(["startup", "new", "fork"]);
 /** Public event-bus channel other extensions use to ask what an alias stands for. */
 export const RESOLVE_ALIAS_CHANNEL = "pi-cliproxyapi:resolve-alias";
 
+type RegistryLookup = { find(provider: string, id: string): unknown };
+
 /**
  * The concrete model the session pin would bind for `alias` right now, from the
- * same state the pin reads (local picker targets, else the legacy bridge alias).
+ * same state the pin reads (local picker targets, else the legacy bridge alias),
+ * and only if the live registry still has it — the pin binds nothing otherwise.
  * Pure: no refresh, no model switch, no binding record, no network.
  */
-export function currentAliasTarget(pi: PinApi | EventBusApi, alias: string): ModelRef | null {
+export function currentAliasTarget(pi: PinApi | EventBusApi, alias: string, registry: RegistryLookup | undefined): ModelRef | null {
+	if (!registry) return null;
 	const slash = alias.indexOf("/");
 	if (slash <= 0 || slash === alias.length - 1) return null;
 	const picker = localPicker(pi as PinApi);
-	if (picker) {
-		const ref = picker.targets.get(alias);
-		return ref ? { provider: ref.provider, id: ref.id } : null;
+	let ref: ModelRef | undefined;
+	if (picker) ref = picker.targets.get(alias);
+	else {
+		const d = pinDecision({ provider: alias.slice(0, slash), id: alias.slice(slash + 1) });
+		if (d.kind === "pin") ref = d.target;
 	}
-	const d = pinDecision({ provider: alias.slice(0, slash), id: alias.slice(slash + 1) });
-	return d.kind === "pin" ? { provider: d.target.provider, id: d.target.id } : null;
+	if (!ref || !registry.find(ref.provider, ref.id)) return null;
+	return { provider: ref.provider, id: ref.id };
 }
 
 export interface EventBusApi {
@@ -453,16 +459,20 @@ export interface EventBusApi {
 /**
  * Answer `{alias, respond}` queries on RESOLVE_ALIAS_CHANNEL synchronously,
  * during the emit, exactly once. Malformed payloads are ignored. A host
- * without an event bus simply offers no query.
+ * without an event bus simply offers no query. `registry` is the live model
+ * registry of the current session (undefined before the first session event).
  */
-export function registerAliasResolveQuery(pi: EventBusApi): void {
+export function registerAliasResolveQuery(pi: EventBusApi, registry: () => RegistryLookup | undefined): void {
 	pi.events?.on(RESOLVE_ALIAS_CHANNEL, (data) => {
-		if (!data || typeof data !== "object") return;
-		const { alias, respond } = data as { alias?: unknown; respond?: unknown };
+		let alias: unknown, respond: unknown;
+		try {
+			if (!data || typeof data !== "object") return;
+			({ alias, respond } = data as { alias?: unknown; respond?: unknown });
+		} catch (err) { log.debug("alias resolve payload unreadable:", err); return; }
 		if (typeof alias !== "string" || typeof respond !== "function") return;
 		let target: ModelRef | null = null;
-		try { target = currentAliasTarget(pi, alias); } catch (err) { log.debug("alias resolve query failed:", err); }
-		try { respond(target); } catch (err) { log.debug("alias resolve responder threw:", err); }
+		try { target = currentAliasTarget(pi, alias, registry()); } catch (err) { log.debug("alias resolve query failed:", err); }
+		try { (respond as (r: ModelRef | null) => void)(target); } catch (err) { log.debug("alias resolve responder threw:", err); }
 	});
 }
 

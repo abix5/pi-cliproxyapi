@@ -237,8 +237,11 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	// Route later messages through pi's notification channel. Startup runs before
 	// any session exists, so those messages have no UI to reach and are kept off
 	// the terminal instead (see log.ts).
+	// The live registry of the current session, for the read-only alias query.
+	let liveRegistry: { find(provider: string, id: string): unknown } | undefined;
 	pi.on("session_start", (_event, ctx) => {
 		setLogSink(ctx.hasUI ? ctx.ui : null, !ctx.hasUI);
+		liveRegistry = ctx.modelRegistry;
 	});
 
 	// `latest/*` never serves a session: switch to the concrete model it
@@ -249,7 +252,7 @@ export default async function cliproxyapi(pi: ExtensionAPI): Promise<void> {
 	let ensureAliasesFresh: (() => Promise<void>) | undefined;
 	registerAliasPin(pi, { beforePin: () => ensureAliasesFresh?.() ?? Promise.resolve() });
 	// Public read-only query: which concrete model an alias stands for now.
-	registerAliasResolveQuery(pi);
+	registerAliasResolveQuery(pi, () => liveRegistry);
 
 	const refresher = createDiscoveryRefresher(() => revalidateDiscovery(pi), () => {
 		const picker = localPicker(pi);

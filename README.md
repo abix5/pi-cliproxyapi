@@ -89,8 +89,12 @@ Selecting an alias switches to the concrete model before use. A new session can 
 
 ```typescript
 let target: { provider: string; id: string } | null = null;
-pi.events.emit("pi-cliproxyapi:resolve-alias", { alias: "latest/opus", respond: (r) => { target = r; } });
-// target is { provider: "anthropic", id: "claude-opus-5-5" }, or null when the name is not an alias or picks nothing
+pi.events.emit("pi-cliproxyapi:resolve-alias", {
+	alias: "latest/opus",
+	respond: (r: { provider: string; id: string } | null) => { target = r; },
+});
+// target is { provider: "anthropic", id: "claude-opus-5-5" }, or null when the name is not an alias,
+// picks nothing, or its target is not in the current session's model registry
 ```
 
 `respond` is called synchronously, during the emit, exactly once; if nothing answers, pi-cliproxyapi is not loaded or predates this query. The query is read-only: it does not refresh the catalogue, switch the model, record a binding or contact the proxy. A later selection of the alias may first revalidate a stale catalogue and bind a newer version of the same family.

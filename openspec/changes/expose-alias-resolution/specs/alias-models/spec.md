@@ -2,7 +2,7 @@
 
 ### Requirement: Current alias resolution is queryable by other extensions
 
-The extension SHALL listen on the shared extension event bus channel `pi-cliproxyapi:resolve-alias`. The payload SHALL carry `alias` (a full `<prefix>/<id>` name) and a `respond` callback. The extension SHALL call `respond` synchronously, during the emit, exactly once with `{provider, id}` naming the concrete model the session pin would bind for that alias at that moment, or with `null` when the name is not a registered alias or does not resolve. The query MUST NOT refresh the catalogue, switch the session model, record a binding or send any request to the proxy. Malformed payloads SHALL be ignored without throwing. The channel name and payload shape are a public contract documented in the README.
+The extension SHALL listen on the shared extension event bus channel `pi-cliproxyapi:resolve-alias`. The payload SHALL carry `alias` (a full `<prefix>/<id>` name) and a `respond` callback. The extension SHALL call `respond` synchronously, during the emit, exactly once with `{provider, id}` naming the concrete model the session pin would bind for that alias at that moment, or with `null` when the name is not a registered alias, does not resolve, or its target is missing from the current session's live model registry (the pin would bind nothing). The query MUST NOT refresh the catalogue, switch the session model, record a binding or send any request to the proxy. Malformed payloads SHALL be ignored without throwing. The channel name and payload shape are a public contract documented in the README.
 
 #### Scenario: Resolved alias
 - **WHEN** local `latest/opus` resolves to `anthropic/claude-opus-5-5` and another extension emits `pi-cliproxyapi:resolve-alias` with `alias: "latest/opus"`
@@ -19,3 +19,7 @@ The extension SHALL listen on the shared extension event bus channel `pi-cliprox
 #### Scenario: Malformed payload
 - **WHEN** the payload lacks `respond` or `alias` is not a string
 - **THEN** nothing is thrown into the emitter and no state changes
+
+#### Scenario: Target missing from the live registry
+- **WHEN** the alias resolves in the catalogue but the current session's model registry has no such concrete model
+- **THEN** `respond` is called with `null`, matching a pin that leaves the alias unbound
